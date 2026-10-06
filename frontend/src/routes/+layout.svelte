@@ -4,16 +4,17 @@
 	import { AppShell } from '$lib/components/layout';
 	import { dataStore } from '$lib/stores/data.svelte';
 	import { authStore } from '$lib/stores/auth.svelte';
+	import { api } from '$lib/api';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 
-	let { children } = $props();
+	let { children } = $props;
 	let initialCheckDone = $state(false);
 
 	function routeGuard(initialized: boolean | null, authenticated: boolean, pathname: string) {
 		if (initialized === null) return;
 
-		// Case 1: Fresh installation / no users exist -> redirect to /setup
+ // Case 1: Fresh installation / no users exist -> redirect to /setup
 		if (!initialized) {
 			if (pathname !== '/setup') {
 				goto('/setup', { replaceState: true });
@@ -21,7 +22,7 @@
 			return;
 		}
 
-		// Case 2: Cluster initialized but user is not authenticated
+ // Case 2: Cluster initialized but user is not authenticated
 		if (!authenticated) {
 			if (pathname !== '/login') {
 				goto('/login', { replaceState: true });
@@ -29,49 +30,50 @@
 			return;
 		}
 
-		// Case 3: Fully authenticated user trying to access /login or /setup
+ // Case 3: Fully authenticated user trying to access /login or /setup
 		if (pathname === '/login' || pathname === '/setup') {
 			goto('/', { replaceState: true });
 		}
 	}
 
-	onMount(() => {
-		let interval: ReturnType<typeof setInterval> | undefined;
+	onMount( => {
+		let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 
-		(async () => {
+		(async  => {
 			try {
-				await authStore.checkStatus();
+				await authStore.checkStatus;
 			} catch (e) {
 				console.error('Failed to verify authentication status:', e);
 			} finally {
 				initialCheckDone = true;
 			}
 
-			// Check route upon mounting
+ // Check route upon mounting
 			routeGuard(authStore.isInitialized, authStore.isAuthenticated, page.url.pathname);
 
-			// Initial data and live stats when authenticated
+ // Initial data load when authenticated (once upon login/mount)
 			if (authStore.isAuthenticated) {
-				dataStore.fetchInitialData();
+				dataStore.fetchInitialData;
 			}
-			interval = setInterval(() => {
-				if (authStore.isAuthenticated) {
-					dataStore.fetchLiveStats();
-				}
-			}, 4000);
-		})();
 
-		return () => {
-			if (interval) clearInterval(interval);
+ // Lightweight 60-second system status heartbeat (PaaS standard), paused when tab hidden
+			heartbeatTimer = setInterval( => {
+				if (authStore.isAuthenticated && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+					api.system.info.then((sys: any) => {
+						if (sys) dataStore.applySystemUpdate(sys);
+					}).catch( => {});
+				}
+			}, 60000);
+		});
+
+		return  => {
+			if (heartbeatTimer) clearInterval(heartbeatTimer);
 		};
 	});
 
-	$effect(() => {
+	$effect( => {
 		if (initialCheckDone) {
 			routeGuard(authStore.isInitialized, authStore.isAuthenticated, page.url.pathname);
-			if (authStore.isAuthenticated) {
-				dataStore.fetchInitialData();
-			}
 		}
 	});
 </script>
@@ -90,6 +92,6 @@
 	</div>
 {:else}
 	<AppShell>
-		{@render children()}
+		{@render children}
 	</AppShell>
 {/if}

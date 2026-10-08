@@ -27,18 +27,18 @@
 	let service = $derived(directService ?? (serviceId ? getServiceById(serviceId) : undefined));
 	let project = $derived(directProject ?? (projectId ? getProjectById(projectId) : (service ? getProjectById(service.projectId) : undefined)));
 
-	$effect(() => {
+	$effect( => {
 		const sId = serviceId;
 		const pId = projectId;
 		if (!sId) return;
 
 		let active = true;
 
-		untrack(() => {
+		untrack( => {
 			if (lastResolvedServiceId === sId) return;
 			lastResolvedServiceId = sId;
 
-			async function resolveData() {
+			async function resolveData {
 				const storeSvc = getServiceById(sId);
 				const storeProj = pId ? getProjectById(pId) : (storeSvc ? getProjectById(storeSvc.projectId) : undefined);
 
@@ -46,15 +46,14 @@
 					directService = storeSvc;
 					directProject = storeProj;
 					isLoading = false;
-					return;
+				} else {
+					isLoading = true;
 				}
-
-				isLoading = true;
 
 				try {
 					const [fetchedSvc, fetchedProj] = await Promise.all([
-						storeSvc ? Promise.resolve(storeSvc) : api.services.get(sId).catch(() => null),
-						storeProj ? Promise.resolve(storeProj) : (pId ? api.projects.get(pId).catch(() => null) : null)
+						api.services.get(sId).catch( => null),
+						storeProj ? Promise.resolve(storeProj) : (pId ? api.projects.get(pId).catch( => null) : null)
 					]);
 
 					if (!active) return;
@@ -82,7 +81,7 @@
 							cpu: 0,
 							memory: 0,
 							memoryTotal: 0,
-							createdAt: fetchedProj.createdAt || new Date().toISOString()
+							createdAt: fetchedProj.createdAt || new Date.toISOString
 						};
 						directProject = fullProj;
 
@@ -106,54 +105,51 @@
 									cpu: 0,
 									memory: 0,
 									memoryTotal: 0,
-									createdAt: parentProj.createdAt || new Date().toISOString()
+									createdAt: parentProj.createdAt || new Date.toISOString
 								};
 								directProject = fullProj;
 							}
 						} catch (_) {}
 					}
 				} catch (_) {
-					// Silently handle error
+ // Silently handle error
 				} finally {
 					if (active) isLoading = false;
 				}
 			}
 
-			resolveData();
+			resolveData;
 		});
 
-		return () => {
+		return  => {
 			active = false;
 		};
 	});
 
-	// Auto-poll service status while deploying or building
-	$effect(() => {
+ // Periodic status polling to guarantee zero desynchronization with Podman daemon 
+	$effect( => {
 		const sId = serviceId;
-		const currentStatus = service?.status;
-		if (!sId || (currentStatus !== 'deploying' && currentStatus !== 'building')) {
-			return;
-		}
+		if (!sId) return;
 
 		let active = true;
-		const interval = setInterval(async () => {
+		const poll = async  => {
 			try {
 				const freshSvc = await api.services.get(sId);
-				if (!active) return;
-				if (freshSvc) {
-					directService = freshSvc;
-					const idx = dataStore.services.findIndex((s) => s.id === freshSvc.id);
-					if (idx >= 0) {
-						dataStore.services[idx] = freshSvc;
-					}
-					if (freshSvc.status !== 'deploying' && freshSvc.status !== 'building') {
-						clearInterval(interval);
-					}
+				if (!active || !freshSvc) return;
+				if (directService && directService.status !== freshSvc.status) {
+					directService.status = freshSvc.status;
+				}
+				const idx = dataStore.services.findIndex((s) => s.id === freshSvc.id);
+				if (idx >= 0 && dataStore.services[idx].status !== freshSvc.status) {
+					dataStore.services[idx].status = freshSvc.status;
 				}
 			} catch (_) {}
-		}, 1500);
+		};
 
-		return () => {
+		const isTransitional = service?.status === 'deploying' || service?.status === 'building';
+		const interval = setInterval(poll, isTransitional ? 1500 : 4000);
+
+		return  => {
 			active = false;
 			clearInterval(interval);
 		};
@@ -171,7 +167,7 @@
 		{ id: 'advanced', label: 'Advanced' }
 	];
 
-	async function handleRedeploy() {
+	async function handleRedeploy {
 		if (!service) return;
 		try {
 			await dataStore.deployService(service.id, 'manual');
@@ -196,7 +192,7 @@
 		<ServiceHeader
 			{service}
 			{project}
-			onTerminalClick={() => (activeTab = 'terminal')}
+			onTerminalClick={ => (activeTab = 'terminal')}
 			onRedeploy={handleRedeploy}
 		/>
 
@@ -217,7 +213,7 @@
 				<GeneralTab
 					{service}
 					onNavigateTab={(tab) => (activeTab = tab)}
-					onTerminalClick={() => (activeTab = 'terminal')}
+					onTerminalClick={ => (activeTab = 'terminal')}
 					onRedeploy={handleRedeploy}
 				/>
 			{:else if activeTab === 'environment'}

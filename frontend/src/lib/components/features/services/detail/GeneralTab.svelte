@@ -3,6 +3,7 @@
 	import DeploySettingsCard from './DeploySettingsCard.svelte';
 	import QuadletEditorCard from './QuadletEditorCard.svelte';
 	import ComposeEditorCard from './ComposeEditorCard.svelte';
+	import PodWorkspaceCard from './PodWorkspaceCard.svelte';
 	import SourceCard from './SourceCard.svelte';
 	import PortMappingCard from './PortMappingCard.svelte';
 	import RuntimeTargetCard from './RuntimeTargetCard.svelte';
@@ -12,11 +13,11 @@
 	interface Props {
 		service: Service;
 		onNavigateTab?: (tabId: string) => void;
-		onTerminalClick?:  => void;
-		onRedeploy?:  => void;
+		onTerminalClick?: () => void;
+		onRedeploy?: () => void;
 	}
 
-	let { service, onNavigateTab: _onNavigateTab, onTerminalClick, onRedeploy }: Props = $props;
+	let { service, onNavigateTab: _onNavigateTab, onTerminalClick, onRedeploy }: Props = $props();
 
 	let credentialModalOpen = $state(false);
 	let credentialInitialTab = $state<'ssh' | 'registry'>('ssh');
@@ -32,11 +33,14 @@
 	<DeploySettingsCard {service} {onTerminalClick} {onRedeploy} />
 
 	<!-- 2. Main Workload Body depending on Type -->
-	{#if service.type === 'quadlet'}
-		<!-- First-Class Quadlet Systemd Editor editor -->
+	{#if service.type === 'pod'}
+		<!-- First-Class Pod Multi-Container Workspace -->
+		<PodWorkspaceCard {service} />
+	{:else if service.type === 'quadlet'}
+		<!-- First-Class Quadlet Systemd Editor -->
 		<QuadletEditorCard {service} />
 	{:else if service.type === 'compose' || service.type === 'kubernetes'}
-		<!-- First-Class Docker / Podman Compose Manifest editor -->
+		<!-- First-Class Docker / Podman Compose Manifest -->
 		<ComposeEditorCard {service} />
 	{:else}
 		<!-- Standard Application / Image / Container Workloads -->

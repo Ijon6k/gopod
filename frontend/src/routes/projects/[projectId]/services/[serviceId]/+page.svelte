@@ -34,18 +34,18 @@
 					: undefined)
 	);
 
-	$effect( => {
+	$effect(() => {
 		const sId = serviceId;
 		const pId = projectId;
 		if (!sId) return;
 
 		let active = true;
 
-		untrack( => {
+		untrack(() => {
 			if (lastResolvedServiceId === sId) return;
 			lastResolvedServiceId = sId;
 
-			async function resolveData {
+			async function resolveData() {
 				const storeSvc = getServiceById(sId);
 				const storeProj = pId
 					? getProjectById(pId)
@@ -63,11 +63,11 @@
 
 				try {
 					const [fetchedSvc, fetchedProj] = await Promise.all([
-						api.services.get(sId).catch( => null),
+						api.services.get(sId).catch(() => null),
 						storeProj
 							? Promise.resolve(storeProj)
 							: pId
-								? api.projects.get(pId).catch( => null)
+								? api.projects.get(pId).catch(() => null)
 								: null
 					]);
 
@@ -96,7 +96,7 @@
 							cpu: 0,
 							memory: 0,
 							memoryTotal: 0,
-							createdAt: fetchedProj.createdAt || new Date.toISOString
+							createdAt: fetchedProj.createdAt || new Date().toISOString()
 						};
 						directProject = fullProj;
 
@@ -120,34 +120,34 @@
 									cpu: 0,
 									memory: 0,
 									memoryTotal: 0,
-									createdAt: parentProj.createdAt || new Date.toISOString
+									createdAt: parentProj.createdAt || new Date().toISOString()
 								};
 								directProject = fullProj;
 							}
 						} catch {}
 					}
 				} catch {
- // Silently handle error
+					// Silently handle error
 				} finally {
 					if (active) isLoading = false;
 				}
 			}
 
-			resolveData;
+			resolveData();
 		});
 
-		return  => {
+		return () => {
 			active = false;
 		};
 	});
 
- // Periodic status polling to guarantee zero desynchronization with Podman daemon 
-	$effect( => {
+	// Periodic status polling to guarantee zero desynchronization with Podman daemon
+	$effect(() => {
 		const sId = serviceId;
 		if (!sId) return;
 
 		let active = true;
-		const poll = async  => {
+		const poll = async () => {
 			try {
 				const freshSvc = await api.services.get(sId);
 				if (!active || !freshSvc) return;
@@ -162,11 +162,11 @@
 		};
 
 		const isTransitional = untrack(
-			 => service?.status === 'deploying' || service?.status === 'building'
+			() => service?.status === 'deploying' || service?.status === 'building'
 		);
 		const interval = setInterval(poll, isTransitional ? 1500 : 4000);
 
-		return  => {
+		return () => {
 			active = false;
 			clearInterval(interval);
 		};
@@ -184,7 +184,7 @@
 		{ id: 'advanced', label: 'Advanced' }
 	];
 
-	async function handleRedeploy {
+	async function handleRedeploy() {
 		if (!service) return;
 		try {
 			await dataStore.deployService(service.id, 'manual');
@@ -209,7 +209,7 @@
 		<ServiceHeader
 			{service}
 			{project}
-			onTerminalClick={ => (activeTab = 'terminal')}
+			onTerminalClick={() => (activeTab = 'terminal')}
 			onRedeploy={handleRedeploy}
 		/>
 
@@ -230,7 +230,7 @@
 				<GeneralTab
 					{service}
 					onNavigateTab={(tab) => (activeTab = tab)}
-					onTerminalClick={ => (activeTab = 'terminal')}
+					onTerminalClick={() => (activeTab = 'terminal')}
 					onRedeploy={handleRedeploy}
 				/>
 			{:else if activeTab === 'environment'}

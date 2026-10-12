@@ -16,10 +16,10 @@
 		onNavigateTab?: (tab: string) => void;
 	}
 
-	let { service, onNavigateTab }: Props = $props;
+	let { service, onNavigateTab }: Props = $props();
 
- // Match actual containers from Podman runtime store 
-	let matchingContainers = $derived.by<Container[]>( => {
+	// Match actual containers from Podman runtime store
+	let matchingContainers = $derived.by<Container[]>(() => {
 		return dataStore.containers.filter(
 			(c) =>
 				c.serviceId === service.id ||
@@ -36,7 +36,7 @@
 	});
 
 	let selectedContainer = $state('all');
-	let containerOptions = $derived.by( => {
+	let containerOptions = $derived.by(() => {
 		const opts: { label: string; value: string }[] = [];
 		if (matchingContainers.length > 1) {
 			opts.push({ label: `All Containers (${matchingContainers.length} Aggregate)`, value: 'all' });
@@ -62,8 +62,8 @@
 	];
 	let lastUpdatedSec = $state(0);
 
- // Currently targeted container (null if aggregate 'all')
-	let activeContainer = $derived.by<Container | null>( => {
+	// Currently targeted container (null if aggregate 'all')
+	let activeContainer = $derived.by<Container | null>(() => {
 		if (selectedContainer === 'all') {
 			return matchingContainers.length === 1 ? matchingContainers[0] : null;
 		}
@@ -73,8 +73,8 @@
 		);
 	});
 
- // Compute real live metrics based on selected container or container aggregate
-	let currentCpu = $derived.by<number>( => {
+	// Compute real live metrics based on selected container or container aggregate
+	let currentCpu = $derived.by<number>(() => {
 		if (activeContainer) {
 			return activeContainer.cpu ?? 0;
 		}
@@ -84,7 +84,7 @@
 		return service.cpu ?? 0;
 	});
 
-	let currentMem = $derived.by<number>( => {
+	let currentMem = $derived.by<number>(() => {
 		if (activeContainer) {
 			return activeContainer.memory ?? 0;
 		}
@@ -94,7 +94,7 @@
 		return service.memory ?? 0;
 	});
 
-	let memLimit = $derived.by<number>( => {
+	let memLimit = $derived.by<number>(() => {
 		if (activeContainer && activeContainer.memoryLimit) {
 			return activeContainer.memoryLimit;
 		}
@@ -109,7 +109,7 @@
 		memLimit > 0 ? Math.min(Math.round((currentMem / memLimit) * 100), 100) : 0
 	);
 
-	let currentNetRx = $derived.by<string>( => {
+	let currentNetRx = $derived.by<string>(() => {
 		if (activeContainer) return activeContainer.netRx || '0 B';
 		if (matchingContainers.length > 0) {
 			const valid = matchingContainers.map((c) => c.netRx).filter((v) => v && v !== '—');
@@ -118,7 +118,7 @@
 		return '0 B';
 	});
 
-	let currentNetTx = $derived.by<string>( => {
+	let currentNetTx = $derived.by<string>(() => {
 		if (activeContainer) return activeContainer.netTx || '0 B';
 		if (matchingContainers.length > 0) {
 			const valid = matchingContainers.map((c) => c.netTx).filter((v) => v && v !== '—');
@@ -127,7 +127,7 @@
 		return '0 B';
 	});
 
-	let currentPids = $derived.by<number>( => {
+	let currentPids = $derived.by<number>(() => {
 		if (activeContainer)
 			return activeContainer.pids || (activeContainer.status === 'running' ? 1 : 0);
 		if (matchingContainers.length > 0) {
@@ -136,7 +136,7 @@
 		return service.status === 'running' ? 1 : 0;
 	});
 
-	let currentStatus = $derived.by<string>( => {
+	let currentStatus = $derived.by<string>(() => {
 		if (activeContainer) return activeContainer.status;
 		if (matchingContainers.length > 0) {
 			return matchingContainers.some((c) => c.status === 'running') ? 'running' : 'stopped';
@@ -153,14 +153,14 @@
 			currentStatus === 'stopped'
 	);
 
- // Dynamic Rolling Telemetry Buffers for Live Container Charts 
+	// Dynamic Rolling Telemetry Buffers for Live Container Charts
 	function initSeries(baseVal: number, count = 20): TimeSeriesPoint[] {
-		const now = Date.now;
+		const now = Date.now();
 		return Array.from({ length: count }, (_, i) => {
 			const t = new Date(now - (count - 1 - i) * 2000);
 			return {
-				time: t.toISOString,
-				label: `${t.getHours.toString.padStart(2, '0')}:${t.getMinutes.toString.padStart(2, '0')}:${t.getSeconds.toString.padStart(2, '0')}`,
+				time: t.toISOString(),
+				label: `${t.getHours().toString().padStart(2, '0')}:${t.getMinutes().toString().padStart(2, '0')}:${t.getSeconds().toString().padStart(2, '0')}`,
 				value: Math.max(0, parseFloat(baseVal.toFixed(2)))
 			};
 		});
@@ -173,12 +173,12 @@
 	function recordPoint(series: TimeSeriesPoint[], val: number, timeStr: string, labelStr: string) {
 		series.push({ time: timeStr, label: labelStr, value: Math.max(0, parseFloat(val.toFixed(2))) });
 		if (series.length > 25) {
-			series.shift;
+			series.shift();
 		}
 	}
 
-	async function tickStats {
-		await dataStore.fetchLiveStats;
+	async function tickStats() {
+		await dataStore.fetchLiveStats();
 		lastUpdatedSec = 0;
 		const cpu = currentCpu;
 		const mem = currentMem;
@@ -186,32 +186,32 @@
 		const netTxMb = parseNetToMb(currentNetTx);
 		const netTotal = parseFloat((netRxMb + netTxMb).toFixed(2));
 
-		const now = new Date;
-		const timeStr = now.toISOString;
-		const labelStr = `${now.getHours.toString.padStart(2, '0')}:${now.getMinutes.toString.padStart(2, '0')}:${now.getSeconds.toString.padStart(2, '0')}`;
+		const now = new Date();
+		const timeStr = now.toISOString();
+		const labelStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
 
 		recordPoint(cpuHistory, cpu, timeStr, labelStr);
 		recordPoint(memoryHistory, mem, timeStr, labelStr);
 		recordPoint(networkHistory, netTotal, timeStr, labelStr);
 	}
 
-	async function handleRefresh {
+	async function handleRefresh() {
 		isRefreshing = true;
 		try {
-			await tickStats;
+			await tickStats();
 		} finally {
-			setTimeout( => (isRefreshing = false), 400);
+			setTimeout(() => (isRefreshing = false), 400);
 		}
 	}
 
-	async function handleRestartContainer {
+	async function handleRestartContainer() {
 		const targetId =
 			activeContainer?.id || (matchingContainers.length > 0 ? matchingContainers[0].id : null);
 		if (!targetId || isRestartingContainer) return;
 		isRestartingContainer = true;
 		try {
 			await api.runtime.containers.restart(targetId);
-			await tickStats;
+			await tickStats();
 		} catch (err) {
 			console.error('Failed to restart container:', err);
 		} finally {
@@ -219,11 +219,11 @@
 		}
 	}
 
-	onMount( => {
-		tickStats;
+	onMount(() => {
+		tickStats();
 		let pollTimer: any;
 
-		function setupTimer {
+		function setupTimer() {
 			if (pollTimer) clearInterval(pollTimer);
 			if (refreshRate === 'paused') return;
 
@@ -231,15 +231,15 @@
 			pollTimer = setInterval(tickStats, ms);
 		}
 
-		setupTimer;
+		setupTimer();
 
-		const secTimer = setInterval( => {
+		const secTimer = setInterval(() => {
 			if (refreshRate !== 'paused') {
 				lastUpdatedSec += 1;
 			}
 		}, 1000);
 
-		return  => {
+		return () => {
 			if (pollTimer) clearInterval(pollTimer);
 			clearInterval(secTimer);
 		};
@@ -247,7 +247,7 @@
 </script>
 
 <div class="flex w-full flex-col gap-6">
-	<!-- Top Bar: Filter Bar + PaaS Container Selector + Polling Controls -->
+	<!-- Top Bar: Filter Bar + Container Selector + Polling Controls -->
 	<div
 		class="flex flex-col justify-between gap-3 border-b border-[var(--border-subtle)] pb-3 sm:flex-row sm:items-center"
 	>
@@ -320,7 +320,7 @@
 				{#each ['1h', '6h', '24h', '7d'] as r}
 					<button
 						type="button"
-						onclick={ => (timeRange = r as any)}
+						onclick={() => (timeRange = r as any)}
 						class="cursor-pointer rounded border-0 px-2.5 py-1 text-xs transition-colors {timeRange ===
 						r
 							? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)] shadow-xs'
@@ -361,7 +361,7 @@
 			</div>
 			<button
 				type="button"
-				onclick={ => onNavigateTab?.('logs')}
+				onclick={() => onNavigateTab?.('logs')}
 				class="shrink-0 cursor-pointer self-start rounded border border-[var(--status-red)] bg-[var(--bg-panel)] px-2.5 py-1 font-mono text-[11px] text-[var(--status-red)] transition-colors hover:bg-[var(--bg-hover)] sm:self-auto"
 			>
 				Inspect Logs →
@@ -388,7 +388,7 @@
 			</div>
 			<button
 				type="button"
-				onclick={ => onNavigateTab?.('advanced')}
+				onclick={() => onNavigateTab?.('advanced')}
 				class="shrink-0 cursor-pointer self-start rounded border border-[var(--status-amber)] bg-[var(--bg-panel)] px-2.5 py-1 font-mono text-[11px] text-[var(--status-amber)] transition-colors hover:bg-[var(--bg-hover)] sm:self-auto"
 			>
 				Adjust Cgroups Limit →
@@ -447,7 +447,7 @@
 	<!-- Micro-Workloads & Container Cgroups Breakdown -->
 	<MicroWorkloadTable
 		{service}
-		onOpenTerminal={ => onNavigateTab?.('terminal')}
-		onOpenLogs={ => onNavigateTab?.('logs')}
+		onOpenTerminal={() => onNavigateTab?.('terminal')}
+		onOpenLogs={() => onNavigateTab?.('logs')}
 	/>
 </div>

@@ -31,14 +31,14 @@
 		projectId: string;
 	}
 
-	let { projectId }: Props = $props;
+	let { projectId }: Props = $props();
 
- // Reactive data from dataStore
+	// Reactive data from dataStore
 	let projectVolumes = $derived(volumes.filter((v) => v.projectId === projectId));
 	let snapshots = $derived(dataStore.getProjectVolumeSnapshots(projectId));
 	let schedules = $derived(dataStore.getProjectVolumeSchedules(projectId));
 
- // Local states for UX feedback
+	// Local states for UX feedback
 	let isCreatingSnapshot = $state(false);
 	let snapshotTargetVolume = $state<string | null>(null);
 	let restoringSnapshot = $state<VolumeSnapshot | null>(null);
@@ -73,7 +73,7 @@
 		restoringSnapshot = snap;
 	}
 
-	async function confirmRestore {
+	async function confirmRestore() {
 		if (!restoringSnapshot) return;
 		isRestoring = true;
 
@@ -81,7 +81,7 @@
 			await dataStore.restoreVolumeSnapshot(restoringSnapshot.id);
 			const targetVol = restoringSnapshot.volumeName;
 			restoreSuccessMessage = `Snapshot restored successfully for volume "${targetVol}".`;
-			setTimeout( => (restoreSuccessMessage = null), 4000);
+			setTimeout(() => (restoreSuccessMessage = null), 4000);
 		} catch (err) {
 			console.error('Failed to restore snapshot:', err);
 		} finally {
@@ -111,7 +111,7 @@
 			</div>
 			<button
 				type="button"
-				onclick={ => (restoreSuccessMessage = null)}
+				onclick={() => (restoreSuccessMessage = null)}
 				class="cursor-pointer border-0 bg-transparent p-1 text-[var(--status-green)] hover:opacity-75"
 			>
 				<X size={14} />
@@ -191,7 +191,7 @@
 								variant="secondary"
 								size="sm"
 								disabled={isCreatingSnapshot && snapshotTargetVolume === vol.name}
-								onclick={ => handleCreateSnapshot(vol.name, vol.serviceId)}
+								onclick={() => handleCreateSnapshot(vol.name, vol.serviceId)}
 							>
 								{#if isCreatingSnapshot && snapshotTargetVolume === vol.name}
 									<CircleNotch size={12} class="animate-spin" />
@@ -287,7 +287,7 @@
 									<TableCell class="px-3.5 py-2.5 text-right whitespace-nowrap">
 										<button
 											type="button"
-											onclick={ => handleToggleSchedule(sched.id)}
+											onclick={() => handleToggleSchedule(sched.id)}
 											class="cursor-pointer border-0 bg-transparent text-xs font-medium {sched.enabled
 												? 'text-[var(--status-green)]'
 												: 'text-[var(--text-tertiary)]'}"
@@ -403,7 +403,7 @@
 										<div class="inline-flex items-center gap-1.5">
 											<button
 												type="button"
-												onclick={ => openRestoreModal(snap)}
+												onclick={() => openRestoreModal(snap)}
 												class="cursor-pointer rounded border-0 bg-[var(--accent-muted)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--bg-shell)]"
 												title="Restore this snapshot to volume"
 											>
@@ -411,7 +411,7 @@
 											</button>
 											<button
 												type="button"
-												onclick={ => handleDownload(snap)}
+												onclick={() => handleDownload(snap)}
 												class="flex h-7 w-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
 												title="Download Archive"
 											>
@@ -419,7 +419,7 @@
 											</button>
 											<button
 												type="button"
-												onclick={ => handleDeleteSnapshot(snap.id)}
+												onclick={() => handleDeleteSnapshot(snap.id)}
 												class="flex h-7 w-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-[var(--text-tertiary)] transition-colors hover:bg-[var(--status-red-muted)] hover:text-[var(--status-red)]"
 												title="Delete Snapshot"
 											>
@@ -475,7 +475,7 @@
 			</div>
 
 			<div class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2">
-				<Button variant="secondary" size="sm" onclick={ => (restoringSnapshot = null)}>
+				<Button variant="secondary" size="sm" onclick={() => (restoringSnapshot = null)}>
 					Cancel
 				</Button>
 				<Button variant="primary" size="sm" disabled={isRestoring} onclick={confirmRestore}>

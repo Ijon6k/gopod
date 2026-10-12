@@ -32,17 +32,17 @@
 	let projectDomains = $derived(projectId ? getProjectDomains(projectId) : []);
 	let projectDeployments = $derived(projectId ? getProjectDeployments(projectId) : []);
 
-	$effect( => {
+	$effect(() => {
 		const pId = projectId;
 		if (!pId) return;
 
 		let active = true;
 
-		untrack( => {
+		untrack(() => {
 			if (lastResolvedProjectId === pId) return;
 			lastResolvedProjectId = pId;
 
-			async function resolveProject {
+			async function resolveProject() {
 				const existing = getProjectById(pId);
 				if (existing) {
 					directProject = existing;
@@ -65,7 +65,7 @@
 							cpu: 0,
 							memory: 0,
 							memoryTotal: 0,
-							createdAt: p.createdAt || new Date.toISOString
+							createdAt: p.createdAt || new Date().toISOString()
 						};
 						directProject = fullProj;
 						const idx = dataStore.projects.findIndex((item) => item.id === fullProj.id);
@@ -76,16 +76,16 @@
 						}
 					}
 				} catch {
- // Silently handle
+					// Silently handle
 				} finally {
 					if (active) isProjectLoading = false;
 				}
 			}
 
-			resolveProject;
+			resolveProject();
 		});
 
-		return  => {
+		return () => {
 			active = false;
 		};
 	});
@@ -120,7 +120,7 @@
 	<div class="flex w-full flex-col gap-8">
 		<!-- Project Identity Header -->
 		<PageHeader title={project.name} subtitle={project.description}>
-			{#snippet meta}
+			{#snippet meta()}
 				<div class="flex items-center gap-3">
 					<StatusBadge status={project.status} size="sm" />
 					<span class="text-xs text-[var(--text-tertiary)]">
@@ -130,11 +130,11 @@
 					</span>
 				</div>
 			{/snippet}
-			{#snippet actions}
+			{#snippet actions()}
 				<div class="flex items-center gap-2">
 					<button
 						type="button"
-						onclick={ => (isDeleteProjectOpen = true)}
+						onclick={() => (isDeleteProjectOpen = true)}
 						class="cursor-pointer rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-2 text-[var(--text-tertiary)] transition-colors hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-400"
 						title="Delete project"
 						aria-label="Delete project"
@@ -142,7 +142,7 @@
 						<Trash size={15} />
 					</button>
 					{#if activeTab === 'services'}
-						<Button variant="primary" size="sm" onclick={ => handleCreateService('application')}>
+						<Button variant="primary" size="sm" onclick={() => handleCreateService('application')}>
 							<Plus size={13} /> New service
 						</Button>
 					{/if}
@@ -159,8 +159,8 @@
 				: undefined}
 			confirmText="Delete Project"
 			confirmDisabled={services.length > 0}
-			oncancel={ => (isDeleteProjectOpen = false)}
-			onconfirm={async  => {
+			oncancel={() => (isDeleteProjectOpen = false)}
+			onconfirm={async () => {
 				await dataStore.deleteProject(project.id);
 				isDeleteProjectOpen = false;
 				goto('/projects');
@@ -174,7 +174,7 @@
 					<div>
 						<strong class="font-semibold">Active services detected ({services.length})</strong>
 						<p class="m-0 mt-1 text-[var(--text-secondary)]">
-							Safety policy: You have active services in this project. Please terminate and
+							GOPOD safety policy: You have active services in this project. Please terminate and
 							delete all services first before deleting the project.
 						</p>
 					</div>
@@ -219,7 +219,7 @@
 		projectId={project.id}
 		bind:open={isCreateModalOpen}
 		initialType={modalInitialType}
-		onclose={ => (isCreateModalOpen = false)}
+		onclose={() => (isCreateModalOpen = false)}
 	/>
 {:else}
 	<div class="py-12 text-center text-xs text-[var(--text-tertiary)]">Project not found.</div>

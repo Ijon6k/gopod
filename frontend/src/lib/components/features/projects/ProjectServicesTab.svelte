@@ -33,13 +33,13 @@
 		oncreateService: (type: WorkloadChoice) => void;
 	}
 
-	let { project, services, projectDomains, oncreateService }: Props = $props;
+	let { project, services, projectDomains, oncreateService }: Props = $props();
 
 	let viewMode = $state<'cards' | 'table' | 'topology'>('cards');
 	let topoSelectedItem: SelectedItem = $state(null);
 
- // Memoize project topology graph so telemetry ticks don't re-create nodes
-	let projectStructureKey = $derived.by( => {
+	// Memoize project topology graph so telemetry ticks don't re-create nodes
+	let projectStructureKey = $derived.by(() => {
 		const s1 = services.map((s) => s.id + s.status + s.name).join(';');
 		const s2 = containers.map((c) => c.id + c.status + c.name).join(';');
 		const s3 = pods.map((p) => p.id + p.status).join(';');
@@ -51,7 +51,7 @@
 	let cachedProjectGraph: TopologyGraph | null = null;
 	let lastProjectStructureKey = '';
 
-	let projectTopologyGraph = $derived.by( => {
+	let projectTopologyGraph = $derived.by(() => {
 		const key = projectStructureKey;
 		if (key !== lastProjectStructureKey || !cachedProjectGraph) {
 			lastProjectStructureKey = key;
@@ -70,7 +70,7 @@
 		return cachedProjectGraph;
 	});
 
- // ── Service Category Filtering (PaaS Standard) ──
+	// ── Service Category Filtering (PaaS Standard) ──
 	type ServiceCategory = 'all' | 'application' | 'quadlet' | 'compose' | 'database';
 	let selectedCategory = $state<ServiceCategory>('all');
 
@@ -92,7 +92,7 @@
 		)
 	);
 
-	let filteredServices = $derived.by( => {
+	let filteredServices = $derived.by(() => {
 		switch (selectedCategory) {
 			case 'application':
 				return appServices;
@@ -157,7 +157,7 @@
 		>
 			<button
 				type="button"
-				onclick={ => (selectedCategory = 'all')}
+				onclick={() => (selectedCategory = 'all')}
 				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
 				'all'
 					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
@@ -173,7 +173,7 @@
 
 			<button
 				type="button"
-				onclick={ => (selectedCategory = 'application')}
+				onclick={() => (selectedCategory = 'application')}
 				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
 				'application'
 					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
@@ -192,7 +192,7 @@
 
 			<button
 				type="button"
-				onclick={ => (selectedCategory = 'quadlet')}
+				onclick={() => (selectedCategory = 'quadlet')}
 				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
 				'quadlet'
 					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
@@ -211,7 +211,7 @@
 
 			<button
 				type="button"
-				onclick={ => (selectedCategory = 'compose')}
+				onclick={() => (selectedCategory = 'compose')}
 				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
 				'compose'
 					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
@@ -230,7 +230,7 @@
 
 			<button
 				type="button"
-				onclick={ => (selectedCategory = 'database')}
+				onclick={() => (selectedCategory = 'database')}
 				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
 				'database'
 					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
@@ -255,7 +255,7 @@
 			>
 				<button
 					type="button"
-					onclick={ => (viewMode = 'cards')}
+					onclick={() => (viewMode = 'cards')}
 					class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
 					'cards'
 						? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
@@ -267,7 +267,7 @@
 				</button>
 				<button
 					type="button"
-					onclick={ => (viewMode = 'table')}
+					onclick={() => (viewMode = 'table')}
 					class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
 					'table'
 						? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
@@ -279,7 +279,7 @@
 				</button>
 				<button
 					type="button"
-					onclick={ => (viewMode = 'topology')}
+					onclick={() => (viewMode = 'topology')}
 					class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
 					'topology'
 						? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
@@ -316,7 +316,7 @@
 						journal logging.
 					</p>
 				</div>
-				<Button variant="primary" size="sm" onclick={ => oncreateService('quadlet')} class="mt-1">
+				<Button variant="primary" size="sm" onclick={() => oncreateService('quadlet')} class="mt-1">
 					<Plus size={13} /> Deploy Quadlet Service
 				</Button>
 			{:else if selectedCategory === 'compose'}
@@ -334,7 +334,7 @@
 						manifests.
 					</p>
 				</div>
-				<Button variant="primary" size="sm" onclick={ => oncreateService('compose')} class="mt-1">
+				<Button variant="primary" size="sm" onclick={() => oncreateService('compose')} class="mt-1">
 					<Plus size={13} /> Deploy Compose Stack
 				</Button>
 			{:else if selectedCategory === 'database'}
@@ -354,7 +354,7 @@
 				<Button
 					variant="primary"
 					size="sm"
-					onclick={ => oncreateService('database')}
+					onclick={() => oncreateService('database')}
 					class="mt-1"
 				>
 					<Plus size={13} /> Deploy Database
@@ -369,7 +369,7 @@
 				<Button
 					variant="secondary"
 					size="sm"
-					onclick={ => oncreateService('application')}
+					onclick={() => oncreateService('application')}
 					class="mt-1"
 				>
 					<Plus size={13} /> Create your first service
@@ -384,7 +384,7 @@
 				{@const sourceInfo = formatSource(svc)}
 				{@const categoryLabel = getCategoryLabel(svc)}
 				<LayerCard
-					onclick={ => goto(`/projects/${project.id}/services/${svc.id}`)}
+					onclick={() => goto(`/projects/${project.id}/services/${svc.id}`)}
 					class="group flex h-full cursor-pointer flex-col justify-between gap-4 p-4 transition-colors hover:border-kumo-line-hover"
 				>
 					<div class="flex flex-col gap-2.5">
@@ -463,7 +463,7 @@
 				{@const categoryLabel = getCategoryLabel(svc)}
 				<button
 					type="button"
-					onclick={ => goto(`/projects/${project.id}/services/${svc.id}`)}
+					onclick={() => goto(`/projects/${project.id}/services/${svc.id}`)}
 					class="group flex w-full cursor-pointer items-center justify-between border-0 bg-transparent p-4 text-left transition-colors hover:bg-[var(--bg-hover)]"
 				>
 					<div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-6">
@@ -558,7 +558,7 @@
 				>
 					<TopologyInspector
 						selected={topoSelectedItem}
-						onclose={ => (topoSelectedItem = null)}
+						onclose={() => (topoSelectedItem = null)}
 					/>
 				</div>
 			{/if}

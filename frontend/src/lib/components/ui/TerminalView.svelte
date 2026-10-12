@@ -39,7 +39,7 @@
 		height = 'calc(100dvh - 280px)',
 		class: className = '',
 		quickCommands = ['ps aux', 'df -h', 'env', 'uname -a']
-	}: Props = $props;
+	}: Props = $props();
 
 	let terminalContainer = $state<HTMLDivElement | null>(null);
 	let activeShell = $state<'sh' | 'bash'>('sh');
@@ -53,11 +53,11 @@
 	let ws: WebSocket | null = null;
 	let resizeObserver: ResizeObserver | null = null;
 
-	function getTargetContainer: string {
+	function getTargetContainer(): string {
 		return selectedWorkload || (workloads.length > 0 ? workloads[0].name : '') || title;
 	}
 
-	function sendResize {
+	function sendResize() {
 		if (!term || !ws || ws.readyState !== WebSocket.OPEN) return;
 		try {
 			ws.send(
@@ -72,36 +72,36 @@
 		}
 	}
 
-	function connectSession {
+	function connectSession() {
 		if (!browser || !terminalContainer) return;
 
- // Cleanup existing session
+		// Cleanup existing session
 		if (ws) {
 			ws.onclose = null;
 			ws.onerror = null;
 			ws.onmessage = null;
-			ws.close;
+			ws.close();
 			ws = null;
 		}
 
 		isConnected = false;
 		exitMessage = null;
 
-		const target = getTargetContainer;
+		const target = getTargetContainer();
 		if (!target) {
 			if (term) term.write('\r\n\x1b[33m[GOPOD] No container target selected.\x1b[0m\r\n');
 			return;
 		}
 
 		if (!term) {
-			initTerminal;
+			initTerminal();
 		} else {
-			term.reset;
+			term.reset();
 		}
 
 		if (fitAddon) {
 			try {
-				fitAddon.fit;
+				fitAddon.fit();
 			} catch {}
 		}
 
@@ -113,11 +113,11 @@
 			const socket = new WebSocket(url);
 			socket.binaryType = 'arraybuffer';
 
-			socket.onopen =  => {
+			socket.onopen = () => {
 				isConnected = true;
 				exitMessage = null;
-				term?.focus;
-				sendResize;
+				term?.focus();
+				sendResize();
 			};
 
 			socket.onmessage = (event) => {
@@ -136,7 +136,7 @@
 				}
 			};
 
-			socket.onerror =  => {
+			socket.onerror = () => {
 				isConnected = false;
 			};
 
@@ -147,14 +147,14 @@
 		}
 	}
 
-	function initTerminal {
+	function initTerminal() {
 		if (!terminalContainer) return;
 
 		if (term) {
-			term.dispose;
+			term.dispose();
 			term = null;
 		}
- // eslint-disable-next-line svelte/no-dom-manipulating
+		// eslint-disable-next-line svelte/no-dom-manipulating
 		terminalContainer.innerHTML = '';
 
 		term = new Terminal({
@@ -190,14 +190,14 @@
 			allowProposedApi: true
 		});
 
-		fitAddon = new FitAddon;
-		clipboardAddon = new ClipboardAddon;
+		fitAddon = new FitAddon();
+		clipboardAddon = new ClipboardAddon();
 
 		term.loadAddon(fitAddon);
 		term.loadAddon(clipboardAddon);
 
 		term.open(terminalContainer);
-		fitAddon.fit;
+		fitAddon.fit();
 
 		term.onData((data) => {
 			if (ws && ws.readyState === WebSocket.OPEN) {
@@ -205,16 +205,16 @@
 			}
 		});
 
-		term.onResize( => {
-			sendResize;
+		term.onResize(() => {
+			sendResize();
 		});
 
 		if (typeof ResizeObserver !== 'undefined') {
-			resizeObserver = new ResizeObserver( => {
+			resizeObserver = new ResizeObserver(() => {
 				if (fitAddon) {
 					try {
-						fitAddon.fit;
-						sendResize;
+						fitAddon.fit();
+						sendResize();
 					} catch {}
 				}
 			});
@@ -223,69 +223,69 @@
 	}
 
 	export function runCommand(cmd: string) {
-		const trimmed = cmd.trim;
+		const trimmed = cmd.trim();
 		if (!trimmed) return;
 
 		if (trimmed === 'clear') {
-			term?.clear;
+			term?.clear();
 			return;
 		}
 
 		if (ws && ws.readyState === WebSocket.OPEN) {
 			ws.send(trimmed + '\n');
-			term?.focus;
+			term?.focus();
 		} else {
-			reconnect;
+			reconnect();
 		}
 	}
 
-	export function reconnect {
-		connectSession;
+	export function reconnect() {
+		connectSession();
 	}
 
-	onMount( => {
+	onMount(() => {
 		if (browser) {
-			requestAnimationFrame( => {
-				initTerminal;
-				connectSession;
+			requestAnimationFrame(() => {
+				initTerminal();
+				connectSession();
 			});
 		}
 	});
 
-	onDestroy( => {
+	onDestroy(() => {
 		if (resizeObserver) {
-			resizeObserver.disconnect;
+			resizeObserver.disconnect();
 			resizeObserver = null;
 		}
 		if (ws) {
 			ws.onclose = null;
-			ws.close;
+			ws.close();
 			ws = null;
 		}
 		if (term) {
-			term.dispose;
+			term.dispose();
 			term = null;
 		}
 	});
 
 	function handleTargetChange(newTarget: string) {
 		selectedWorkload = newTarget;
-		connectSession;
+		connectSession();
 	}
 
 	function handleShellChange(shell: 'sh' | 'bash') {
 		if (activeShell === shell) return;
 		activeShell = shell;
-		connectSession;
+		connectSession();
 	}
 
-	function toggleFullscreen {
+	function toggleFullscreen() {
 		isFullscreen = !isFullscreen;
-		setTimeout( => {
+		setTimeout(() => {
 			if (fitAddon) {
 				try {
-					fitAddon.fit;
-					sendResize;
+					fitAddon.fit();
+					sendResize();
 				} catch {}
 			}
 		}, 60);
@@ -293,7 +293,7 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && isFullscreen) {
-			toggleFullscreen;
+			toggleFullscreen();
 		}
 	}
 </script>
@@ -330,7 +330,7 @@
 							{#each workloads as w (w.name)}
 								<DropdownMenu.Item
 									selected={(selectedWorkload || workloads[0]?.name) === w.name}
-									onclick={ => handleTargetChange(w.name)}
+									onclick={() => handleTargetChange(w.name)}
 								>
 									<span class="truncate text-xs">{w.name} {w.image ? `(${w.image})` : ''}</span>
 								</DropdownMenu.Item>
@@ -342,7 +342,7 @@
 				<div class="flex items-center gap-2">
 					<TerminalIcon size={15} class="text-[var(--text-tertiary)]" />
 					<span class="text-xs font-[var(--font-mono)] text-[var(--text-secondary)]"
-						>{getTargetContainer}</span
+						>{getTargetContainer()}</span
 					>
 				</div>
 			{/if}
@@ -353,7 +353,7 @@
 			>
 				<button
 					type="button"
-					onclick={ => handleShellChange('sh')}
+					onclick={() => handleShellChange('sh')}
 					class="rounded-[calc(var(--radius-sm)-2px)] px-2.5 py-1 text-xs font-[var(--font-mono)] transition-colors {activeShell ===
 					'sh'
 						? 'bg-[var(--accent)] font-medium text-white'
@@ -363,7 +363,7 @@
 				</button>
 				<button
 					type="button"
-					onclick={ => handleShellChange('bash')}
+					onclick={() => handleShellChange('bash')}
 					class="rounded-[calc(var(--radius-sm)-2px)] px-2.5 py-1 text-xs font-[var(--font-mono)] transition-colors {activeShell ===
 					'bash'
 						? 'bg-[var(--accent)] font-medium text-white'
@@ -390,7 +390,7 @@
 			{#each quickCommands as q (q)}
 				<button
 					type="button"
-					onclick={ => runCommand(q)}
+					onclick={() => runCommand(q)}
 					class="cursor-pointer rounded border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-[var(--font-mono)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
 				>
 					{q}
@@ -399,13 +399,13 @@
 
 			<button
 				type="button"
-				onclick={ => runCommand('clear')}
+				onclick={() => runCommand('clear')}
 				class="cursor-pointer rounded border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-[var(--font-mono)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
 			>
 				clear
 			</button>
 
-			<Button variant="ghost" size="sm" onclick={ => reconnect} title="Reconnect session">
+			<Button variant="ghost" size="sm" onclick={() => reconnect()} title="Reconnect session">
 				<ArrowClockwise size={13} />
 			</Button>
 
@@ -440,7 +440,7 @@
 				<Button
 					variant="secondary"
 					size="sm"
-					onclick={ => reconnect}
+					onclick={() => reconnect()}
 					class="h-6 px-2 text-[11px]"
 				>
 					Reconnect

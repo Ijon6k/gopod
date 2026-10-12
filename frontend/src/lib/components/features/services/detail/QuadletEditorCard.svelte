@@ -22,9 +22,9 @@
 		service: Service;
 	}
 
-	let { service }: Props = $props;
+	let { service }: Props = $props();
 
-	const toast = useKumoToastManager;
+	const toast = useKumoToastManager();
 
 	let providerTab = $state<'raw' | 'git' | 'templates'>('raw');
 	let gitRepoUrl = $state('');
@@ -36,7 +36,7 @@
 
 	let lastLoadedServiceId = $state<string | null>(null);
 
-	$effect( => {
+	$effect(() => {
 		if (service.id !== lastLoadedServiceId) {
 			lastLoadedServiceId = service.id;
 			gitRepoUrl = service.source && service.source.endsWith('.git') ? service.source : '';
@@ -60,7 +60,7 @@
 		quadletConfig += `\n${snippet}`;
 	}
 
-	async function handleSave {
+	async function handleSave() {
 		saveStatus = 'saving';
 		service.quadletConfig = quadletConfig;
 		if (providerTab === 'git') {
@@ -76,7 +76,7 @@
 				description: `Systemd unit ${service.name}.container compiled and daemon-reloaded.`,
 				variant: 'success'
 			});
-			setTimeout( => (saveStatus = 'idle'), 2500);
+			setTimeout(() => (saveStatus = 'idle'), 2500);
 		} catch (err: any) {
 			console.error('Failed to save Quadlet config:', err);
 			saveStatus = 'idle';
@@ -89,7 +89,7 @@
 	}
 </script>
 
-<div class="flex flex-col gap-6">
+<div id="quadlet-editor-section" class="flex flex-col gap-6">
 	<!-- 1. Provider Card -->
 	<LayerCard class="overflow-hidden p-0">
 		<div
@@ -105,7 +105,7 @@
 			<!-- Right Action: Preview Systemd Generator Output -->
 			<Button
 				variant="secondary"
-				onclick={ => (previewOpen = !previewOpen)}
+				onclick={() => (previewOpen = !previewOpen)}
 				class="gap-1.5"
 			>
 				<Eye size={14} />
@@ -119,7 +119,7 @@
 		>
 			<button
 				type="button"
-				onclick={ => (providerTab = 'raw')}
+				onclick={() => (providerTab = 'raw')}
 				class="flex cursor-pointer items-center gap-2 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {providerTab ===
 				'raw'
 					? 'bg-[var(--accent)] text-white shadow-xs'
@@ -130,7 +130,7 @@
 
 			<button
 				type="button"
-				onclick={ => (providerTab = 'git')}
+				onclick={() => (providerTab = 'git')}
 				class="flex cursor-pointer items-center gap-2 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {providerTab ===
 				'git'
 					? 'bg-[var(--accent)] text-white shadow-xs'
@@ -141,7 +141,7 @@
 
 			<button
 				type="button"
-				onclick={ => (providerTab = 'templates')}
+				onclick={() => (providerTab = 'templates')}
 				class="flex cursor-pointer items-center gap-2 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {providerTab ===
 				'templates'
 					? 'bg-[var(--accent)] text-white shadow-xs'
@@ -199,7 +199,7 @@
 					{#each templates as tpl}
 						<button
 							type="button"
-							onclick={ => applyTemplate(tpl)}
+							onclick={() => applyTemplate(tpl)}
 							class="flex cursor-pointer flex-col rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-3.5 text-left transition-all hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
 						>
 							<div class="mb-1 flex items-center justify-between">
@@ -241,28 +241,28 @@
 				<Button
 					variant="secondary"
 					size="xs"
-					onclick={ => insertSnippet('Volume=app-data:/data:Z')}
+					onclick={() => insertSnippet('Volume=app-data:/data:Z')}
 				>
 					+ Volume
 				</Button>
 				<Button
 					variant="secondary"
 					size="xs"
-					onclick={ => insertSnippet('Environment=KEY=value')}
+					onclick={() => insertSnippet('Environment=KEY=value')}
 				>
 					+ Env
 				</Button>
 				<Button
 					variant="secondary"
 					size="xs"
-					onclick={ => insertSnippet('UserNS=auto')}
+					onclick={() => insertSnippet('UserNS=auto')}
 				>
 					+ UserNS
 				</Button>
 				<Button
 					variant="secondary"
 					size="xs"
-					onclick={ => insertSnippet('AutoUpdate=registry')}
+					onclick={() => insertSnippet('AutoUpdate=registry')}
 				>
 					+ AutoUpdate
 				</Button>

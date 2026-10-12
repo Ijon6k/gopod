@@ -10,7 +10,7 @@
 		service: Service;
 	}
 
-	let { service }: Props = $props;
+	let { service }: Props = $props();
 
 	let selectedContainer = $state<string>('all');
 	let searchQuery = $state('');
@@ -21,8 +21,8 @@
 	let logsContainer = $state<HTMLDivElement | null>(null);
 	let copyFeedback = $state(false);
 
- // Find active container(s) for this service from reactive dataStore
-	let matchingContainers = $derived.by<Container[]>( => {
+	// Find active container(s) for this service from reactive dataStore
+	let matchingContainers = $derived.by<Container[]>(() => {
 		return dataStore.containers.filter(
 			(c) =>
 				c.serviceId === service.id ||
@@ -36,7 +36,7 @@
 		);
 	});
 
-	let containerOptions = $derived.by( => {
+	let containerOptions = $derived.by(() => {
 		const opts = [
 			{ label: `All containers (${matchingContainers.length || 1})`, value: 'all' }
 		];
@@ -59,8 +59,8 @@
 	let parsedLogs = $state<LogEntry[]>([]);
 
 	function parseLogLines(raw: string, defaultContainer: string): LogEntry[] {
-		if (!raw.trim) return [];
-		const lines = raw.split('\n').filter((l) => l.trim.length > 0);
+		if (!raw.trim()) return [];
+		const lines = raw.split('\n').filter((l) => l.trim().length > 0);
 		return lines.map((line) => {
 			let level: 'INFO' | 'WARN' | 'ERROR' = 'INFO';
 			if (/err|error|fail|fatal|panic/i.test(line)) level = 'ERROR';
@@ -69,20 +69,20 @@
 			let targetContainer = defaultContainer;
 			let cleanLine = line;
 
- // Extract [container_name] prefix if present in merged log stream
+			// Extract [container_name] prefix if present in merged log stream
 			const prefixMatch = cleanLine.match(/^\[([^\]]+)\]\s*(.*)/);
 			if (prefixMatch) {
 				targetContainer = prefixMatch[1];
 				cleanLine = prefixMatch[2];
 			}
 
- // Extract ISO timestamp if present
+			// Extract ISO timestamp if present
 			const isoMatch = cleanLine.match(
 				/^(\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(\.\d+)?Z?)\s*(.*)/
 			);
 			const time = isoMatch
 				? isoMatch[1].substring(11, 23)
-				: new Date.toISOString.substring(11, 23);
+				: new Date().toISOString().substring(11, 23);
 			const text = isoMatch ? isoMatch[3] || cleanLine : cleanLine;
 
 			return {
@@ -94,25 +94,25 @@
 		});
 	}
 
-	let filteredLogs = $derived.by( => {
+	let filteredLogs = $derived.by(() => {
 		let logs = parsedLogs;
 		if (selectedLevel !== 'ALL') {
 			logs = logs.filter((l) => l.level === selectedLevel);
 		}
-		if (searchQuery.trim) {
-			const q = searchQuery.toLowerCase.trim;
+		if (searchQuery.trim()) {
+			const q = searchQuery.toLowerCase().trim();
 			logs = logs.filter(
-				(l) => l.text.toLowerCase.includes(q) || l.container.toLowerCase.includes(q)
+				(l) => l.text.toLowerCase().includes(q) || l.container.toLowerCase().includes(q)
 			);
 		}
 		return logs;
 	});
 
-	async function fetchLogs {
+	async function fetchLogs() {
 		isLoading = true;
 		try {
 			if (selectedContainer !== 'all') {
- // Query specific target container 
+				// Query specific target container
 				const target = selectedContainer;
 				const res = await api.runtime.containers.logs(target, 250);
 				const containerObj = matchingContainers.find((c) => c.id === target || c.name === target);
@@ -120,7 +120,7 @@
 				rawLogsText = res?.logs || '';
 				parsedLogs = parseLogLines(rawLogsText, contName);
 			} else if (matchingContainers.length > 1) {
- // Aggregate logs across all containers in the stack/pod
+				// Aggregate logs across all containers in the stack/pod
 				const responses = await Promise.all(
 					matchingContainers.map(async (c) => {
 						try {
@@ -144,7 +144,7 @@
 					.map((e) => `[${e.container}] ${e.time} ${e.level} ${e.text}`)
 					.join('\n');
 			} else {
- // Single container service
+				// Single container service
 				const target = matchingContainers[0]?.id || matchingContainers[0]?.name || service.name;
 				const res = await api.runtime.containers.logs(target, 250);
 				rawLogsText = res?.logs || '';
@@ -161,29 +161,29 @@
 		}
 	}
 
-	function handleCopy {
+	function handleCopy() {
 		if (!rawLogsText) return;
 		navigator.clipboard.writeText(rawLogsText);
 		copyFeedback = true;
-		setTimeout( => (copyFeedback = false), 2000);
+		setTimeout(() => (copyFeedback = false), 2000);
 	}
 
-	function handleClear {
+	function handleClear() {
 		rawLogsText = '';
 		parsedLogs = [];
 	}
 
-	onMount( => {
-		fetchLogs;
-		const interval = setInterval( => {
+	onMount(() => {
+		fetchLogs();
+		const interval = setInterval(() => {
 			if (follow) {
-				fetchLogs;
+				fetchLogs();
 			}
 		}, 3000);
-		return  => clearInterval(interval);
+		return () => clearInterval(interval);
 	});
 
-	$effect( => {
+	$effect(() => {
 		if (follow && logsContainer && filteredLogs.length) {
 			logsContainer.scrollTop = logsContainer.scrollHeight;
 		}
@@ -206,7 +206,7 @@
 						onValueChange={(val: any) => {
 							if (typeof val === 'string') {
 								selectedContainer = val;
-								fetchLogs;
+								fetchLogs();
 							}
 						}}
 						options={containerOptions}
@@ -222,7 +222,7 @@
 				{#each ['ALL', 'INFO', 'WARN', 'ERROR'] as lvl}
 					<button
 						type="button"
-						onclick={ => (selectedLevel = lvl as any)}
+						onclick={() => (selectedLevel = lvl as any)}
 						class="cursor-pointer rounded border-0 px-2 py-1 font-mono text-[11px] transition-colors {selectedLevel ===
 						lvl
 							? 'bg-[var(--bg-surface)] font-semibold text-[var(--text-primary)] shadow-xs'

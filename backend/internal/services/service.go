@@ -56,7 +56,7 @@ func (s *WorkloadService) reconcileRuntimeStatus(ctx context.Context, svc *Servi
 	if svc == nil || s.deployer == nil {
 		return
 	}
- // Transient deployment states are managed during deploy lifecycle
+	// Transient deployment states are managed during deploy lifecycle
 	if svc.Status == "deploying" || svc.Status == "building" {
 		return
 	}
@@ -157,7 +157,7 @@ func (s *WorkloadService) CreateService(ctx context.Context, svc Service) (*Serv
 		}
 	}
 
-	svc.CreatedAt = time.Now
+	svc.CreatedAt = time.Now()
 
 	if err := s.repo.Create(ctx, svc); err != nil {
 		return nil, err
@@ -198,7 +198,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		return err
 	}
 
- // Real Quadlet unit compilation to disk and systemd daemon-reload
+	// Real Quadlet unit compilation to disk and systemd daemon-reload
 	if (svc.Type == "quadlet" || svc.RuntimeTarget == "quadlet" || strings.TrimSpace(svc.QuadletConfig) != "") && s.deployer != nil {
 		cleanName := QuadletUnitName(svc)
 		content := s.deployer.prepareQuadletContent(svc, cleanName)
@@ -208,7 +208,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 
 		systemdDir := os.Getenv("QUADLET_DIR")
 		if systemdDir == "" {
-			if homeDir, err := os.UserHomeDir; err == nil && homeDir != "" {
+			if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
 				systemdDir = filepath.Join(homeDir, ".config", "containers", "systemd")
 			}
 		}
@@ -218,9 +218,9 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		}
 
 		if _, err := exec.LookPath("systemctl"); err == nil {
-			_ = exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload").Run
+			_ = exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload").Run()
 			if svc.Status == "running" {
-				_ = exec.CommandContext(ctx, "systemctl", "--user", "restart", fmt.Sprintf("%s.service", cleanName)).Run
+				_ = exec.CommandContext(ctx, "systemctl", "--user", "restart", fmt.Sprintf("%s.service", cleanName)).Run()
 			}
 		}
 	}
@@ -228,7 +228,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 	return nil
 }
 
-// DeleteService removes a service, stopping and tearing down all running workloads .
+// DeleteService removes a service, stopping and tearing down all running workloads.
 func (s *WorkloadService) DeleteService(ctx context.Context, id string, deleteVolumes bool) error {
 	if s.repo == nil {
 		return errors.New("repository not initialized")
@@ -360,7 +360,7 @@ func (s *WorkloadService) StartDeploy(ctx context.Context, serviceID, trigger st
 		imageOverride = overrides[1]
 	}
 
- // Apply rollback commit/image overrides if specified
+	// Apply rollback commit/image overrides if specified
 	if commitOverride != "" {
 		svc.GitBranch = commitOverride
 		svc.Branch = commitOverride
@@ -372,10 +372,10 @@ func (s *WorkloadService) StartDeploy(ctx context.Context, serviceID, trigger st
 	pastDeps, _ := s.repo.ListDeployments(ctx, serviceID)
 	nextNumber := len(pastDeps) + 1
 
-	start := time.Now
+	start := time.Now()
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
-	depID := fmt.Sprintf("dep-%d-%s", start.Unix, hex.EncodeToString(b))
+	depID := fmt.Sprintf("dep-%d-%s", start.Unix(), hex.EncodeToString(b))
 
 	commitMsg := "Deployment initiated"
 	if trigger == "rollback" {
@@ -409,11 +409,11 @@ func (s *WorkloadService) StartDeploy(ctx context.Context, serviceID, trigger st
 	svc.Status = "deploying"
 	_ = s.repo.Update(ctx, *svc)
 
-	go func {
-		bgCtx, cancel := context.WithTimeout(context.Background, 25*time.Minute)
-		defer cancel
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
+		defer cancel()
 		s.executeDeployment(bgCtx, svc, depRecord, start)
-	}
+	}()
 
 	return &depRecord, nil
 }
@@ -435,10 +435,10 @@ func (s *WorkloadService) Deploy(ctx context.Context, serviceID, trigger string)
 	pastDeps, _ := s.repo.ListDeployments(ctx, serviceID)
 	nextNumber := len(pastDeps) + 1
 
-	start := time.Now
+	start := time.Now()
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
-	depID := fmt.Sprintf("dep-%d-%s", start.Unix, hex.EncodeToString(b))
+	depID := fmt.Sprintf("dep-%d-%s", start.Unix(), hex.EncodeToString(b))
 
 	depRecord := Deployment{
 		ID:            depID,
@@ -470,8 +470,8 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 	}
 
 	result, deployErr := s.deployer.DeployService(ctx, *svc, depRecord.ID, depRecord.Trigger)
-	finished := time.Now
-	duration := finished.Sub(start).Round(time.Millisecond).String
+	finished := time.Now()
+	duration := finished.Sub(start).Round(time.Millisecond).String()
 
 	status := "success"
 	if deployErr != nil {
@@ -493,7 +493,7 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 		}
 	}
 
- // Update service status
+	// Update service status
 	svc.Status = "running"
 	if deployErr != nil {
 		svc.Status = "failed"
@@ -530,11 +530,11 @@ func (s *WorkloadService) GetDeploymentLogs(ctx context.Context, id string) (str
 }
 
 // SubscribeLogs provides real-time streaming channel for a deployment.
-func (s *WorkloadService) SubscribeLogs(deploymentID string) (<-chan string, func) {
+func (s *WorkloadService) SubscribeLogs(deploymentID string) (<-chan string, func()) {
 	if s.logManager == nil {
 		ch := make(chan string)
 		close(ch)
-		return ch, func {}
+		return ch, func() {}
 	}
 	return s.logManager.Subscribe(deploymentID)
 }
@@ -565,9 +565,9 @@ func (s *WorkloadService) DeployByWebhook(ctx context.Context, token string) (*S
 		return nil, errors.New("unauthorized webhook token")
 	}
 
-	go func {
-		bgCtx, cancel := context.WithTimeout(context.Background, 20*time.Minute)
-		defer cancel
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		defer cancel()
 		log.Printf("🔔 Webhook deploy triggered for service '%s' (%s)", svc.Name, svc.ID)
 		_, err := s.Deploy(bgCtx, svc.ID, "webhook")
 		if err != nil {
@@ -575,7 +575,7 @@ func (s *WorkloadService) DeployByWebhook(ctx context.Context, token string) (*S
 		} else {
 			log.Printf("✅ Webhook deploy succeeded for '%s'", svc.Name)
 		}
-	}
+	}()
 
 	return svc, nil
 }

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// deployCompose manages Docker/Podman Compose deployment via CLI with -p project name flag .
+// deployCompose manages Docker/Podman Compose deployment via CLI with -p project name flag.
 func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger string, logLine func(string)) (*DeployResult, error) {
 	projectName := s.ID
 	if projectName == "" {
@@ -40,11 +40,11 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		logLine("🧹 Fresh Volumes requested: purging ephemeral containers and volumes (down -v)...")
 		downCmd := exec.CommandContext(ctx, "podman-compose", "-p", projectName, "-f", composeFile, "down", "-v")
 		d.setupCmdEnv(downCmd)
-		dStdout, _ := downCmd.StdoutPipe
-		dStderr, _ := downCmd.StderrPipe
-		if err := downCmd.Start; err == nil {
+		dStdout, _ := downCmd.StdoutPipe()
+		dStderr, _ := downCmd.StderrPipe()
+		if err := downCmd.Start(); err == nil {
 			d.streamPipes(dStdout, dStderr, logLine)
-			_ = downCmd.Wait
+			_ = downCmd.Wait()
 		}
 	}
 
@@ -73,9 +73,9 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	cmd := exec.CommandContext(ctx, runner, args...)
 	d.setupCmdEnv(cmd)
 
-	stdout, _ := cmd.StdoutPipe
-	stderr, _ := cmd.StderrPipe
-	if err := cmd.Start; err != nil {
+	stdout, _ := cmd.StdoutPipe()
+	stderr, _ := cmd.StderrPipe()
+	if err := cmd.Start(); err != nil {
 		logLine(fmt.Sprintf("⚠️ %s start error: %v. Retrying with alternate runner...", runner, err))
 		if runner == "podman-compose" {
 			runner = "podman"
@@ -86,9 +86,9 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		}
 		cmd = exec.CommandContext(ctx, runner, args...)
 		d.setupCmdEnv(cmd)
-		stdout, _ = cmd.StdoutPipe
-		stderr, _ = cmd.StderrPipe
-		if err2 := cmd.Start; err2 != nil {
+		stdout, _ = cmd.StdoutPipe()
+		stderr, _ = cmd.StderrPipe()
+		if err2 := cmd.Start(); err2 != nil {
 			logLine(fmt.Sprintf("❌ All compose runners failed: %v", err2))
 			return nil, err2
 		}
@@ -96,17 +96,17 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 
 	errLines := d.streamPipes(stdout, stderr, logLine)
 
-	if err := cmd.Wait; err != nil {
+	if err := cmd.Wait(); err != nil {
 		logLine(fmt.Sprintf("❌ Compose execution exited with error: %v", err))
 		return nil, err
 	}
 
- // Verify compose outcome: detect if subcontainers failed to pull or start
+	// Verify compose outcome: detect if subcontainers failed to pull or start
 	hasFatalErrors := false
 	var sampleErr string
 	for _, l := range errLines {
 		lower := strings.ToLower(l)
- // Ignore harmless idempotent errors like "pod already exists" or "name in use"
+		// Ignore harmless idempotent errors like "pod already exists" or "name in use"
 		if strings.Contains(lower, "pod already exists") ||
 			strings.Contains(lower, "already in use") ||
 			strings.Contains(lower, "is in use: pod already exists") {

@@ -30,8 +30,8 @@ type remoteObject struct {
 // s3ClientFor builds a generic S3-compatible client for a destination. Every
 // S3-compatible provider (AWS, Cloudflare R2, MinIO, Wasabi, B2, Hetzner,
 // iDrive...) shares this shape: custom endpoint + credentials + optional
-// path-style addressing — a unified object-storage configuration model,
-// implemented natively in Go instead of shelling out to the rclone binary.
+// path-style addressing — implemented natively in Go without shelling out
+// to external sync CLI binaries.
 func validateS3Endpoint(raw string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -41,7 +41,7 @@ func validateS3Endpoint(raw string) error {
 	if scheme != "https" && scheme != "http" {
 		return errors.New("destination endpoint must use http or https scheme")
 	}
-	host := strings.TrimSpace(u.Hostname)
+	host := strings.TrimSpace(u.Hostname())
 	if host == "" {
 		return errors.New("destination endpoint missing hostname")
 	}
@@ -49,7 +49,7 @@ func validateS3Endpoint(raw string) error {
 	if lowerHost == "metadata.google.internal" || lowerHost == "169.254.169.254" || lowerHost == "fd00:ec2::254" {
 		return fmt.Errorf("destination endpoint host %q is blocked", host)
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLinkLocalUnicast {
+	if ip := net.ParseIP(host); ip != nil && ip.IsLinkLocalUnicast() {
 		return fmt.Errorf("destination endpoint link-local address %q is blocked", host)
 	}
 	return nil
@@ -77,9 +77,9 @@ func s3ClientFor(ctx context.Context, d BackupDestination) (*s3.Client, error) {
 	}
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(strings.TrimSpace(d.Endpoint))
- // Path-style is the compatibility mechanism for non-AWS providers:
- // https://host/bucket/object instead of bucket.host/object virtual
- // hosting, which breaks on custom endpoints.
+		// Path-style is the compatibility mechanism for non-AWS providers:
+		// https://host/bucket/object instead of bucket.host/object virtual
+		// hosting, which breaks on custom endpoints.
 		o.UsePathStyle = d.PathStyle
 	})
 	return client, nil
@@ -98,8 +98,8 @@ func uploadToDestination(ctx context.Context, d BackupDestination, localPath, re
 	if err != nil {
 		return 0, "", fmt.Errorf("open snapshot for upload: %w", err)
 	}
-	defer f.Close
-	fi, err := f.Stat
+	defer f.Close()
+	fi, err := f.Stat()
 	if err != nil {
 		return 0, "", fmt.Errorf("stat snapshot: %w", err)
 	}
@@ -116,17 +116,17 @@ func uploadToDestination(ctx context.Context, d BackupDestination, localPath, re
 		return 0, "", fmt.Errorf("s3 upload: %w", err)
 	}
 
- // Independent checksum pass over the local file — the same bytes that
- // were streamed (concurrent modification is a non-factor during the
- // quiesced export window).
+	// Independent checksum pass over the local file — the same bytes that
+	// were streamed (concurrent modification is a non-factor during the
+	// quiesced export window).
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return fi.Size, "", fmt.Errorf("rewind snapshot for checksum: %w", err)
+		return fi.Size(), "", fmt.Errorf("rewind snapshot for checksum: %w", err)
 	}
-	h := sha256.New
+	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return fi.Size, "", fmt.Errorf("checksum pass: %w", err)
+		return fi.Size(), "", fmt.Errorf("checksum pass: %w", err)
 	}
-	return fi.Size, hex.EncodeToString(h.Sum(nil)), nil
+	return fi.Size(), hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // deleteFromDestination removes the mirrored object best-effort; a missing
@@ -141,7 +141,7 @@ func deleteFromDestination(ctx context.Context, d BackupDestination, remoteKey s
 		Key:    aws.String(remoteKey),
 	})
 	if err != nil {
-		if strings.Contains(err.Error, "NoSuchKey") || strings.Contains(err.Error, "NotFound") {
+		if strings.Contains(err.Error(), "NoSuchKey") || strings.Contains(err.Error(), "NotFound") {
 			return nil
 		}
 		return fmt.Errorf("s3 delete: %w", err)
@@ -158,7 +158,7 @@ func testDestination(ctx context.Context, d BackupDestination) error {
 		return err
 	}
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel
+	defer cancel()
 	_, err = client.ListObjectsV2(tctx, &s3.ListObjectsV2Input{
 		Bucket:  aws.String(d.Bucket),
 		MaxKeys: aws.Int32(1),
@@ -220,7 +220,7 @@ func downloadFromDestination(ctx context.Context, d BackupDestination, remoteKey
 	if err != nil {
 		return fmt.Errorf("s3 get object: %w", err)
 	}
-	defer out.Body.Close
+	defer out.Body.Close()
 
 	tmpPath := localPath + ".download.tmp"
 	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
@@ -228,18 +228,18 @@ func downloadFromDestination(ctx context.Context, d BackupDestination, remoteKey
 		return fmt.Errorf("create restore temp file: %w", err)
 	}
 	cleanupTmp := true
-	defer func {
-		f.Close
+	defer func() {
+		f.Close()
 		if cleanupTmp {
 			_ = os.Remove(tmpPath)
 		}
-	}
+	}()
 
-	h := sha256.New
+	h := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(f, h), out.Body); err != nil {
 		return fmt.Errorf("stream remote snapshot: %w", err)
 	}
-	if err := f.Close; err != nil {
+	if err := f.Close(); err != nil {
 		return fmt.Errorf("close restore temp file: %w", err)
 	}
 	if expected := strings.TrimSpace(expectedChecksum); expected != "" {

@@ -35,6 +35,14 @@
 
 	let { service, onRedeploy, onChangeEngine }: Props = $props;
 
+	let isInitialized = $derived(
+		Boolean(
+			(service.deployments && service.deployments.length > 0) ||
+			service.status === 'running' ||
+			service.status === 'healthy'
+		)
+	);
+
 	let showPassword = $state(false);
 	let showRootPassword = $state(false);
 	let editModalOpen = $state(false);
@@ -219,14 +227,14 @@
 				<div class="flex items-center justify-between">
 					<div class="flex items-center gap-1.5">
 						<LinkSimple size={14} class="text-kumo-success" />
-						<span class="text-xs font-semibold text-kumo-default"
-							>External Host Connection String</span
-						>
+						<span class="text-xs font-semibold text-kumo-default">
+							External Host Connection String
+						</span>
 					</div>
 					<CopyButton text={hostConnUri} />
 				</div>
 				<div
-					class="flex items-center justify-between rounded-md bg-kumo-elevated px-3 py-2 font-mono text-xs text-kumo-success ring-1 ring-kumo-hairline"
+					class="text-kumo-success flex items-center justify-between rounded-md bg-kumo-elevated px-3 py-2 font-mono text-xs ring-1 ring-kumo-hairline"
 				>
 					<span class="truncate select-all">
 						{showPassword ? hostConnUri : hostConnUri.replace(creds.password, '••••••••••••')}
@@ -245,14 +253,19 @@
 				<div class="flex items-center gap-1.5">
 					<ShieldCheck size={14} class="text-[var(--accent)]" />
 					<span class="text-xs font-semibold text-kumo-default">Database Credentials</span>
+					{#if isInitialized}
+						<span class="text-[11px] text-kumo-subtle">· Read-only after initialization</span>
+					{/if}
 				</div>
-				<button
-					type="button"
-					onclick={ => (editModalOpen = true)}
-					class="cursor-pointer text-[11px] font-medium text-[var(--accent)] hover:underline"
-				>
-					Modify Credentials
-				</button>
+				{#if !isInitialized}
+					<button
+						type="button"
+						onclick={ => (editModalOpen = true)}
+						class="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-[var(--accent)] hover:underline"
+					>
+						Modify Credentials
+					</button>
+				{/if}
 			</div>
 
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -260,9 +273,9 @@
 				<div class="flex flex-col gap-1 rounded bg-kumo-elevated p-2.5 ring-1 ring-kumo-hairline">
 					<span class="text-[10px] font-medium text-kumo-subtle uppercase">Host</span>
 					<div class="flex items-center justify-between">
-						<span class="truncate font-mono text-xs font-medium text-kumo-default"
-							>{internalHost}</span
-						>
+						<span class="truncate font-mono text-xs font-medium text-kumo-default">
+							{internalHost}
+						</span>
 						<CopyButton text={internalHost} />
 					</div>
 				</div>
@@ -281,9 +294,9 @@
 					<div class="flex flex-col gap-1 rounded bg-kumo-elevated p-2.5 ring-1 ring-kumo-hairline">
 						<span class="text-[10px] font-medium text-kumo-subtle uppercase">Username</span>
 						<div class="flex items-center justify-between">
-							<span class="truncate font-mono text-xs font-medium text-kumo-default"
-								>{creds.user}</span
-							>
+							<span class="truncate font-mono text-xs font-medium text-kumo-default">
+								{creds.user}
+							</span>
 							<CopyButton text={creds.user} />
 						</div>
 					</div>
@@ -294,9 +307,9 @@
 					<div class="flex flex-col gap-1 rounded bg-kumo-elevated p-2.5 ring-1 ring-kumo-hairline">
 						<span class="text-[10px] font-medium text-kumo-subtle uppercase">Database</span>
 						<div class="flex items-center justify-between">
-							<span class="truncate font-mono text-xs font-medium text-kumo-default"
-								>{creds.databaseName}</span
-							>
+							<span class="truncate font-mono text-xs font-medium text-kumo-default">
+								{creds.databaseName}
+							</span>
 							<CopyButton text={creds.databaseName} />
 						</div>
 					</div>
@@ -309,13 +322,15 @@
 					<div class="flex items-center justify-between">
 						<span class="text-[10px] font-medium text-kumo-subtle uppercase">Password</span>
 						<div class="flex items-center gap-2">
-							<button
-								type="button"
-								onclick={ => (passwordModalOpen = true)}
-								class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10px] font-medium text-[var(--accent)] hover:underline"
-							>
-								<Key size={11} /> Change Password
-							</button>
+							{#if !isInitialized}
+								<button
+									type="button"
+									onclick={ => (passwordModalOpen = true)}
+									class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10px] font-medium text-[var(--accent)] hover:underline"
+								>
+									<Key size={11} /> Change Password
+								</button>
+							{/if}
 							<button
 								type="button"
 								onclick={ => (showPassword = !showPassword)}
@@ -411,6 +426,12 @@
 			>
 				<code>{cliCommand}</code>
 			</div>
+			{#if isInitialized}
+				<span class="text-xs text-kumo-subtle">
+					Credentials are locked after volume initialization. To rotate a password manually, connect
+					via CLI above and run <code>ALTER USER</code> (or <code>CONFIG SET requirepass</code> for Redis).
+				</span>
+			{/if}
 		</div>
 	</LayerCard.Primary>
 </LayerCard>

@@ -41,6 +41,14 @@
 
 	let { open = $bindable(false), service, onclose, onupdated, onredeploy }: Props = $props();
 
+	let isInitialized = $derived(
+		Boolean(
+			(service.deployments && service.deployments.length > 0) ||
+			service.status === 'running' ||
+			service.status === 'healthy'
+		)
+	);
+
 	const creds = $derived(extractDatabaseCredentials(service));
 	const currentEngine = $derived(
 		DATABASE_ENGINES.find((e) => e.id === creds.engine) ?? DATABASE_ENGINES[0]
@@ -252,9 +260,9 @@
 			<div class="flex items-center justify-between border-b border-[var(--border)] pb-2">
 				<div class="flex items-center gap-2">
 					<Tag size={15} class="text-[var(--accent)]" />
-					<span class="text-xs font-semibold text-[var(--text-primary)]"
-						>Docker Image & Version</span
-					>
+					<span class="text-xs font-semibold text-[var(--text-primary)]">
+						Docker Image & Version
+					</span>
 				</div>
 				<button
 					type="button"
@@ -299,9 +307,14 @@
 		<div
 			class="flex flex-col gap-3 rounded-md border border-[var(--border)] bg-[var(--bg-surface)]/60 p-3.5"
 		>
-			<div class="flex items-center gap-2 border-b border-[var(--border)] pb-2">
-				<ShieldCheck size={15} class="text-[var(--accent)]" />
-				<span class="text-xs font-semibold text-[var(--text-primary)]">Database Credentials</span>
+			<div class="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+				<div class="flex items-center gap-2">
+					<ShieldCheck size={15} class="text-[var(--accent)]" />
+					<span class="text-xs font-semibold text-[var(--text-primary)]">Database Credentials</span>
+				</div>
+				{#if isInitialized}
+					<span class="text-xs text-[var(--text-tertiary)]"> Locked after initialization </span>
+				{/if}
 			</div>
 
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -316,7 +329,8 @@
 						<Input
 							id="edit-db-database-name"
 							bind:value={dbName}
-							placeholder="e.g. gopod"
+							disabled={isInitialized}
+							placeholder="gopod"
 							class="font-mono text-xs"
 						/>
 					</div>
@@ -330,6 +344,7 @@
 						<Input
 							id="edit-db-user"
 							bind:value={dbUser}
+							disabled={isInitialized}
 							placeholder={currentEngine.defaultUser}
 							class="font-mono text-xs"
 						/>
@@ -342,13 +357,15 @@
 						<label for="edit-db-pass" class="text-xs font-medium text-[var(--text-secondary)]">
 							Password <span class="text-[var(--status-red)]">*</span>
 						</label>
-						<button
-							type="button"
-							onclick={handleRegeneratePassword}
-							class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] hover:underline"
-						>
-							<ArrowsClockwise size={12} /> Regenerate Password
-						</button>
+						{#if !isInitialized}
+							<button
+								type="button"
+								onclick={handleRegeneratePassword}
+								class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] hover:underline"
+							>
+								<ArrowsClockwise size={12} /> Regenerate Password
+							</button>
+						{/if}
 					</div>
 
 					<div class="relative flex items-center">
@@ -356,6 +373,7 @@
 							id="edit-db-pass"
 							type={showPassword ? 'text' : 'password'}
 							bind:value={dbPassword}
+							disabled={isInitialized}
 							class="pr-16 font-mono text-xs"
 						/>
 						<div class="absolute right-1.5 flex items-center gap-1">
@@ -392,13 +410,15 @@
 							>
 								Root Password (DB Administrator)
 							</label>
-							<button
-								type="button"
-								onclick={handleRegenerateRootPassword}
-								class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] hover:underline"
-							>
-								<ArrowsClockwise size={12} /> Regenerate Root
-							</button>
+							{#if !isInitialized}
+								<button
+									type="button"
+									onclick={handleRegenerateRootPassword}
+									class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] hover:underline"
+								>
+									<ArrowsClockwise size={12} /> Regenerate Root
+								</button>
+							{/if}
 						</div>
 
 						<div class="relative flex items-center">
@@ -406,6 +426,7 @@
 								id="edit-db-root-pass"
 								type={showRootPassword ? 'text' : 'password'}
 								bind:value={dbRootPassword}
+								disabled={isInitialized}
 								class="pr-16 font-mono text-xs"
 							/>
 							<div class="absolute right-1.5 flex items-center gap-1">
@@ -507,9 +528,9 @@
 			{:else}
 				<div class="flex items-center justify-between text-xs text-[var(--text-secondary)]">
 					<span>Volume: <code>{volumeNameInput || creds.volumeName}</code></span>
-					<span class="font-mono text-[11px] text-[var(--text-tertiary)]"
-						>→ {storagePathInput || creds.volumeMountPath}</span
-					>
+					<span class="font-mono text-[11px] text-[var(--text-tertiary)]">
+						→ {storagePathInput || creds.volumeMountPath}
+					</span>
 				</div>
 			{/if}
 		</div>
@@ -541,9 +562,9 @@
 			<span class="font-semibold text-[var(--status-amber)]">Redeploy to apply changes</span>
 			<p class="m-0 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
 				Saving modifies the database service specification and environment variables. To take
-				effect, the container must be restarted or redeployed. Choose <strong
-					>Save & Redeploy</strong
-				> to apply immediately.
+				effect, the container must be restarted or redeployed. Choose <strong>
+					Save & Redeploy
+				</strong> to apply immediately.
 			</p>
 		</div>
 	</div>

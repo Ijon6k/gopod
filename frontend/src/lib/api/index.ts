@@ -17,12 +17,14 @@ export * as activityDomain from './activity';
 export * as engineDomain from './engine';
 export * as trafficDomain from './traffic';
 export * as authDomain from './auth';
+export * as githubAppDomain from './githubapp';
 
 export { projectsApi } from './projects/api';
 export { servicesApi } from './services/api';
 export { runtimeApi } from './runtime/api';
 export { systemApi } from './system/api';
 export { credentialsApi } from './credentials/api';
+export { githubAppsApi } from './githubapp/api';
 export { domainsApi } from './domains/api';
 export { storageApi as volumesApi } from './storage/api';
 export { auditApi } from './audit/api';
@@ -43,6 +45,7 @@ import { activityApi } from './activity/api';
 import { engineEventsApi } from './engine/api';
 import { trafficApi } from './traffic/api';
 import { authApi } from './auth/api';
+import { githubAppsApi } from './githubapp/api';
 
 export const api = {
 	projects: projectsApi,
@@ -50,6 +53,7 @@ export const api = {
 	runtime: runtimeApi,
 	system: systemApi,
 	credentials: credentialsApi,
+	githubApps: githubAppsApi,
 	domains: domainsApi,
 	volumes: storageApi,
 	audit: auditApi,

@@ -21,6 +21,7 @@ import (
 	"gopod/internal/auth"
 	"gopod/internal/credentials"
 	"gopod/internal/db"
+	"gopod/internal/githubapp"
 	"gopod/internal/ingress"
 	"gopod/internal/notifications"
 	"gopod/internal/podman"
@@ -103,6 +104,10 @@ func NewServer(cfg Config) (http.Handler, error) {
 	credentialsService := credentials.NewService(credentialsRepo)
 	credentialsHandler := credentials.NewHandler(credentialsService, authMiddleware)
 
+	githubAppRepo := githubapp.NewSQLiteRepository(sqlDB)
+	githubAppService := githubapp.NewService(githubAppRepo, nil)
+	githubAppHandler := githubapp.NewHandler(githubAppService, authMiddleware)
+
 	dataDir := filepath.Dir(cfg.DBPath)
 	if dataDir == "." || dataDir == "" {
 		dataDir = "./data"
@@ -125,8 +130,13 @@ func NewServer(cfg Config) (http.Handler, error) {
 	deployer := services.NewDeployer(podmanClient, credentialsService, logMgr, dataDir)
 	deployer.SetRegistryProvider(credentialsService)
 	deployer.SetGitTokenProvider(credentialsService)
+	deployer.SetGitHubAppTokenProvider(githubAppService)
 	deployer.SetServiceRepo(serviceRepo)
 	workloadService := services.NewWorkloadService(serviceRepo, deployer, logMgr)
+	githubAppService.SetDispatcher(&githubAppDispatcher{
+		repo:     serviceRepo,
+		workload: workloadService,
+	})
 	_ = workloadService.ReconcileOrphanedDeployments(context.Background())
 	workloadService.StartGCScheduler(context.Background())
 	serviceHandler := services.NewHandler(workloadService, authMiddleware)
@@ -323,6 +333,7 @@ func NewServer(cfg Config) (http.Handler, error) {
 	runtimeHandler.RegisterRoutes(mux)
 	ingressHandler.RegisterRoutes(mux)
 	credentialsHandler.RegisterRoutes(mux)
+	githubAppHandler.RegisterRoutes(mux)
 	storageHandler.RegisterRoutes(mux)
 	auditHandler.RegisterRoutes(mux)
 	activityHandler.RegisterRoutes(mux)
@@ -514,4 +525,47 @@ func (rw *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 		return hj.Hijack()
 	}
 	return nil, nil, fmt.Errorf("response writer does not implement http.Hijacker")
+}
+
+type githubAppDispatcher struct {
+	repo     services.Repository
+	workload *services.WorkloadService
+}
+
+func (d *githubAppDispatcher) ListGitHubAppTargets(ctx context.Context, appID string) ([]githubapp.PushTarget, error) {
+	list, err := d.repo.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var out []githubapp.PushTarget
+	for _, s := range list {
+		if s.GithubAppID != appID {
+			continue
+		}
+		repo := strings.TrimSpace(s.GitRepo)
+		if repo == "" {
+			repo = strings.TrimSpace(s.Source)
+		}
+		branch := strings.TrimSpace(s.GitBranch)
+		if branch == "" {
+			branch = strings.TrimSpace(s.Branch)
+		}
+		out = append(out, githubapp.PushTarget{
+			ServiceID:   s.ID,
+			ServiceName: s.Name,
+			GithubAppID: s.GithubAppID,
+			Repo:        repo,
+			GithubOwner: s.GithubOwner,
+			GithubRepo:  s.GithubRepo,
+			Branch:      branch,
+			AutoDeploy:  s.AutoDeploy,
+			WatchPaths:  s.WatchPaths,
+		})
+	}
+	return out, nil
+}
+
+func (d *githubAppDispatcher) TriggerGitHubAppDeploy(ctx context.Context, serviceID, branch, commit string) error {
+	_, err := d.workload.TriggerByServiceID(ctx, serviceID, "github-app")
+	return err
 }

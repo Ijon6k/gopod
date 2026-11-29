@@ -23,6 +23,7 @@
 		detectDatabaseEngine,
 		extractDatabaseCredentials,
 		revealMaskedEnvValues,
+		supportsNativeDump,
 		type DatabaseEngine
 	} from '../../database/database-utils';
 	import {
@@ -50,9 +51,9 @@
 
 	const toast = useKumoToastManager();
 
-	// Detect if this service is or behaves like a database
+	// Detect if this service is or behaves like a database supporting native logical dumps
 	let detectedEngine = $derived(detectDatabaseEngine(service));
-	let isDbService = $derived(detectedEngine !== 'custom' || service.type === 'database');
+	let isDbService = $derived(supportsNativeDump(detectedEngine));
 
 	// Credential extraction for DB dump suggestions
 	let revealedEnv = $state<Record<string, string>>({});
@@ -297,8 +298,10 @@
 			<LayerCard class="flex flex-col gap-4 p-4">
 				<div class="text-xs leading-relaxed text-[var(--text-secondary)]">
 					Triggers an engine-native logical dump (e.g. <code
-						class="font-mono text-[var(--text-primary)]">pg_dump</code
-					>, <code class="font-mono text-[var(--text-primary)]">mysqldump</code>) streamed and
+						class="font-mono text-[var(--text-primary)]"
+					>
+						pg_dump
+					</code>, <code class="font-mono text-[var(--text-primary)]">mysqldump</code>) streamed and
 					compressed into an off-host-ready archive.
 				</div>
 
@@ -321,12 +324,12 @@
 					</Field>
 					<Field label="Remote mirror">
 						<Select
+							required={true}
 							bind:value={dumpDestination}
 							items={[
-								{ label: '— Local only —', value: '' },
+								{ label: 'Local only', value: '' },
 								...dataStore.backupDestinations.map((d) => ({ label: d.name, value: d.id }))
 							]}
-							placeholder="Select destination..."
 							disabled={isDumpingDb}
 						/>
 					</Field>
@@ -417,21 +420,29 @@
 							<TableRow>
 								<TableHead
 									class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Target</TableHead
 								>
-								<TableHead class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Cron</TableHead
+									Target
+								</TableHead>
+								<TableHead
+									class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
 								>
-								<TableHead class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Retention</TableHead
+									Cron
+								</TableHead>
+								<TableHead
+									class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
 								>
-								<TableHead class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Status</TableHead
+									Retention
+								</TableHead>
+								<TableHead
+									class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
 								>
+									Status
+								</TableHead>
 								<TableHead
 									class="px-3.5 py-2.5 text-right text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Action</TableHead
 								>
+									Action
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody class="divide-y divide-[var(--border-subtle)]">
@@ -501,24 +512,34 @@
 							<TableRow>
 								<TableHead
 									class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Archive filename</TableHead
 								>
-								<TableHead class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Target</TableHead
+									Archive filename
+								</TableHead>
+								<TableHead
+									class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
 								>
-								<TableHead class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Size</TableHead
+									Target
+								</TableHead>
+								<TableHead
+									class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
 								>
-								<TableHead class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Mirror</TableHead
+									Size
+								</TableHead>
+								<TableHead
+									class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
 								>
-								<TableHead class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Created</TableHead
+									Mirror
+								</TableHead>
+								<TableHead
+									class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
 								>
+									Created
+								</TableHead>
 								<TableHead
 									class="px-3.5 py-2.5 text-right text-[12px] font-semibold text-[var(--text-tertiary)]"
-									>Actions</TableHead
 								>
+									Actions
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody class="divide-y divide-[var(--border-subtle)]">
@@ -662,9 +683,9 @@
 			{/if}
 
 			<div class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2">
-				<Button variant="secondary" size="sm" onclick={() => (showScheduleModal = false)}
-					>Cancel</Button
-				>
+				<Button variant="secondary" size="sm" onclick={() => (showScheduleModal = false)}>
+					Cancel
+				</Button>
 				<Button
 					variant="primary"
 					size="sm"

@@ -29,7 +29,9 @@
 		{ label: 'Capacity', value: `${server.vcpu} vCPUs` },
 		{
 			label: 'Swap',
-			value: server.swapTotal ? `${(server.swapUsed ?? 0).toFixed(1)} / ${server.swapTotal} GB` : 'None'
+			value: server.swapTotal
+				? `${(server.swapUsed ?? 0).toFixed(1)} / ${server.swapTotal.toFixed(1)} GB`
+				: 'None'
 		}
 	]);
 </script>

@@ -21,7 +21,27 @@
 	import OnboardingCard from '$lib/components/features/home/OnboardingCard.svelte';
 
 	let booted = $derived(Boolean(server?.hostname));
-	let failed = $derived(deployments.filter((d) => d.status === 'failed'));
+
+	// Only surface services whose *latest* deployment failed within the last 24h,
+	// avoiding alert fatigue from resolved or stale historical failures.
+	let failed = $derived.by(() => {
+		const latestByService = new Map<string, (typeof deployments)[number]>();
+		const parseTs = (d: (typeof deployments)[number]) => {
+			const ts = Date.parse(d.startedAt ?? '');
+			return Number.isNaN(ts) ? 0 : ts;
+		};
+		for (const d of deployments) {
+			const key = d.serviceId || `${d.projectId}-${d.serviceName}`;
+			const prev = latestByService.get(key);
+			if (!prev || parseTs(d) > parseTs(prev)) {
+				latestByService.set(key, d);
+			}
+		}
+		const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+		return Array.from(latestByService.values()).filter(
+			(d) => d.status === 'failed' && parseTs(d) >= cutoff
+		);
+	});
 	let inFlight = $derived(
 		deployments.filter((d) => d.status === 'building' || d.status === 'deploying').length
 	);
@@ -86,12 +106,12 @@
 		{#if freshInstall}
 			<OnboardingCard />
 		{:else}
-			<RecentDeployments {deployments} />
-
 			<div class="grid grid-cols-12 gap-6">
-				<ResourceUsage data={usageSeries} {chartMeta} class="col-span-12 lg:col-span-7" />
 				<ProjectList {projects} class="col-span-12 lg:col-span-5" />
+				<ResourceUsage data={usageSeries} {chartMeta} class="col-span-12 lg:col-span-7" />
 			</div>
+
+			<RecentDeployments {deployments} />
 		{/if}
 
 		<HostFacts {server} />

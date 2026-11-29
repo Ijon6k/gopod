@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { cn } from '$lib/utils/cn';
 	import { goto } from '$app/navigation';
-	import { Banner, BannerAction, LayerCard } from 'kumo-svelte';
+	import { Banner, BannerAction } from 'kumo-svelte';
 	import { formatTimeAgo, pluralize } from '$lib/utils/format';
 	import type { Deployment } from '$lib/types';
 
@@ -15,6 +15,11 @@
 	}
 
 	let { failed, unhealthy, restarting, class: className = '' }: Props = $props();
+	let dismissedFailedSig = $state<string | null>(null);
+
+	let failedSig = $derived(failed.map((d) => d.id).join(','));
+	let visibleFailed = $derived(failedSig && dismissedFailedSig === failedSig ? [] : failed);
+	let totalIssues = $derived(visibleFailed.length + unhealthy.length + restarting.length);
 
 	/** Attachment list that names at most three and elides the rest. */
 	function names(names: string[]): string {
@@ -52,21 +57,27 @@
 	}
 </script>
 
+{#if totalIssues > 0}
 <section class={cn('flex flex-col gap-2', className)} aria-labelledby="needs-attention-title">
 	<div class="mb-1 flex items-center justify-between gap-4">
 		<h2 id="needs-attention-title" class="m-0 text-base font-semibold text-[var(--text-primary)]">
 			Needs attention
 		</h2>
 		<span class="text-[13px] whitespace-nowrap text-[var(--text-tertiary)]">
-			{failed.length + unhealthy.length + restarting.length}
-			{pluralize(failed.length + unhealthy.length + restarting.length, 'issue')}
+			{totalIssues}
+			{pluralize(totalIssues, 'issue')}
 		</span>
 	</div>
 
-	{#if failed.length > 0}
+	{#if visibleFailed.length > 0}
 		<Banner variant="error" title={failedLabel()} description={failedDetail()}>
 			{#snippet action()}
-				<BannerAction size="sm" onclick={failedAction}>View deployment</BannerAction>
+				<div class="flex items-center gap-2">
+					<BannerAction size="sm" onclick={failedAction}>View deployment</BannerAction>
+					<BannerAction size="sm" variant="secondary" onclick={() => (dismissedFailedSig = failedSig)}>
+						Dismiss
+					</BannerAction>
+				</div>
 			{/snippet}
 		</Banner>
 	{/if}
@@ -97,3 +108,4 @@
 		</Banner>
 	{/if}
 </section>
+{/if}

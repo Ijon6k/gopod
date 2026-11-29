@@ -23,6 +23,13 @@
 		if (pct > 60) return 'bg-none bg-[var(--status-amber)]';
 		return 'bg-none bg-[var(--status-green)]';
 	}
+
+	function shortUptime(raw?: string): string {
+		if (!raw) return '';
+		// Strip sub-minute seconds noise like "0h 10m 43.00s" -> "10m" or "2h 10m"
+		const cleaned = raw.replace(/\s*\d+(?:\.\d+)?s$/, '').replace(/^0h\s*/, '').trim();
+		return cleaned || '< 1m';
+	}
 </script>
 
 <LayerCard class={cn('px-5 py-4', className)}>
@@ -47,7 +54,7 @@
 					: 'Root'}{server.systemd
 					? ' · systemd'
 					: ''}{server.uptime
-					? ` · up ${server.uptime}`
+					? ` · up ${shortUptime(server.uptime)}`
 					: ''}
 			</p>
 		</div>

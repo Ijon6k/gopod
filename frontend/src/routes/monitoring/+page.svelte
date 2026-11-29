@@ -11,8 +11,7 @@
 	import {
 		ServerOverviewBar,
 		ProcessTaskManager,
-		PodmanStorageManager,
-		ContainerTerminalModal
+		PodmanStorageManager
 	} from '$lib/components/features/monitoring';
 	import { TreeStructure, Stack, HardDrive, ChartLineUp, ArrowClockwise } from 'phosphor-svelte';
 
@@ -22,7 +21,6 @@
 	let isRefreshing = $state(false);
 	let refreshRate = $state<'3s' | '5s' | '15s' | 'paused'>('3s');
 	let lastUpdatedSec = $state(0);
-	let terminalTarget = $state<string | null>(null);
 	let historyRange = $state<'live' | '1h' | '6h' | '24h' | '7d'>('live');
 	let histLoading = $state(false);
 	let histCpu = $state<TimeSeriesPoint[]>([]);
@@ -105,10 +103,6 @@
 		goto(targetUrl, { replace: true, reset: false });
 	}
 
-	function handleOpenTerminal(containerName: string) {
-		terminalTarget = containerName;
-	}
-
 	function handleRefresh() {
 		isRefreshing = true;
 		dataStore.fetchLiveStats();
@@ -170,10 +164,7 @@
 
 <div class="flex w-full flex-col gap-6">
 	<!-- Page Header -->
-	<PageHeader
-		title="Monitoring"
-		subtitle="Container resource usage, storage, and host health."
-	/>
+	<PageHeader title="Monitoring" subtitle="Container resource usage, storage, and host health." />
 
 	<!-- 1. Host Hardware Overview Bar -->
 	<ServerOverviewBar activeTab={activeView} onSelectTab={(tab) => setView(tab)} />
@@ -269,9 +260,9 @@
 	<!-- 3. Active View Content -->
 	{#if activeView === 'tree'}
 		<!-- Advanced Hierarchical Task Manager with Quick Triage Deck -->
-		<ProcessTaskManager onOpenTerminal={handleOpenTerminal} initialViewMode="tree" />
+		<ProcessTaskManager initialViewMode="tree" />
 	{:else if activeView === 'system'}
-		<ProcessTaskManager onOpenTerminal={handleOpenTerminal} initialViewMode="system" />
+		<ProcessTaskManager initialViewMode="system" />
 	{:else if activeView === 'storage'}
 		<PodmanStorageManager />
 	{:else}
@@ -315,20 +306,18 @@
 							class="mt-0.5 text-lg font-[var(--font-mono)] font-semibold text-[var(--text-primary)] tabular-nums"
 						>
 							{server.cpuUsage.toFixed(1)}%
-							<span class="text-xs font-normal text-[var(--text-tertiary)]"
-								>of {server.vcpu} vCPUs</span
-							>
+							<span class="text-xs font-normal text-[var(--text-tertiary)]">
+								of {server.vcpu} vCPUs
+							</span>
 						</strong>
 					</div>
 					<div class="flex items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]">
-						<span
-							>Max ({historyRange}):
-							<strong class="font-medium text-[var(--text-secondary)]"
-								>{Math.max(server.cpuUsage, ...activeCpu.map((p) => p.value), 0).toFixed(
-									1
-								)}%</strong
-							></span
-						>
+						<span>
+							Max ({historyRange}):
+							<strong class="font-medium text-[var(--text-secondary)]">
+								{Math.max(server.cpuUsage, ...activeCpu.map((p) => p.value), 0).toFixed(1)}%
+							</strong>
+						</span>
 						<span>•</span>
 						<span>{rangeLabel}</span>
 					</div>
@@ -364,25 +353,25 @@
 			<LayerCard class="flex flex-col gap-3 p-5">
 				<div class="flex items-baseline justify-between">
 					<div class="flex flex-col">
-						<span class="text-xs font-medium text-[var(--text-tertiary)]"
-							>Memory allocation (RAM)</span
-						>
+						<span class="text-xs font-medium text-[var(--text-tertiary)]">
+							Memory allocation (RAM)
+						</span>
 						<strong
 							class="mt-0.5 text-lg font-[var(--font-mono)] font-semibold text-[var(--text-primary)] tabular-nums"
 						>
 							{server.memoryUsed.toFixed(1)} / {server.memory} GB
-							<span class="text-xs font-normal text-[var(--text-tertiary)]"
-								>({((server.memoryUsed / server.memory) * 100).toFixed(0)}%)</span
-							>
+							<span class="text-xs font-normal text-[var(--text-tertiary)]">
+								({((server.memoryUsed / server.memory) * 100).toFixed(0)}%)
+							</span>
 						</strong>
 					</div>
 					<div class="flex items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]">
-						<span
-							>Max ({historyRange}):
-							<strong class="font-medium text-[var(--text-secondary)]"
-								>{Math.max(server.memoryUsed, ...activeMem.map((p) => p.value), 0).toFixed(1)} GB</strong
-							></span
-						>
+						<span>
+							Max ({historyRange}):
+							<strong class="font-medium text-[var(--text-secondary)]">
+								{Math.max(server.memoryUsed, ...activeMem.map((p) => p.value), 0).toFixed(1)} GB
+							</strong>
+						</span>
 						<span>•</span>
 						<span>{rangeLabel}</span>
 					</div>
@@ -424,9 +413,9 @@
 							class="mt-0.5 text-lg font-[var(--font-mono)] font-semibold text-[var(--text-primary)] tabular-nums"
 						>
 							{server.storageUsed.toFixed(1)} / {server.storage} GB
-							<span class="text-xs font-normal text-[var(--text-tertiary)]"
-								>({((server.storageUsed / server.storage) * 100).toFixed(0)}%)</span
-							>
+							<span class="text-xs font-normal text-[var(--text-tertiary)]">
+								({((server.storageUsed / server.storage) * 100).toFixed(0)}%)
+							</span>
 						</strong>
 					</div>
 					<div class="flex items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]">
@@ -470,9 +459,9 @@
 							class="mt-0.5 text-lg font-[var(--font-mono)] font-semibold text-[var(--text-primary)] tabular-nums"
 						>
 							{formatRateBps(dataStore.lastNetworkRateBps)}
-							<span class="text-xs font-normal text-[var(--text-tertiary)]"
-								>(all containers, aggregate)</span
-							>
+							<span class="text-xs font-normal text-[var(--text-tertiary)]">
+								(all containers, aggregate)
+							</span>
 						</strong>
 					</div>
 					<div class="flex items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]">
@@ -502,12 +491,5 @@
 				</div>
 			</LayerCard>
 		</div>
-	{/if}
-
-	{#if terminalTarget}
-		<ContainerTerminalModal
-			containerName={terminalTarget}
-			onclose={() => (terminalTarget = null)}
-		/>
 	{/if}
 </div>

@@ -12,6 +12,7 @@
 	import VolumesTab from '$lib/components/features/runtime/VolumesTab.svelte';
 	import NetworksTab from '$lib/components/features/runtime/NetworksTab.svelte';
 	import ContainerLogsModal from '$lib/components/features/runtime/ContainerLogsModal.svelte';
+	import ContainerTerminalModal from '$lib/components/features/runtime/ContainerTerminalModal.svelte';
 	import QuadletSourceModal from '$lib/components/features/runtime/QuadletSourceModal.svelte';
 	import { RuntimeRowActions } from '$lib/components/features/runtime/runtime-actions.svelte';
 	import type { QuadletUnit, Container } from '$lib/types';
@@ -44,6 +45,7 @@
 
 	let viewingQuadlet = $state<QuadletUnit | null>(null);
 	let logsContainer = $state<Container | null>(null);
+	let terminalContainer = $state<Container | null>(null);
 
 	const tabs = [
 		{ id: 'containers', label: 'Containers' },
@@ -87,6 +89,7 @@
 			loading={isRuntimeLoading}
 			{actions}
 			onViewLogs={(c) => (logsContainer = c)}
+			onOpenTerminal={(c) => (terminalContainer = c)}
 		/>
 	{:else if activeTab === 'quadlets'}
 		<QuadletsTab
@@ -107,6 +110,11 @@
 </div>
 
 <ContainerLogsModal container={logsContainer} onclose={() => (logsContainer = null)} />
+<ContainerTerminalModal container={terminalContainer} onclose={() => (terminalContainer = null)} />
+<ContainerTerminalModal
+	container={terminalContainer}
+	onclose={() => (terminalContainer = null)}
+/>
 <QuadletSourceModal unit={viewingQuadlet} onclose={() => (viewingQuadlet = null)} />
 
 <ConfirmDialog

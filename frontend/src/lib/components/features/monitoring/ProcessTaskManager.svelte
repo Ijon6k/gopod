@@ -27,12 +27,10 @@
 	import ProcessContainerRow from './ProcessContainerRow.svelte';
 
 	interface Props {
-		onOpenTerminal?: (containerName: string) => void;
-		onOpenLogs?: (serviceId: string, containerName?: string) => void;
 		initialViewMode?: 'tree' | 'flat' | 'system';
 	}
 
-	let { onOpenTerminal, onOpenLogs, initialViewMode = 'tree' }: Props = $props();
+	let { initialViewMode = 'tree' }: Props = $props();
 
 	let viewMode = $state<'tree' | 'flat' | 'system'>('tree');
 	let searchQuery = $state('');
@@ -462,13 +460,7 @@
 										<!-- LEVEL 3: CONTAINER ROWS -->
 										{#if isSvcOpen}
 											{#each sNode.containers as c, cIdx (c.id)}
-												<ProcessContainerRow
-													container={c}
-													isTree={true}
-													rowIndex={cIdx}
-													{onOpenTerminal}
-													{onOpenLogs}
-												/>
+												<ProcessContainerRow container={c} isTree={true} rowIndex={cIdx} />
 											{/each}
 										{/if}
 									{/each}
@@ -488,13 +480,7 @@
 							</tr>
 						{:else}
 							{#each filteredContainers as c, cIdx (c.id)}
-								<ProcessContainerRow
-									container={c}
-									isTree={false}
-									rowIndex={cIdx}
-									{onOpenTerminal}
-									{onOpenLogs}
-								/>
+								<ProcessContainerRow container={c} isTree={false} rowIndex={cIdx} />
 							{/each}
 						{/if}
 					{/if}

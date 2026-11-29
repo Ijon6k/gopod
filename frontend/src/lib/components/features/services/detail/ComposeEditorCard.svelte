@@ -7,7 +7,9 @@
 	import { Stack, Eye, Check, Info } from 'phosphor-svelte';
 	import { getDefaultComposeYaml } from '../manifests/defaults';
 	import { parseComposeManifest } from '$lib/parsers/manifest-engine';
+	import { inspectComposeVolumeHints } from '$lib/parsers/volume-hints';
 	import ArchitecturePreviewBar from './manifests/ArchitecturePreviewBar.svelte';
+	import VolumeMountHint from './manifests/VolumeMountHint.svelte';
 
 	interface Props {
 		service: Service;
@@ -60,6 +62,7 @@
 	});
 
 	let composeParseResult = $derived.by(() => parseComposeManifest(debouncedComposeYaml));
+	let volumeHints = $derived.by(() => inspectComposeVolumeHints(debouncedComposeYaml));
 
 	async function handleSave() {
 		// Validate the live editor contents, not the debounced parse snapshot,
@@ -70,6 +73,16 @@
 				errorToastOptions(
 					'Invalid Compose Syntax',
 					current.errors[0] || 'Please resolve syntax errors before saving.'
+				)
+			);
+			return;
+		}
+		const liveHints = inspectComposeVolumeHints(composeYaml);
+		if (liveHints.restrictedPaths.length > 0) {
+			toast.add(
+				errorToastOptions(
+					'Restricted volume mount',
+					`Remove restricted host path (${liveHints.restrictedPaths[0]}) before saving.`
 				)
 			);
 			return;
@@ -198,6 +211,9 @@
 
 		<!-- Compact Architecture Preview Bar directly above Editor -->
 		<ArchitecturePreviewBar parseResult={composeParseResult} bind:expanded={previewOpen} />
+
+		<!-- Minimal inline volume hint above editor (only shown for host binds or restricted mounts) -->
+		<VolumeMountHint hints={volumeHints} />
 
 		<!-- Monospace Code Editor -->
 		<div class="overflow-hidden rounded-md ring ring-kumo-line">

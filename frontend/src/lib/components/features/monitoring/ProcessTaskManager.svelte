@@ -18,13 +18,12 @@
 		CaretUp,
 		Folder,
 		Gear,
-		Warning,
 		TreeStructure,
 		List,
 		ArrowsOutSimple,
 		ArrowsInSimple
 	} from 'phosphor-svelte';
-	import { isAnomaly, buildProjectTree } from './processManagerHelpers';
+	import { isStopped, buildProjectTree } from './processManagerHelpers';
 	import ProcessContainerRow from './ProcessContainerRow.svelte';
 
 	interface Props {
@@ -39,7 +38,7 @@
 	let searchQuery = $state('');
 	let sortBy = $state<'cpu' | 'memory' | 'name' | 'pids'>('cpu');
 	let sortDesc = $state(true);
-	let filterAnomaliesOnly = $state(false);
+	let filterStoppedOnly = $state(false);
 
 	$effect(() => {
 		viewMode = initialViewMode;
@@ -75,12 +74,12 @@
 	);
 
 	let allContainers = $derived(viewMode === 'system' ? systemContainers : dataStore.containers);
-	let anomalyContainers = $derived(allContainers.filter(isAnomaly));
+	let stoppedContainers = $derived(allContainers.filter(isStopped));
 
 	let filteredContainers = $derived.by(() => {
 		let list = [...allContainers];
-		if (filterAnomaliesOnly) {
-			list = list.filter(isAnomaly);
+		if (filterStoppedOnly) {
+			list = list.filter(isStopped);
 		}
 		if (searchQuery.trim()) {
 			const q = searchQuery.toLowerCase().trim();
@@ -111,7 +110,7 @@
 			allContainers,
 			(id) => dataStore.getProjectServices(id),
 			searchQuery,
-			filterAnomaliesOnly,
+			filterStoppedOnly,
 			sortBy,
 			sortDesc
 		)
@@ -137,7 +136,7 @@
 		<div class="flex items-center gap-2">
 			{#if initialViewMode === 'system'}
 				<span class="text-xs font-semibold text-[var(--text-secondary)]">
-					System Daemons ({systemContainers.length})
+					System containers ({systemContainers.length})
 				</span>
 			{:else}
 				<div
@@ -191,18 +190,18 @@
 			{/if}
 		</div>
 
-		<!-- Right: Anomalies filter + Search -->
+		<!-- Right: Stopped filter + Search -->
 		<div class="flex items-center gap-2">
-			{#if anomalyContainers.length > 0}
+			{#if stoppedContainers.length > 0}
 				<button
 					type="button"
-					onclick={() => (filterAnomaliesOnly = !filterAnomaliesOnly)}
-					class="flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border px-2.5 py-1 text-xs transition-colors {filterAnomaliesOnly
+					onclick={() => (filterStoppedOnly = !filterStoppedOnly)}
+					class="flex h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border px-2.5 text-xs transition-colors {filterStoppedOnly
 						? 'border-[var(--status-amber)] bg-[var(--status-amber-muted)] font-medium text-[var(--status-amber)]'
-						: 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--status-amber)]'}"
+						: 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
 				>
-					<Warning size={13} class="text-[var(--status-amber)]" />
-					<span>{anomalyContainers.length} Anomalies</span>
+					<span class="h-1.5 w-1.5 rounded-full bg-[var(--status-amber)]"></span>
+					<span>{stoppedContainers.length} stopped</span>
 				</button>
 			{/if}
 

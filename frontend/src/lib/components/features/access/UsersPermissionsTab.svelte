@@ -186,6 +186,34 @@
 		);
 	});
 
+	let enabledPermCount = $derived(Object.values(formPerms).filter(Boolean).length);
+
+	let activePresetKey = $derived.by(() => {
+		const keys = Object.keys(EMPTY_PERMS) as PermissionKey[];
+		for (const [presetKey, preset] of Object.entries(PRESETS)) {
+			if (keys.every((k) => Boolean(formPerms[k]) === Boolean(preset.perms[k]))) {
+				return presetKey;
+			}
+		}
+		return 'custom';
+	});
+
+	let enabledProjectCount = $derived(
+		Object.values(formScopes).filter((sc) => sc.enabled).length
+	);
+
+	let passwordError = $derived(
+		formPassword.length > 0 && formPassword.length < 8
+			? 'Password must be at least 8 characters'
+			: undefined
+	);
+
+	let isFormValid = $derived(
+		formName.trim().length > 0 &&
+			(editingUser !== null || formEmail.trim().length > 0) &&
+			(editingUser !== null ? formPassword.length === 0 || formPassword.length >= 8 : formPassword.length >= 8)
+	);
+
 	async function loadUsers() {
 		isLoading = true;
 		try {
@@ -382,13 +410,13 @@
 <div class="flex flex-col gap-4">
 	<!-- Toolbar -->
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<div class="flex flex-wrap items-center gap-3">
+		<div class="flex min-w-0 flex-1 items-center gap-3">
 			<SearchInput
 				bind:value={search}
 				placeholder="Search users by name or email..."
-				class="w-full sm:w-72"
+				class="w-full max-w-xs"
 			/>
-			<span class="text-xs text-[var(--text-tertiary)] tabular-nums">
+			<span class="whitespace-nowrap text-[13px] text-[var(--text-tertiary)] tabular-nums">
 				{filteredUsers.length}
 				{filteredUsers.length === 1 ? 'account' : 'accounts'}
 			</span>
@@ -486,14 +514,14 @@
 <Modal
 	open={showUserModal}
 	onclose={() => (showUserModal = false)}
-	size="xl"
+	size="2xl"
 	icon={UsersThree}
 	title={editingUser ? `Edit permissions — ${editingUser.name}` : 'Create user account'}
 	subtitle="Changing roles or permissions revokes existing sessions automatically."
 >
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
 		<Field label="Display name">
-			<Input bind:value={formName} placeholder="Alex" class="text-xs" />
+			<Input bind:value={formName} placeholder="Alex" class="text-[13px]" />
 		</Field>
 		<Field label="Email address">
 			<Input
@@ -501,70 +529,117 @@
 				type="email"
 				placeholder="alex@homelab.local"
 				disabled={Boolean(editingUser)}
-				class="text-xs"
+				class="text-[13px]"
 			/>
 		</Field>
-		<Field label={editingUser ? 'New password (optional)' : 'Password (min 8 characters)'}>
+		<Field
+			label={editingUser ? 'New password' : 'Password (min 8 characters)'}
+			error={passwordError}
+		>
 			<Input
 				bind:value={formPassword}
 				type="password"
-				placeholder={editingUser ? 'Leave blank to keep existing' : 'Enter password'}
-				class="text-xs"
+				placeholder={editingUser ? 'Leave blank to keep current password' : 'Enter password'}
+				class="text-[13px]"
 			/>
 		</Field>
-		<Field label="Account role">
-			<Select
-				value={formRole}
-				onValueChange={(v: unknown) => {
-					if (v === 'admin' || v === 'member') formRole = v;
-				}}
-				options={[
-					{ label: 'Member (fine-grained capabilities & scoped projects)', value: 'member' },
-					{ label: 'Administrator (unrestricted cluster access)', value: 'admin' }
-				]}
-				size="sm"
-			/>
-		</Field>
+		<Select
+			label="Account role"
+			required={true}
+			value={formRole}
+			onValueChange={(v: unknown) => {
+				if (v === 'admin' || v === 'member') formRole = v;
+			}}
+			options={[
+				{ label: 'Member (scoped capabilities & projects)', value: 'member' },
+				{ label: 'Administrator (full cluster access)', value: 'admin' }
+			]}
+			size="base"
+		/>
 	</div>
 
-	{#if formRole === 'member'}
-		<div class="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4">
-			<div class="flex flex-wrap items-center justify-between gap-2">
+	{#if formRole === 'admin'}
+		<div
+			class="flex items-start gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-[13px] text-[var(--text-secondary)]"
+		>
+			<ShieldCheck size={16} class="mt-0.5 shrink-0 text-[var(--status-green)]" />
+			<span class="leading-relaxed">
+				Administrators have unrestricted access to all 12 capabilities, every project workspace,
+				and the host Podman runtime.
+			</span>
+		</div>
+	{:else}
+		<div class="flex flex-col gap-3.5 border-t border-[var(--border-subtle)] pt-5">
+			<div class="flex flex-wrap items-center justify-between gap-3">
 				<div class="flex flex-col gap-0.5">
-					<span class="text-xs font-medium text-[var(--text-primary)]">
-						Capability permissions
-					</span>
-					<span class="text-[11px] text-[var(--text-tertiary)]">
-						Default is deny-all. Grant only the exact capabilities this member needs.
+					<div class="flex items-center gap-2">
+						<span class="text-[13px] font-medium text-[var(--text-primary)]">
+							Capability permissions
+						</span>
+						<span class="text-xs text-[var(--text-tertiary)] tabular-nums">
+							{enabledPermCount} / 12 enabled
+						</span>
+						{#if activePresetKey === 'custom'}
+							<Badge variant="secondary">Custom</Badge>
+						{/if}
+					</div>
+					<span class="text-xs text-[var(--text-tertiary)]">
+						Default is deny-all. Start from a preset or grant only the capabilities this member
+						needs.
 					</span>
 				</div>
-				<div class="flex flex-wrap items-center gap-1.5">
+
+				<div
+					class="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-1"
+					role="group"
+					aria-label="Permission presets"
+				>
 					{#each Object.entries(PRESETS) as [key, preset] (key)}
-						<Button variant="secondary" size="xs" onclick={() => applyPreset(key)}>
+						{@const isActive = activePresetKey === key}
+						<button
+							type="button"
+							onclick={() => applyPreset(key)}
+							class="cursor-pointer rounded-md px-2.5 py-1 text-xs transition-colors {isActive
+								? 'bg-[var(--accent-muted)] font-medium text-[var(--accent-text)] ring-1 ring-[var(--accent)]/40'
+								: 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'}"
+						>
 							{preset.label}
-						</Button>
+						</button>
 					{/each}
 				</div>
 			</div>
 
-			<div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+			<div class="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
 				{#each PERM_GROUPS as group (group.title)}
+					{@const groupEnabled = group.items.filter((i) => formPerms[i.key]).length}
 					<div
-						class="flex flex-col gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"
+						class="flex flex-col gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"
 					>
-						<span class="text-xs font-medium text-[var(--text-secondary)]">
-							{group.title}
-						</span>
+						<div class="flex items-center justify-between gap-2 px-1.5 pb-1">
+							<span class="text-xs font-medium text-[var(--text-secondary)]">
+								{group.title}
+							</span>
+							<span class="text-[11px] text-[var(--text-tertiary)] tabular-nums">
+								{groupEnabled}/{group.items.length}
+							</span>
+						</div>
 						{#each group.items as item (item.key)}
-							<label class="flex cursor-pointer items-start gap-2 select-none">
+							{@const checked = formPerms[item.key]}
+							<label
+								class="flex cursor-pointer items-start gap-2.5 rounded-md border px-2 py-1.5 transition-colors select-none {checked
+									? 'border-[var(--accent)]/30 bg-[var(--bg-surface)]'
+									: 'border-transparent hover:bg-[var(--bg-surface)]/60'}"
+							>
 								<Checkbox
-									checked={formPerms[item.key]}
+									{checked}
 									onCheckedChange={() => togglePerm(item.key)}
-									class="mt-0.5"
+									class="mt-0.5 shrink-0"
 								/>
-								<div class="flex flex-col">
-									<span class="text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
-									<span class="text-[11px] text-[var(--text-tertiary)]">{item.hint}</span>
+								<div class="flex min-w-0 flex-col gap-0.5">
+									<span class="text-[13px] leading-snug font-medium text-[var(--text-primary)]">
+										{item.label}
+									</span>
+									<span class="text-xs leading-snug text-[var(--text-tertiary)]">{item.hint}</span>
 								</div>
 							</label>
 						{/each}
@@ -573,34 +648,45 @@
 			</div>
 		</div>
 
-		<div class="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4">
-			<div class="flex flex-col gap-0.5">
-				<span class="text-xs font-medium text-[var(--text-primary)]">
-					Project &amp; service workspace scope
-				</span>
-				<span class="text-[11px] text-[var(--text-tertiary)]">
-					Enable a project to grant access. Leave individual services unselected to allow the whole
-					project.
-				</span>
+		<div class="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-5">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<div class="flex flex-col gap-0.5">
+					<div class="flex items-center gap-2">
+						<span class="text-[13px] font-medium text-[var(--text-primary)]">
+							Project &amp; service workspace scope
+						</span>
+						{#if projects.length > 0}
+							<span class="text-xs text-[var(--text-tertiary)] tabular-nums">
+								{enabledProjectCount} / {projects.length} projects
+							</span>
+						{/if}
+					</div>
+					<span class="text-xs text-[var(--text-tertiary)]">
+						Enable a project to grant access. Leave individual services unselected to allow the
+						whole project.
+					</span>
+				</div>
 			</div>
 
 			{#if projects.length === 0}
-				<span class="text-xs text-[var(--text-tertiary)]">No user projects exist yet.</span>
+				<span class="text-[13px] text-[var(--text-tertiary)]">No user projects exist yet.</span>
 			{:else}
-				<div class="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+				<div class="grid grid-cols-1 gap-3 md:grid-cols-2">
 					{#each projects as proj (proj.id)}
 						{@const sc = formScopes[proj.id] || { enabled: false, serviceIds: [] }}
 						{@const projServices = services.filter((s) => s.projectId === proj.id)}
 						<div
-							class="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-3"
+							class="flex flex-col gap-2.5 rounded-lg border p-3.5 transition-colors {sc.enabled
+								? 'border-[var(--accent)]/40 bg-[var(--bg-surface)]'
+								: 'border-[var(--border-subtle)] bg-[var(--bg-panel)]'}"
 						>
 							<label class="flex cursor-pointer items-center justify-between gap-2 select-none">
-								<div class="flex min-w-0 items-center gap-2">
+								<div class="flex min-w-0 items-center gap-2.5">
 									<Checkbox
 										checked={sc.enabled}
 										onCheckedChange={() => toggleProjectScope(proj.id)}
 									/>
-									<span class="truncate text-xs font-medium text-[var(--text-primary)]">
+									<span class="truncate text-[13px] font-medium text-[var(--text-primary)]">
 										{proj.name}
 									</span>
 								</div>
@@ -614,15 +700,15 @@
 							</label>
 
 							{#if sc.enabled && projServices.length > 0}
-								<div class="flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)] pt-2">
+								<div class="flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
 									{#each projServices as svc (svc.id)}
 										{@const svcActive = sc.serviceIds.includes(svc.id)}
 										<button
 											type="button"
 											onclick={() => toggleServiceScope(proj.id, svc.id)}
-											class="cursor-pointer rounded border px-2 py-0.5 text-[11px] {svcActive
+											class="cursor-pointer rounded-md border px-2.5 py-1 text-xs transition-colors {svcActive
 												? 'border-[var(--accent)]/50 bg-[var(--accent-muted)] font-medium text-[var(--accent-text)]'
-												: 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}"
+												: 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}"
 										>
 											{svc.name}
 										</button>
@@ -638,7 +724,12 @@
 
 	{#snippet footer()}
 		<Button variant="secondary" size="sm" onclick={() => (showUserModal = false)}>Cancel</Button>
-		<Button variant="primary" size="sm" onclick={handleSubmit} disabled={isSaving}>
+		<Button
+			variant="primary"
+			size="sm"
+			onclick={handleSubmit}
+			disabled={isSaving || !isFormValid}
+		>
 			{isSaving ? 'Saving...' : editingUser ? 'Save changes' : 'Create user'}
 		</Button>
 	{/snippet}

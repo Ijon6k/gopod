@@ -21,12 +21,8 @@ export interface ProjectNode {
 	matchesQuery?: boolean;
 }
 
-export function isAnomaly(c: Container): boolean {
-	return (
-		(c.cpu ?? 0) >= 2.0 ||
-		(c.memory ?? 0) >= 400 ||
-		(c.status !== 'running' && c.status !== 'healthy')
-	);
+export function isStopped(c: Container): boolean {
+	return c.status !== 'running' && c.status !== 'healthy';
 }
 
 export function buildProjectTree(
@@ -34,7 +30,7 @@ export function buildProjectTree(
 	allContainers: Container[],
 	getProjectServices: (projectId: string) => Service[],
 	searchQuery: string,
-	filterAnomaliesOnly: boolean,
+	filterStoppedOnly: boolean,
 	sortBy: 'cpu' | 'memory' | 'name' | 'pids',
 	sortDesc: boolean
 ): ProjectNode[] {
@@ -108,8 +104,8 @@ export function buildProjectTree(
 											(c.serviceName === service.name || c.name.startsWith(service.id)))
 								);
 
-					if (filterAnomaliesOnly) {
-						containers = containers.filter(isAnomaly);
+					if (filterStoppedOnly) {
+						containers = containers.filter(isStopped);
 					}
 
 					containers.sort((a, b) => {
@@ -144,7 +140,7 @@ export function buildProjectTree(
 					};
 				})
 				.filter((sNode) => {
-					if (filterAnomaliesOnly && sNode.containers.length === 0) return false;
+					if (filterStoppedOnly && sNode.containers.length === 0) return false;
 					return sNode.matchesQuery || sNode.containers.length > 0;
 				});
 
@@ -165,7 +161,7 @@ export function buildProjectTree(
 			};
 		})
 		.filter((pNode) => {
-			if (filterAnomaliesOnly && pNode.totalContainers === 0) return false;
+			if (filterStoppedOnly && pNode.totalContainers === 0) return false;
 			return pNode.matchesQuery && (pNode.serviceNodes.length > 0 || !query);
 		});
 

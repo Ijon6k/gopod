@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { PageHeader, AreaChart, Select } from '$lib/components/ui';
+	import { PageHeader, AreaChart } from '$lib/components/ui';
 	import { LayerCard } from 'kumo-svelte';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
@@ -165,20 +165,20 @@
 </script>
 
 <svelte:head>
-	<title>Monitoring & Telemetry — GOPOD</title>
+	<title>Monitoring — GOPOD</title>
 </svelte:head>
 
 <div class="flex w-full flex-col gap-6">
 	<!-- Page Header -->
 	<PageHeader
-		title="Monitoring & Telemetry"
-		subtitle="Real-time resource utilization, container workloads, and system telemetry."
+		title="Monitoring"
+		subtitle="Container resource usage, storage, and host health."
 	/>
 
 	<!-- 1. Host Hardware Overview Bar -->
 	<ServerOverviewBar activeTab={activeView} onSelectTab={(tab) => setView(tab)} />
 
-	<!-- 2. Subnav: Workloads vs System Daemons vs Storage & Prune vs Telemetry -->
+	<!-- 2. Subnav: Workloads vs System vs Storage vs Charts -->
 	<div
 		class="flex flex-col justify-between gap-3 border-b border-[var(--border)] pb-0 sm:flex-row sm:items-center"
 	>
@@ -204,7 +204,7 @@
 					: 'border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
 			>
 				<Stack size={14} />
-				<span>System Daemons</span>
+				<span>System</span>
 			</button>
 
 			<button
@@ -216,7 +216,7 @@
 					: 'border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
 			>
 				<HardDrive size={14} />
-				<span>Storage & Prune</span>
+				<span>Storage</span>
 			</button>
 
 			<button
@@ -228,52 +228,38 @@
 					: 'border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
 			>
 				<ChartLineUp size={14} />
-				<span>Telemetry</span>
+				<span>Charts</span>
 			</button>
 		</div>
 
-		<!-- Live Telemetry Controls (Interval Selector + Pulse + Manual Trigger) -->
+		<!-- Live Updates Toggle + Manual Refresh -->
 		<div class="flex items-center gap-2 pb-2">
-			<div
-				class="flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs"
-			>
-				<span
-					class="h-2 w-2 rounded-full {refreshRate === 'paused'
-						? 'bg-[var(--status-amber)]'
-						: 'bg-[var(--status-green)]'}"
-				></span>
-				<span class="font-mono text-[11px] text-[var(--text-secondary)]">
-					{refreshRate === 'paused' ? 'Paused' : dataStore.isStreaming ? 'Stream (SSE)' : 'Live'}
-				</span>
-				<div class="w-[84px]">
-					<Select
-						value={refreshRate}
-						onValueChange={(val: any) => {
-							if (val) handleRefreshRateChange(val);
-						}}
-						options={[
-							{ label: 'Live', value: '3s' },
-							{ label: 'Paused', value: 'paused' }
-						]}
-						size="xs"
-					/>
-				</div>
-			</div>
-
 			{#if refreshRate !== 'paused'}
-				<span
-					class="hidden font-mono text-[10.5px] text-[var(--text-tertiary)] tabular-nums sm:inline"
-				>
+				<span class="hidden text-xs text-[var(--text-tertiary)] tabular-nums sm:inline">
 					{lastUpdatedSec}s ago
 				</span>
 			{/if}
 
 			<button
 				type="button"
+				onclick={() => handleRefreshRateChange(refreshRate === 'paused' ? '3s' : 'paused')}
+				class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+				title={refreshRate === 'paused' ? 'Resume live updates' : 'Pause live updates'}
+			>
+				<span
+					class="h-2 w-2 rounded-full {refreshRate === 'paused'
+						? 'bg-[var(--status-amber)]'
+						: 'bg-[var(--status-green)]'}"
+				></span>
+				<span>{refreshRate === 'paused' ? 'Paused' : 'Live'}</span>
+			</button>
+
+			<button
+				type="button"
 				onclick={handleRefresh}
-				class="cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-				title="Refresh telemetry"
-				aria-label="Refresh telemetry"
+				class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+				title="Refresh"
+				aria-label="Refresh"
 			>
 				<ArrowClockwise size={13} class={isRefreshing ? 'animate-spin' : ''} />
 			</button>

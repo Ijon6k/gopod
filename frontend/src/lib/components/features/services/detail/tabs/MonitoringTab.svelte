@@ -459,22 +459,22 @@
 				<CheckCircle size={15} class="shrink-0 text-[var(--status-green)]" />
 				<span class="font-semibold text-[var(--text-primary)]">Workload operating nominally</span>
 				<span class="text-[var(--text-tertiary)]">•</span>
-				<span
-					>{memLimit > 0
+				<span>
+					{memLimit > 0
 						? `${formatMemory(currentMem)} / ${formatMemory(memLimit)} allocated`
-						: `${formatMemory(currentMem)} used (unlimited)`}</span
-				>
+						: `${formatMemory(currentMem)} used (unlimited)`}
+				</span>
 				<span class="text-[var(--text-tertiary)]">•</span>
-				<span
-					>{matchingContainers.length}
-					{matchingContainers.length > 1 ? 'containers active' : 'container active'}</span
-				>
+				<span>
+					{matchingContainers.length}
+					{matchingContainers.length > 1 ? 'containers active' : 'container active'}
+				</span>
 				<span class="text-[var(--text-tertiary)]">•</span>
 				<span class="font-mono text-[var(--status-green)]">cgroups v2 live</span>
 			</div>
-			<span class="hidden shrink-0 font-mono text-[11px] text-[var(--status-green)] sm:inline"
-				>Podman 5.x OK</span
-			>
+			<span class="hidden shrink-0 font-mono text-[11px] text-[var(--status-green)] sm:inline">
+				Podman 5.x OK
+			</span>
 		</div>
 	{/if}
 
@@ -505,9 +505,5 @@
 	/>
 
 	<!-- Micro-Workloads & Container Cgroups Breakdown -->
-	<MicroWorkloadTable
-		{service}
-		onOpenTerminal={() => onNavigateTab?.('terminal')}
-		onOpenLogs={() => onNavigateTab?.('logs')}
-	/>
+	<MicroWorkloadTable {service} />
 </div>

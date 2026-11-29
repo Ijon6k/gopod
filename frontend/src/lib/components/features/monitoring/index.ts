@@ -8,4 +8,3 @@ export { default as StorageBarView } from './StorageBarView.svelte';
 export { default as StorageSubsystemTable } from './StorageSubsystemTable.svelte';
 export { default as StorageConsumersTable } from './StorageConsumersTable.svelte';
 export { default as PruneStorageModal } from './PruneStorageModal.svelte';
-export { default as ContainerTerminalModal } from './ContainerTerminalModal.svelte';

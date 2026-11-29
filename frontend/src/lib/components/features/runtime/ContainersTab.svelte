@@ -11,9 +11,10 @@
 		loading?: boolean;
 		actions: RuntimeRowActions;
 		onViewLogs: (container: Container) => void;
+		onOpenTerminal: (container: Container) => void;
 	}
 
-	let { rows, loading = false, actions, onViewLogs }: Props = $props();
+	let { rows, loading = false, actions, onViewLogs, onOpenTerminal }: Props = $props();
 </script>
 
 {#snippet managedName(name: string, labels?: Record<string, string> | null)}
@@ -90,6 +91,11 @@
 			{
 				label: 'Logs',
 				onselect: () => onViewLogs(row)
+			},
+			{
+				label: 'Terminal',
+				disabled: row.status !== 'running',
+				onselect: () => onOpenTerminal(row)
 			},
 			{
 				label: 'Start',

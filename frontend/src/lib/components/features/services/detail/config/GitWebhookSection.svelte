@@ -1,17 +1,26 @@
 <script lang="ts">
 	import type { Service } from '$lib/types';
 	import { api } from '$lib/api';
-	import { Button, ConfirmDialog, CopyButton, Input, Select } from '$lib/components/ui';
-	import { Badge, useKumoToastManager } from 'kumo-svelte';
+	import { Button, ConfirmDialog, CopyButton, Field, Input, Select } from '$lib/components/ui';
+	import { Badge, LayerCard, Switch, useKumoToastManager } from 'kumo-svelte';
+	import { ArrowsClockwise, CheckCircle, Warning } from 'phosphor-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
-	import { ArrowsClockwise, CheckCircle, GitBranch, Warning } from 'phosphor-svelte';
 
 	interface Props {
 		service: Service;
 		provider: '' | 'github' | 'gitlab' | 'gitea';
+		autoDeploy: boolean;
+		watchPaths: string;
+		githubAppId?: string;
 	}
 
-	let { service, provider = $bindable() }: Props = $props();
+	let {
+		service,
+		provider = $bindable(),
+		autoDeploy = $bindable(),
+		watchPaths = $bindable(),
+		githubAppId = ''
+	}: Props = $props();
 
 	const toast = useKumoToastManager();
 
@@ -107,136 +116,145 @@
 	}
 </script>
 
-<div class="bg-kumo-surface flex flex-col gap-3 rounded-lg border border-kumo-line p-4">
-	<div class="flex flex-wrap items-center justify-between gap-3">
-		<div class="flex items-center gap-2">
-			<GitBranch size={14} class="text-kumo-subtle" />
-			<span class="text-xs font-semibold text-kumo-default">Git webhook</span>
-			{#if secretError}
+<LayerCard class="w-full overflow-hidden p-0">
+	<LayerCard.Secondary
+		class="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5"
+	>
+		<div class="flex items-center gap-2.5">
+			<h3 class="m-0 text-sm font-semibold text-kumo-default">Webhook &amp; auto-deploy</h3>
+			{#if githubAppId}
+				<Badge variant="success" size="sm" class="gap-1">
+					<CheckCircle size={12} /> GitHub App managed
+				</Badge>
+			{:else if secretError}
 				<Badge variant="destructive" size="sm" class="gap-1">
-					<Warning size={11} /> Secret unavailable
+					<Warning size={12} /> Secret unavailable
 				</Badge>
 			{:else if hasSecret}
 				<Badge variant="success" size="sm" class="gap-1">
-					<CheckCircle size={11} /> Signed
+					<CheckCircle size={12} /> Signed
 				</Badge>
 			{:else}
 				<Badge variant="warning" size="sm" class="gap-1">
-					<Warning size={11} /> Unsigned
+					<Warning size={12} /> Unsigned
 				</Badge>
 			{/if}
 		</div>
-		<span class="text-[10px] text-kumo-subtle"
-			>Pushes on the tracked branch trigger a deployment.</span
-		>
-	</div>
 
-	<div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-		<div class="flex flex-col gap-1.5">
-			<label for="webhook-provider" class="text-[11px] font-medium text-kumo-subtle">
-				Provider
-			</label>
-			<Select
-				id="webhook-provider"
-				bind:value={provider}
-				options={[
-					{ value: '', label: 'None (auto-detect)' },
-					{ value: 'github', label: 'GitHub' },
-					{ value: 'gitlab', label: 'GitLab' },
-					{ value: 'gitea', label: 'Gitea' }
-				]}
-				class="h-8 text-xs"
-			/>
-			<span class="text-[10px] text-kumo-subtle">
-				Saved with the application settings. When unset, the provider is detected from the delivery
-				headers.
-			</span>
-		</div>
+		<label class="flex cursor-pointer items-center gap-2 select-none">
+			<span class="text-xs font-medium text-kumo-subtle">Auto-deploy on push</span>
+			<Switch bind:checked={autoDeploy} size="sm" />
+		</label>
+	</LayerCard.Secondary>
 
-		<div class="flex flex-col gap-1.5">
-			<span class="text-[11px] font-medium text-kumo-subtle">Webhook URL</span>
-			<div class="flex items-center gap-2">
-				<Input
-					value={webhookUrl}
-					readonly
-					placeholder={loading ? 'Loading webhook token…' : 'No webhook token yet'}
-					class="h-8 flex-1 bg-kumo-base font-mono text-xs text-kumo-subtle"
-				/>
-				{#if webhookUrl}
-					<CopyButton text={webhookUrl} />
-				{/if}
-			</div>
-			<span class="text-[10px] text-kumo-subtle">
-				Payload URL for the repository webhook. Content type: application/json.
-			</span>
-		</div>
-	</div>
-
-	<div class="flex flex-col gap-2 border-t border-kumo-hairline pt-3">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div class="flex flex-col gap-0.5">
-				<span class="text-xs font-medium text-kumo-default">Signing secret</span>
-				<span class="text-[11px] text-kumo-subtle">
-					{secretError
-						? 'The stored secret cannot be decrypted. Deliveries are rejected until you rotate it.'
-						: hasSecret
-							? 'Signatures are verified before a deployment starts.'
-							: 'Without a secret, anyone holding the URL can trigger a deployment.'}
-				</span>
-			</div>
-			<Button
-				variant={hasSecret ? 'secondary' : 'primary'}
-				size="sm"
-				disabled={rotating}
-				onclick={generateSecret}
-				class="gap-1.5"
-			>
-				<ArrowsClockwise size={13} class={rotating ? 'animate-spin' : ''} />
-				<span>{hasSecret ? 'Rotate secret' : 'Generate secret'}</span>
-			</Button>
-		</div>
-
-		{#if revealedSecret}
-			<div class="flex items-center gap-2">
-				<Input value={revealedSecret} readonly class="h-8 flex-1 bg-kumo-base font-mono text-xs" />
-				<CopyButton text={revealedSecret} />
-				<Button variant="ghost" size="sm" onclick={() => (revealedSecret = '')}>Dismiss</Button>
-			</div>
-			<span class="text-[10px] text-kumo-danger">
-				Copy this value now. It is stored encrypted and will not be shown again.
-			</span>
-		{/if}
-
-		{#if provider === 'gitlab'}
-			<span class="text-[10px] text-kumo-subtle">
-				Use this value as GitLab's <strong>Secret token</strong>. GitLab signing tokens (<code
-					>webhook-signature</code
-				>) are not supported.
-			</span>
-		{/if}
-	</div>
-
-	<div class="flex flex-wrap items-center gap-2 border-t border-kumo-hairline pt-2.5">
-		<span class="text-[11px] font-medium text-kumo-subtle">Last delivery</span>
-		{#if lastDelivery}
-			<Badge
-				variant={lastDelivery.action === 'webhook.rejected' ? 'destructive' : 'neutral'}
-				size="sm"
-				class="font-mono"
-			>
-				{new Date(lastDelivery.ts).toLocaleString()}
-			</Badge>
-			<span class="text-[11px] text-kumo-subtle">{lastDelivery.message}</span>
+	<LayerCard.Primary class="flex flex-col gap-4 p-5">
+		{#if githubAppId}
+			<p class="m-0 text-[13px] text-kumo-subtle">
+				Push events from your connected GitHub App automatically trigger deployments for the tracked
+				branch.
+			</p>
 		{:else}
-			<span class="text-[11px] text-kumo-subtle">No delivery recorded yet.</span>
+			<div class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
+				<Select
+					label="Git provider"
+					required={true}
+					value={provider}
+					onValueChange={(v: unknown) => {
+						if (v === '' || v === 'github' || v === 'gitlab' || v === 'gitea') provider = v;
+					}}
+					options={[
+						{ value: '', label: 'Auto-detect from headers' },
+						{ value: 'github', label: 'GitHub' },
+						{ value: 'gitlab', label: 'GitLab' },
+						{ value: 'gitea', label: 'Gitea' }
+					]}
+					size="base"
+				/>
+
+				<Field label="Webhook payload URL">
+					<div class="flex items-center gap-2">
+						<Input
+							value={webhookUrl}
+							readonly
+							placeholder={loading ? 'Loading webhook URL…' : 'Unavailable'}
+							class="flex-1 text-[13px] text-kumo-subtle"
+						/>
+						{#if webhookUrl}
+							<CopyButton text={webhookUrl} />
+						{/if}
+					</div>
+				</Field>
+			</div>
+
+			<div
+				class="flex flex-wrap items-center justify-between gap-3 border-t border-kumo-hairline pt-4"
+			>
+				<div class="flex flex-col gap-0.5">
+					<span class="text-[13px] font-medium text-kumo-default">Signing secret</span>
+					<span class="text-xs text-kumo-subtle">
+						{secretError
+							? 'Secret unreadable; rotate to restore webhook verification.'
+							: hasSecret
+								? 'HMAC signature is verified before deploying.'
+								: 'Add a signing secret to reject unauthorized requests.'}
+					</span>
+				</div>
+				<Button
+					variant={hasSecret ? 'secondary' : 'primary'}
+					size="sm"
+					disabled={rotating}
+					onclick={generateSecret}
+					class="gap-1.5"
+				>
+					<ArrowsClockwise size={13} class={rotating ? 'animate-spin' : ''} />
+					<span>{hasSecret ? 'Rotate secret' : 'Generate secret'}</span>
+				</Button>
+			</div>
+
+			{#if revealedSecret}
+				<div class="flex flex-col gap-1.5">
+					<div class="flex items-center gap-2">
+						<Input value={revealedSecret} readonly class="flex-1 text-[13px]" />
+						<CopyButton text={revealedSecret} />
+						<Button variant="ghost" size="sm" onclick={() => (revealedSecret = '')}>Dismiss</Button>
+					</div>
+					<span class="text-kumo-danger text-xs">
+						Copy this secret now — it is encrypted at rest and cannot be revealed again.
+					</span>
+				</div>
+			{/if}
 		{/if}
-	</div>
-</div>
+
+		<div class="grid grid-cols-1 gap-4 border-t border-kumo-hairline pt-4 sm:grid-cols-2">
+			<Field label="Watch paths" description="Only deploy when matching files change.">
+				<Input
+					id="watch-paths"
+					bind:value={watchPaths}
+					placeholder="src/**, packages/api/**"
+					class="text-[13px]"
+				/>
+			</Field>
+
+			{#if !githubAppId}
+				<div class="flex flex-col justify-center gap-1">
+					<span class="text-[13px] font-medium text-kumo-default">Last delivery</span>
+					{#if lastDelivery}
+						<span class="text-xs text-kumo-subtle">
+							{new Date(lastDelivery.ts).toLocaleString()} — {lastDelivery.message}
+						</span>
+					{:else}
+						<span class="text-xs text-kumo-subtle">No deliveries recorded yet.</span>
+					{/if}
+				</div>
+			{/if}
+		</div>
+	</LayerCard.Primary>
+</LayerCard>
 
 <ConfirmDialog
 	open={showRotateConfirm}
 	title="Rotate signing secret?"
-	description="The provider webhook will stop validating incoming deliveries until you update it with the new signing secret."
+	description="The provider webhook will stop validating incoming deliveries until you update it with the new secret."
 	variant="danger"
 	confirmText="Rotate secret"
 	isConfirming={rotating}

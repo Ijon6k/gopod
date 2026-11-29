@@ -69,9 +69,32 @@ func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigg
 	cloneEnv := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var redactions [][2]string
 
-	// HTTPS access token: the username travels in the URL, the secret is
-	// supplied by GIT_ASKPASS so it never appears in the process arguments.
-	if s.GitCredentialID != "" {
+	// GitHub App installation token (when repository is connected via GitHub App)
+	if s.GithubAppID != "" && isHTTPSRepoURL(repoUrl) {
+		if d.githubAppTokenProvider == nil {
+			return nil, errors.New("github app token provider is not configured")
+		}
+		tok, err := d.githubAppTokenProvider.GetCloneToken(ctx, s.GithubAppID)
+		if err != nil || strings.TrimSpace(tok) == "" {
+			return nil, fmt.Errorf("mint github app token: %w", err)
+		}
+		askpassPath := filepath.Join(secretsDir, ".git-askpass-ghapp")
+		if err := os.WriteFile(askpassPath, []byte("#!/bin/sh\nprintf '%s\\n' \"$GOPOD_GIT_ASKPASS_TOKEN\"\n"), 0700); err != nil {
+			return nil, fmt.Errorf("write git askpass helper: %w", err)
+		}
+		cloneURL, err = withGitUsername(repoUrl, "x-access-token")
+		if err != nil {
+			return nil, fmt.Errorf("prepare authenticated GitHub App clone URL: %w", err)
+		}
+		cloneEnv = append(cloneEnv,
+			"GIT_ASKPASS="+askpassPath,
+			"GOPOD_GIT_ASKPASS_TOKEN="+tok,
+		)
+		redactions = append(redactions, [2]string{tok, "***redacted***"})
+		logLine("🐙 Using GitHub App installation token for repository clone")
+	} else if s.GitCredentialID != "" {
+		// HTTPS access token: the username travels in the URL, the secret is
+		// supplied by GIT_ASKPASS so it never appears in the process arguments.
 		if !isHTTPSRepoURL(repoUrl) {
 			logLine("⚠️ Git access token applies to HTTPS repositories only; continuing with the configured SSH key")
 		} else {
@@ -161,16 +184,6 @@ func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigg
 	logLine(fmt.Sprintf("📌 Git HEAD: %s (%s)", commitHash, commitMsg))
 	result := gitResult(commitHash, commitMsg)
 
-	if buildType := strings.TrimSpace(s.BuildType); buildType != "" && buildType != "dockerfile" {
-		logLine(fmt.Sprintf("⚠️ Build type '%s' is not implemented; building with the Dockerfile", buildType))
-	}
-
-	dockerfile, err := resolveDockerfile(tmpDir, s.DockerfilePath)
-	if err != nil {
-		logLine(fmt.Sprintf("❌ %v (HEAD %s)", err, commitHash))
-		return result, err
-	}
-
 	projSlug := strings.ToLower(SanitizeQuadletSlug(s.ProjectID))
 	if projSlug == "" {
 		projSlug = "proj"
@@ -180,32 +193,9 @@ func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigg
 		nameSlug = "svc"
 	}
 	imageTag := fmt.Sprintf("gopod-%s-%s:latest", projSlug, nameSlug)
-	logLine(fmt.Sprintf("🔨 Building container image: %s using %s...", imageTag, dockerfile))
 
-	buildArgs, rejected := normalizeBuildArgs(s.BuildArgs)
-	if len(rejected) > 0 {
-		logLine(fmt.Sprintf("⚠️ Ignored %d malformed build argument(s); expected KEY=VALUE", len(rejected)))
-	}
-	buildCmdArgs := []string{"build", "-t", imageTag, "-f", dockerfile}
-	if trigger == "rebuild" || trigger == "no_cache" || trigger == "no-cache" {
-		buildCmdArgs = append(buildCmdArgs, "--no-cache", "--pull")
-		logLine("🧹 Clean build requested: adding --no-cache and --pull flags.")
-	}
-	for _, arg := range buildArgs {
-		buildCmdArgs = append(buildCmdArgs, "--build-arg", arg)
-	}
-	buildCmdArgs = append(buildCmdArgs, tmpDir)
-	buildCmd := exec.CommandContext(ctx, "podman", buildCmdArgs...)
-	d.setupCmdEnv(buildCmd)
-	bStdout, _ := buildCmd.StdoutPipe()
-	bStderr, _ := buildCmd.StderrPipe()
-	if err := buildCmd.Start(); err != nil {
-		logLine(fmt.Sprintf("❌ Podman build start error: %v", err))
-		return result, err
-	}
-	d.streamPipes(bStdout, bStderr, streamLine)
-	if err := buildCmd.Wait(); err != nil {
-		logLine(fmt.Sprintf("❌ Podman build failed: %v", err))
+	if err := d.buildImageForService(ctx, s, tmpDir, secretsDir, imageTag, trigger, streamLine); err != nil {
+		logLine(fmt.Sprintf("❌ %v (HEAD %s)", err, commitHash))
 		return result, err
 	}
 	logLine(fmt.Sprintf("✅ Built image %s successfully", imageTag))

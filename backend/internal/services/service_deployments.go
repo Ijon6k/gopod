@@ -670,6 +670,28 @@ func (s *WorkloadService) DeployByWebhook(ctx context.Context, token string) (*S
 		return nil, errors.New("unauthorized webhook token")
 	}
 
+	s.enqueueWebhookDeploy(svc, "webhook")
+	return svc, nil
+}
+
+// TriggerByServiceID validates service existence and enqueues an asynchronous
+// deployment (used by GitHub App webhook deliveries).
+func (s *WorkloadService) TriggerByServiceID(ctx context.Context, serviceID, triggerSource string) (*Service, error) {
+	if s.repo == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	svc, err := s.repo.Get(ctx, serviceID)
+	if err != nil || svc == nil {
+		return nil, fmt.Errorf("service %s not found", serviceID)
+	}
+	s.enqueueWebhookDeploy(svc, triggerSource)
+	return svc, nil
+}
+
+func (s *WorkloadService) enqueueWebhookDeploy(svc *Service, sourceLabel string) {
+	if sourceLabel == "" {
+		sourceLabel = "webhook"
+	}
 	go func() {
 		// Cap concurrent webhook-spawned deployments (4). Webhook
 		// bursts for the same service are already merged by the per-service
@@ -686,8 +708,8 @@ func (s *WorkloadService) DeployByWebhook(ctx context.Context, token string) (*S
 		}
 		bgCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
-		log.Printf("🔔 Webhook deploy triggered for service '%s' (%s)", svc.Name, svc.ID)
-		activity.RecordActivity(context.Background(), "webhook", "service.webhook_deploy", "service", svc.ID, svc.ProjectID, svc.ID, "building",
+		log.Printf("🔔 %s deploy triggered for service '%s' (%s)", sourceLabel, svc.Name, svc.ID)
+		activity.RecordActivity(context.Background(), sourceLabel, "service.webhook_deploy", "service", svc.ID, svc.ProjectID, svc.ID, "building",
 			fmt.Sprintf("Webhook deploy triggered for service '%s'", svc.Name), "")
 		_, err := s.Deploy(bgCtx, svc.ID, "webhook")
 		if err != nil {
@@ -696,8 +718,6 @@ func (s *WorkloadService) DeployByWebhook(ctx context.Context, token string) (*S
 			log.Printf("✅ Webhook deploy succeeded for '%s'", svc.Name)
 		}
 	}()
-
-	return svc, nil
 }
 
 // ListDeployments returns recent deployment runs for a service.

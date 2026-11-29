@@ -59,7 +59,6 @@
 				{onRedeploy}
 				onChangeEngine={ => (isChangingEngine = true)}
 			/>
-			<ApplicationConfigCard {service} onOpenCredentialModal={handleOpenCredentialModal} />
 		{/if}
 	{:else}
 		<!-- Standard Application / Image / Container Workloads (Unified Kumo UI) -->

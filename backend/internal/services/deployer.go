@@ -29,6 +29,11 @@ type GitTokenProvider interface {
 	GetGitToken(ctx context.Context, id string) (*credentials.GitToken, error)
 }
 
+// GitHubAppTokenProvider mints short-lived installation tokens for GitHub App clones.
+type GitHubAppTokenProvider interface {
+	GetCloneToken(ctx context.Context, appID string) (string, error)
+}
+
 // RegistryProvider provides credentials for private container registries.
 type RegistryProvider interface {
 	GetRegistry(ctx context.Context, id string) (*credentials.ContainerRegistry, error)
@@ -45,10 +50,11 @@ type DeployResult struct {
 
 // Deployer manages container lifecycle, rolling updates, compose stacks, and source builds.
 type Deployer struct {
-	podmanClient     *podman.Client
-	sshKeyProvider   SSHKeyProvider
-	gitTokenProvider GitTokenProvider
-	registryProvider RegistryProvider
+	podmanClient           *podman.Client
+	sshKeyProvider         SSHKeyProvider
+	gitTokenProvider       GitTokenProvider
+	githubAppTokenProvider GitHubAppTokenProvider
+	registryProvider       RegistryProvider
 	logManager       *LogManager
 	dataDir          string
 	repo             Repository
@@ -85,6 +91,11 @@ func (d *Deployer) SetRegistryProvider(rp RegistryProvider) {
 // SetGitTokenProvider configures HTTPS Git credential resolution.
 func (d *Deployer) SetGitTokenProvider(gp GitTokenProvider) {
 	d.gitTokenProvider = gp
+}
+
+// SetGitHubAppTokenProvider configures GitHub App installation token resolution.
+func (d *Deployer) SetGitHubAppTokenProvider(gp GitHubAppTokenProvider) {
+	d.githubAppTokenProvider = gp
 }
 
 // SetServiceRepo configures the service repository for member introspection.

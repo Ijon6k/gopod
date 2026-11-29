@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Service } from '$lib/types';
-	import { Button, Input, Select, useKumoToastManager } from 'kumo-svelte';
+	import { Button, Input, useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
-	import { Modal, Tabs } from '$lib/components/ui';
+	import { Modal, Select, Tabs } from '$lib/components/ui';
 	import { Package } from 'phosphor-svelte';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';

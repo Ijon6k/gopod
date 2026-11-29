@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { CaretLeft, CaretRight } from 'phosphor-svelte';
-	import { Select } from 'kumo-svelte';
+	import Select from './Select.svelte';
 
 	interface Props {
 		page?: number;

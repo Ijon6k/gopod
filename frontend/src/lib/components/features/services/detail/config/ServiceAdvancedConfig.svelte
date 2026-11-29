@@ -1,121 +1,53 @@
 <script lang="ts">
-	import { Input, Select } from '$lib/components/ui';
-	import { Switch } from 'kumo-svelte';
+	import { SectionCard, Select, Tabs } from '$lib/components/ui';
 	import { dataStore } from '$lib/data';
-	import { SlidersHorizontal, CaretDown } from 'phosphor-svelte';
 
 	interface Props {
 		showAdvanced: boolean;
 		runtimeTarget: 'standalone' | 'pod' | 'quadlet';
 		podName: string;
-		autoDeploy: boolean;
-		watchPaths: string;
 	}
 
 	let {
 		showAdvanced = $bindable(),
 		runtimeTarget = $bindable(),
-		podName = $bindable(),
-		autoDeploy = $bindable(),
-		watchPaths = $bindable()
+		podName = $bindable()
 	}: Props = $props();
+
+	const modeTabs = [
+		{ id: 'standalone', label: 'Standalone container' },
+		{ id: 'pod', label: 'Podman pod' },
+		{ id: 'quadlet', label: 'Systemd Quadlet' }
+	];
 </script>
 
-<div class="flex flex-col border-t border-kumo-hairline pt-3">
-	<button
-		type="button"
-		onclick={() => (showAdvanced = !showAdvanced)}
-		class="flex w-full cursor-pointer items-center justify-between rounded-md py-2 text-xs font-medium text-kumo-subtle hover:text-kumo-default"
-	>
-		<div class="flex items-center gap-2">
-			<SlidersHorizontal size={14} />
-			<span>Advanced options</span>
-			<span class="text-[11px] font-normal text-kumo-subtle">
-				(Runtime target &amp; auto-deploy triggers; resource limits live in Advanced tab)
+<SectionCard
+	title="Runtime execution mode"
+	description="Choose whether this service runs standalone, inside a Podman pod, or as a systemd Quadlet."
+	collapsible={true}
+	bind:open={showAdvanced}
+>
+	<div class="flex flex-col gap-4">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<Tabs tabs={modeTabs} bind:active={runtimeTarget} variant="segmented" size="sm" />
+			<span class="text-xs text-kumo-subtle">
+				Resource quotas &amp; mounts live in the Advanced tab.
 			</span>
 		</div>
-		<CaretDown
-			size={14}
-			class="transition-transform duration-150 {showAdvanced ? 'rotate-180' : ''}"
-		/>
-	</button>
 
-	{#if showAdvanced}
-		<div class="flex flex-col gap-5 pt-3 pb-1">
-			<!-- 1. Runtime Execution Target -->
-			<div class="bg-kumo-surface flex flex-col gap-2 rounded-lg border border-kumo-line p-3.5">
-				<span class="text-xs font-medium text-kumo-default">Runtime execution mode</span>
-				<div class="flex flex-wrap items-center gap-2">
-					<button
-						type="button"
-						onclick={() => (runtimeTarget = 'standalone')}
-						class="cursor-pointer rounded-sm border px-3 py-1.5 text-xs transition-colors {runtimeTarget ===
-						'standalone'
-							? 'border-kumo-line bg-kumo-base font-medium text-kumo-default shadow-xs'
-							: 'border-transparent text-kumo-subtle hover:text-kumo-default'}"
-					>
-						Standalone container
-					</button>
-					<button
-						type="button"
-						onclick={() => (runtimeTarget = 'pod')}
-						class="cursor-pointer rounded-sm border px-3 py-1.5 text-xs transition-colors {runtimeTarget ===
-						'pod'
-							? 'border-kumo-line bg-kumo-base font-medium text-kumo-default shadow-xs'
-							: 'border-transparent text-kumo-subtle hover:text-kumo-default'}"
-					>
-						Podman pod
-					</button>
-					<button
-						type="button"
-						onclick={() => (runtimeTarget = 'quadlet')}
-						class="cursor-pointer rounded-sm border px-3 py-1.5 text-xs transition-colors {runtimeTarget ===
-						'quadlet'
-							? 'border-kumo-line bg-kumo-base font-medium text-kumo-default shadow-xs'
-							: 'border-transparent text-kumo-subtle hover:text-kumo-default'}"
-					>
-						Systemd Quadlet
-					</button>
-				</div>
-
-				{#if runtimeTarget === 'pod'}
-					<div class="flex items-center gap-3 pt-2">
-						<span class="text-xs text-kumo-subtle">Target pod:</span>
-						<Select
-							bind:value={podName}
-							options={dataStore.pods.map((p) => ({ value: p.name, label: p.name }))}
-							class="h-8 w-52 text-xs"
-						/>
-					</div>
-				{/if}
+		{#if runtimeTarget === 'pod'}
+			<div class="max-w-xs">
+				<Select
+					label="Target pod"
+					required={true}
+					value={podName}
+					onValueChange={(v: unknown) => {
+						if (typeof v === 'string') podName = v;
+					}}
+					options={dataStore.pods.map((p) => ({ value: p.name, label: p.name }))}
+					size="base"
+				/>
 			</div>
-
-			<!-- 2. Deployment Triggers & Webhooks -->
-			<div class="bg-kumo-surface flex flex-col gap-3 rounded-lg border border-kumo-line p-3.5">
-				<span class="text-xs font-medium text-kumo-default">Deployment triggers</span>
-
-				<div class="flex max-w-md items-center justify-between gap-4">
-					<div class="flex flex-col gap-0.5">
-						<span class="text-xs font-medium text-kumo-default">Auto-deploy on push/webhook</span>
-						<span class="text-[11px] text-kumo-subtle"
-							>Allow incoming push webhooks to roll out updates.</span
-						>
-					</div>
-					<Switch bind:checked={autoDeploy} size="sm" />
-				</div>
-
-				<div class="flex max-w-md flex-col gap-1 pt-1">
-					<label for="watch-paths" class="text-[11px] text-kumo-subtle">
-						Watch paths (optional)
-					</label>
-					<Input
-						id="watch-paths"
-						bind:value={watchPaths}
-						placeholder="src/**, packages/app/**"
-						class="h-8 font-mono text-xs"
-					/>
-				</div>
-			</div>
-		</div>
-	{/if}
-</div>
+		{/if}
+	</div>
+</SectionCard>

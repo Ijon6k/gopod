@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { PageHeader, Tabs } from '$lib/components/ui';
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { PageHeader, Tabs, Modal, Field, Input, ConfirmDialog } from '$lib/components/ui';
 	import { Button, CopyButton } from '$lib/components/ui';
 	import {
 		Table,
@@ -9,21 +11,152 @@
 		TableRow,
 		TableCell,
 		LayerCard,
-		Badge
+		Badge,
+		useKumoToastManager
 	} from 'kumo-svelte';
 	import { dataStore } from '$lib/data';
-	import { Key, Package, ShieldCheck, Plus, Trash, GitBranch } from 'phosphor-svelte';
+	import { api } from '$lib/api';
+	import type { GitHubApp } from '$lib/api/githubapp';
+	import { errorToastOptions } from '$lib/utils/toast';
+	import {
+		Key,
+		Package,
+		ShieldCheck,
+		Plus,
+		Trash,
+		GitBranch,
+		GithubLogo,
+		ArrowsClockwise,
+		ArrowSquareOut
+	} from 'phosphor-svelte';
 	import AddCredentialModal from '$lib/components/features/services/detail/modals/AddCredentialModal.svelte';
 
-	let activeTab = $state<'ssh' | 'registries' | 'git' | 'secrets'>('ssh');
+	const toast = useKumoToastManager();
+
+	let activeTab = $state<'ssh' | 'registries' | 'git' | 'github' | 'secrets'>('ssh');
 	let isModalOpen = $state(false);
+	let isGithubModalOpen = $state(false);
+	let githubAppName = $state('');
+	let githubOrg = $state('');
+	let isConnectingGithub = $state(false);
+	let githubApps = $state<GitHubApp[]>([]);
+	let loadingGithubApps = $state(false);
+	let syncingAppId = $state<string | null>(null);
+	let deletingGithubApp = $state<GitHubApp | null>(null);
 
 	const tabs = [
 		{ id: 'ssh', label: 'SSH Deploy Keys' },
 		{ id: 'registries', label: 'Container Registries' },
 		{ id: 'git', label: 'Git Access Tokens' },
+		{ id: 'github', label: 'GitHub Apps' },
 		{ id: 'secrets', label: 'Podman Secrets' }
 	];
+
+	async function loadGithubApps() {
+		loadingGithubApps = true;
+		try {
+			githubApps = await api.githubApps.list();
+		} catch {
+			githubApps = [];
+		} finally {
+			loadingGithubApps = false;
+		}
+	}
+
+	onMount(() => {
+		const tabParam = page.url.searchParams.get('tab');
+		if (
+			tabParam === 'ssh' ||
+			tabParam === 'registries' ||
+			tabParam === 'git' ||
+			tabParam === 'github' ||
+			tabParam === 'secrets'
+		) {
+			activeTab = tabParam;
+		}
+		const errParam = page.url.searchParams.get('error');
+		if (errParam) {
+			toast.add(errorToastOptions('GitHub App registration failed', errParam));
+		} else if (page.url.searchParams.get('connected') === '1') {
+			toast.add({
+				title: 'GitHub App connected',
+				description: 'Your repositories are now ready to deploy.',
+				variant: 'success'
+			});
+		}
+		void loadGithubApps();
+	});
+
+	async function handleConnectGithubApp() {
+		isConnectingGithub = true;
+		try {
+			const setup = await api.githubApps.createManifest({
+				origin: window.location.origin,
+				name: githubAppName.trim() || undefined,
+				organization: githubOrg.trim() || undefined
+			});
+			const form = document.createElement('form');
+			form.method = 'POST';
+			form.action = setup.actionUrl;
+			const input = document.createElement('input');
+			input.type = 'hidden';
+			input.name = 'manifest';
+			input.value = setup.manifest;
+			form.appendChild(input);
+			document.body.appendChild(form);
+			form.submit();
+		} catch (err: unknown) {
+			toast.add(
+				errorToastOptions(
+					'Failed to prepare GitHub App manifest',
+					err instanceof Error ? err.message : undefined
+				)
+			);
+			isConnectingGithub = false;
+		}
+	}
+
+	async function handleSyncGithubApp(app: GitHubApp) {
+		syncingAppId = app.id;
+		try {
+			const updated = await api.githubApps.sync(app.id);
+			githubApps = githubApps.map((a) => (a.id === app.id ? updated : a));
+			toast.add({
+				title: updated.connected ? 'Installation synced' : 'No installation found yet',
+				description: updated.connected
+					? `Connected as ${updated.ownerLogin || 'GitHub account'}.`
+					: 'Click Install on GitHub first to select repositories.',
+				variant: updated.connected ? 'success' : 'info'
+			});
+		} catch (err: unknown) {
+			toast.add(
+				errorToastOptions(
+					'Failed to sync GitHub App',
+					err instanceof Error ? err.message : undefined
+				)
+			);
+		} finally {
+			syncingAppId = null;
+		}
+	}
+
+	async function confirmDeleteGithubApp() {
+		if (!deletingGithubApp) return;
+		const id = deletingGithubApp.id;
+		deletingGithubApp = null;
+		try {
+			await api.githubApps.delete(id);
+			githubApps = githubApps.filter((a) => a.id !== id);
+			toast.add({ title: 'GitHub App removed', variant: 'success' });
+		} catch (err: unknown) {
+			toast.add(
+				errorToastOptions(
+					'Failed to remove GitHub App',
+					err instanceof Error ? err.message : undefined
+				)
+			);
+		}
+	}
 </script>
 
 <svelte:head>
@@ -39,11 +172,19 @@
 		/>
 		<Button
 			variant="primary"
-			onclick={() => (isModalOpen = true)}
+			onclick={() => {
+				if (activeTab === 'github') {
+					githubAppName = '';
+					githubOrg = '';
+					isGithubModalOpen = true;
+				} else {
+					isModalOpen = true;
+				}
+			}}
 			class="gap-2 self-start sm:self-auto"
 		>
 			<Plus size={15} />
-			<span>Add Credential</span>
+			<span>{activeTab === 'github' ? 'Connect GitHub App' : 'Add Credential'}</span>
 		</Button>
 	</div>
 
@@ -65,9 +206,11 @@
 					<span class="font-semibold text-[var(--text-primary)]">Using SSH Deploy Keys</span>
 					<p class="leading-relaxed text-[var(--text-tertiary)]">
 						Add public keys to your GitHub, GitLab, or Gitea repositories under <strong
-							class="text-[var(--text-secondary)]">Settings &gt; Deploy Keys</strong
-						> (read-only) to allow GoPod to clone and build private repositories without requiring OAuth
-						logins.
+							class="text-[var(--text-secondary)]"
+						>
+							Settings &gt; Deploy Keys
+						</strong> (read-only) to allow GoPod to clone and build private repositories without requiring
+						OAuth logins.
 					</p>
 				</div>
 			</div>
@@ -79,22 +222,23 @@
 							class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
 						>
 							<TableRow>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Key name</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Fingerprint</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Type</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Created</TableHead
-								>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Key name
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Fingerprint
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Type
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Created
+								</TableHead>
 								<TableHead
 									class="px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Actions</TableHead
 								>
+									Actions
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody class="divide-y divide-kumo-hairline">
@@ -165,13 +309,16 @@
 					<Package size={15} />
 				</div>
 				<div class="flex flex-col gap-1">
-					<span class="font-semibold text-[var(--text-primary)]"
-						>Container Registry Authentication</span
-					>
+					<span class="font-semibold text-[var(--text-primary)]">
+						Container Registry Authentication
+					</span>
 					<p class="leading-relaxed text-[var(--text-tertiary)]">
 						Authenticate with Docker Hub, GitHub Container Registry (<code
-							class="font-mono text-[var(--text-secondary)]">ghcr.io</code
-						>), Quay, or private Harbor instances to pull protected container images into Podman.
+							class="font-mono text-[var(--text-secondary)]"
+						>
+							ghcr.io
+						</code>), Quay, or private Harbor instances to pull protected container images into
+						Podman.
 					</p>
 				</div>
 			</div>
@@ -183,22 +330,23 @@
 							class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
 						>
 							<TableRow>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Registry name</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Registry URL</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Username</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Created</TableHead
-								>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Registry name
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Registry URL
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Username
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Created
+								</TableHead>
 								<TableHead
 									class="px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Actions</TableHead
 								>
+									Actions
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody class="divide-y divide-kumo-hairline">
@@ -273,22 +421,23 @@
 							class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
 						>
 							<TableRow>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Token name</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Provider</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Username</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Created</TableHead
-								>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Token name
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Provider
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Username
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Created
+								</TableHead>
 								<TableHead
 									class="px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Actions</TableHead
 								>
+									Actions
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody class="divide-y divide-kumo-hairline">
@@ -337,6 +486,131 @@
 				</div>
 			</LayerCard>
 		</div>
+	{:else if activeTab === 'github'}
+		<div class="flex flex-col gap-4">
+			<div
+				class="flex items-start gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-surface)] p-3.5 text-xs text-[var(--text-secondary)]"
+			>
+				<div
+					class="mt-0.5 shrink-0 rounded-[var(--radius-sm)] bg-[var(--accent-muted)] p-1.5 text-[var(--accent)]"
+				>
+					<GithubLogo size={15} />
+				</div>
+				<div class="flex flex-col gap-1">
+					<span class="font-semibold text-[var(--text-primary)]">GitHub App Integration</span>
+					<p class="leading-relaxed text-[var(--text-tertiary)]">
+						Register a private GitHub App in one click to browse repositories, select branches,
+						clone private repos with short-lived installation tokens, and auto-deploy on git push.
+					</p>
+				</div>
+			</div>
+
+			<LayerCard class="overflow-hidden p-0">
+				<div class="w-full overflow-x-auto md:overflow-x-visible">
+					<Table class="w-full text-left text-xs">
+						<TableHeader
+							class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
+						>
+							<TableRow>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									App name
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Owner
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Status
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									App ID
+								</TableHead>
+								<TableHead
+									class="px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case"
+								>
+									Actions
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody class="divide-y divide-kumo-hairline">
+							{#if loadingGithubApps}
+								<TableRow>
+									<TableCell colspan="5" class="py-12 text-center text-kumo-subtle">
+										Loading GitHub Apps…
+									</TableCell>
+								</TableRow>
+							{:else if githubApps.length === 0}
+								<TableRow>
+									<TableCell colspan="5" class="py-12 text-center text-kumo-subtle">
+										No GitHub Apps connected yet. Click "Connect GitHub App" to register one.
+									</TableCell>
+								</TableRow>
+							{:else}
+								{#each githubApps as app (app.id)}
+									<TableRow class="transition-colors hover:bg-kumo-fill">
+										<TableCell
+											class="flex items-center gap-2 px-4 py-3.5 font-semibold text-kumo-default"
+										>
+											<GithubLogo size={15} class="text-kumo-subtle" />
+											<span>{app.name}</span>
+										</TableCell>
+										<TableCell class="px-4 py-3.5 text-kumo-subtle">
+											{app.ownerLogin || '—'}
+										</TableCell>
+										<TableCell class="px-4 py-3.5">
+											{#if app.connected}
+												<Badge variant="success" size="sm">Connected</Badge>
+											{:else}
+												<Badge variant="warning" size="sm">Pending installation</Badge>
+											{/if}
+										</TableCell>
+										<TableCell class="px-4 py-3.5 text-kumo-subtle tabular-nums">
+											{app.appId}
+										</TableCell>
+										<TableCell class="px-4 py-3.5 text-right">
+											<div class="inline-flex items-center gap-2">
+												{#if app.installUrl}
+													<a
+														href={app.installUrl}
+														target="_blank"
+														rel="noopener noreferrer"
+														class="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[var(--accent)] hover:underline"
+													>
+														<span>{app.connected ? 'Configure' : 'Install'}</span>
+														<ArrowSquareOut size={12} />
+													</a>
+												{/if}
+												<Button
+													variant="ghost"
+													size="xs"
+													disabled={syncingAppId === app.id}
+													onclick={() => handleSyncGithubApp(app)}
+													title="Sync installation"
+													aria-label="Sync installation"
+												>
+													<ArrowsClockwise
+														size={14}
+														class={syncingAppId === app.id ? 'animate-spin' : ''}
+													/>
+												</Button>
+												<Button
+													variant="ghost"
+													size="xs"
+													onclick={() => (deletingGithubApp = app)}
+													title="Remove GitHub App"
+													aria-label="Remove GitHub App"
+												>
+													<Trash size={14} class="text-kumo-danger" />
+												</Button>
+											</div>
+										</TableCell>
+									</TableRow>
+								{/each}
+							{/if}
+						</TableBody>
+					</Table>
+				</div>
+			</LayerCard>
+		</div>
 
 		<!-- 4. Podman Secrets Tab -->
 	{:else if activeTab === 'secrets'}
@@ -365,19 +639,20 @@
 							class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
 						>
 							<TableRow>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Secret name</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Storage driver</TableHead
-								>
-								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Created</TableHead
-								>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Secret name
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Storage driver
+								</TableHead>
+								<TableHead class="px-4 py-3 text-[12px] font-semibold text-kumo-subtle normal-case">
+									Created
+								</TableHead>
 								<TableHead
 									class="px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case"
-									>Actions</TableHead
 								>
+									Actions
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody class="divide-y divide-kumo-hairline">
@@ -435,4 +710,50 @@
 	bind:open={isModalOpen}
 	initialTab={activeTab === 'registries' ? 'registry' : activeTab === 'git' ? 'git' : 'ssh'}
 	onclose={() => (isModalOpen = false)}
+/>
+
+<Modal
+	open={isGithubModalOpen}
+	onclose={() => (isGithubModalOpen = false)}
+	size="md"
+	icon={GithubLogo}
+	title="Connect GitHub App"
+	subtitle="Register a private GitHub App via GitHub's official manifest flow."
+>
+	<div class="flex flex-col gap-4">
+		<Field label="App name" description="Leave blank to auto-generate a unique name.">
+			<Input bind:value={githubAppName} placeholder="gopod-homelab" class="text-[13px]" />
+		</Field>
+		<Field
+			label="GitHub organization"
+			description="Optional. Leave blank to register under your personal GitHub account."
+		>
+			<Input bind:value={githubOrg} placeholder="acme-org" class="text-[13px]" />
+		</Field>
+	</div>
+	{#snippet footer()}
+		<Button variant="secondary" size="sm" onclick={() => (isGithubModalOpen = false)}>
+			Cancel
+		</Button>
+		<Button
+			variant="primary"
+			size="sm"
+			onclick={handleConnectGithubApp}
+			disabled={isConnectingGithub}
+		>
+			{isConnectingGithub ? 'Redirecting…' : 'Register on GitHub'}
+		</Button>
+	{/snippet}
+</Modal>
+
+<ConfirmDialog
+	open={deletingGithubApp !== null}
+	title="Remove GitHub App?"
+	description={deletingGithubApp
+		? `Removing "${deletingGithubApp.name}" disconnects repository discovery and auto-deploy webhooks for linked services.`
+		: ''}
+	confirmText="Remove app"
+	variant="danger"
+	oncancel={() => (deletingGithubApp = null)}
+	onconfirm={confirmDeleteGithubApp}
 />

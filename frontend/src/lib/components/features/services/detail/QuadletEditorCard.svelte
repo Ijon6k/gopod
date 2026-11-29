@@ -152,19 +152,16 @@
 		<!-- Provider Tab Contents -->
 		{#if providerTab === 'raw'}
 			<div
-				class="flex items-start gap-2 px-5 pt-3 text-[11px] leading-relaxed text-[var(--text-tertiary)]"
+				class="flex items-start gap-2 px-5 pt-3 text-xs leading-relaxed text-[var(--text-tertiary)]"
 			>
-				<Info size={13} class="mt-0.5 shrink-0" />
-				<span>
-					Git-sourced Quadlet units are not implemented yet. Paste the unit contents here; the file
-					is written to the systemd user directory on save.
-				</span>
+				<Info size={14} class="mt-0.5 shrink-0" />
+				<span> Unit files written here sync directly to your systemd user directory on save. </span>
 			</div>
 		{:else if providerTab === 'templates'}
 			<div class="flex flex-col gap-3 p-5">
-				<span class="text-xs font-medium text-[var(--text-secondary)]"
-					>Select a Quadlet boilerplate template:</span
-				>
+				<span class="text-xs font-medium text-[var(--text-secondary)]">
+					Select a Quadlet boilerplate template:
+				</span>
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					{#each templates as tpl}
 						<button
@@ -174,13 +171,15 @@
 						>
 							<div class="mb-1 flex items-center justify-between">
 								<span class="text-xs font-semibold text-[var(--text-primary)]">{tpl.name}</span>
-								<span class="text-[10px] font-[var(--font-mono)] text-[var(--accent)]"
-									>:{tpl.port}</span
-								>
+								<span class="text-[10px] font-[var(--font-mono)] text-[var(--accent)]">
+									:{tpl.port}
+								</span>
 							</div>
-							<span class="truncate text-[11px] font-[var(--font-mono)] text-[var(--text-tertiary)]"
-								>{tpl.image}</span
+							<span
+								class="truncate text-[11px] font-[var(--font-mono)] text-[var(--text-tertiary)]"
 							>
+								{tpl.image}
+							</span>
 						</button>
 					{/each}
 				</div>
@@ -239,7 +238,7 @@
 						{#if service.status === 'running'}
 							<Info size={18} weight="fill" class="shrink-0 text-[var(--accent)]" />
 						{:else}
-							<WarningCircle size={18} weight="fill" class="shrink-0 text-kumo-warning" />
+							<WarningCircle size={18} weight="fill" class="text-kumo-warning shrink-0" />
 						{/if}
 					{/snippet}
 					<div class="flex flex-col gap-1 text-xs">
@@ -261,9 +260,9 @@
 								Activate the unit on the host to bring this workload up under systemd.
 							{/if}
 						</span>
-						<code class="mt-1 font-mono text-[11px] text-[var(--color-kumo-default)]"
-							>podman stop {cleanUnitName} && {activateCmd}</code
-						>
+						<code class="mt-1 font-mono text-[11px] text-[var(--color-kumo-default)]">
+							podman stop {cleanUnitName} && {activateCmd}
+						</code>
 					</div>
 				</Banner>
 			{/if}
@@ -285,9 +284,9 @@
 				<div class="flex items-center gap-3">
 					<div class="flex items-center gap-1.5 text-kumo-subtle">
 						<span class="shrink-0">Supervise:</span>
-						<code class="rounded bg-black/30 px-1 py-0.5 text-[11px] text-[var(--accent)]"
-							>{systemctlStatusCmd}</code
-						>
+						<code class="rounded bg-black/30 px-1 py-0.5 text-[11px] text-[var(--accent)]">
+							{systemctlStatusCmd}
+						</code>
 						<CopyButton
 							text={systemctlStatusCmd}
 							title="Copy systemctl status command"
@@ -313,9 +312,9 @@
 			class="flex items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--bg-panel)] px-5 py-3"
 		>
 			<span class="text-xs text-[var(--text-tertiary)]">
-				Edits take effect after systemd unit reload (<code class="text-[var(--text-secondary)]"
-					>systemctl --user daemon-reload</code
-				>).
+				Edits take effect after systemd unit reload (<code class="text-[var(--text-secondary)]">
+					systemctl --user daemon-reload
+				</code>).
 			</span>
 
 			<div class="flex items-center gap-2">

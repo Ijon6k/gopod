@@ -99,9 +99,17 @@ export interface Service {
 	hasWebhookSecret?: boolean;
 	image?: string;
 	registryId?: string;
-	buildType?: 'dockerfile' | 'nixpacks' | 'static';
+	buildType?: 'railpack' | 'dockerfile' | 'nixpacks' | 'static';
 	buildPath?: string;
 	dockerfilePath?: string;
+	publishDir?: string;
+	installCmd?: string;
+	buildCmd?: string;
+	startCmd?: string;
+	spaOutput?: boolean;
+	githubAppId?: string;
+	githubOwner?: string;
+	githubRepo?: string;
 	runtimeTarget?: 'standalone' | 'pod' | 'quadlet';
 	inPod?: boolean;
 	podId?: string;
@@ -141,7 +149,6 @@ export interface Service {
 	envDecryptionError?: boolean;
 	/** True when a stored webhook signing secret cannot be decrypted. Deliveries fail closed until it is rotated. */
 	webhookSecretError?: boolean;
-	publishDir?: string;
 }
 
 export interface DeployResponse {

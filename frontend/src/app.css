@@ -128,22 +128,22 @@
 }
 
 :root {
-	/* Clean Neutral Dark Palette (Slightly above pitch-black, zero muddy purple) */
-	--color-kumo-canvas: #09090b;
-	--color-kumo-base: #111114;
-	--color-kumo-elevated: #222227;
-	--color-kumo-recessed: #060608;
-	--color-kumo-line: #2e2e35;
-	--color-kumo-hairline: #222228;
-	--color-kumo-fill: #1f1f24;
-	--color-kumo-fill-hover: #2a2a30;
-	--color-kumo-tint: #26262c;
+	/* Minimalist Near-Pitch-Black Obsidian Dark Palette (not flat #000000) */
+	--color-kumo-canvas: #08080a;
+	--color-kumo-base: #0c0c0f;
+	--color-kumo-elevated: #121216;
+	--color-kumo-recessed: #050507;
+	--color-kumo-line: #23232a;
+	--color-kumo-hairline: #1a1a20;
+	--color-kumo-fill: #15151a;
+	--color-kumo-fill-hover: #1b1b22;
+	--color-kumo-tint: #18181f;
 	--color-kumo-contrast: #f4f4f5;
 	--color-kumo-strong: #d4d4d8;
-	--color-kumo-subtle: #a1a1aa;
-	--color-kumo-muted: #71717a;
-	--color-kumo-control: #16161a;
-	--color-kumo-inverse: #09090b;
+	--color-kumo-subtle: #9898a3;
+	--color-kumo-muted: #6e6e78;
+	--color-kumo-control: #101014;
+	--color-kumo-inverse: #08080a;
 
 	/* Mapped 1:1 to Kumo Tokens */
 	--bg-canvas: var(--color-kumo-canvas);
@@ -276,6 +276,26 @@
    ships (html:root = 0-1-1 beats 0-1-0; html[data-mode=X]:root = 0-2-1 beats
    the 0-2-0 dark/light themes), so both modes stay on the app palette.
    ────────────────────────────────────────────── */
+html[data-mode='dark']:root,
+[data-theme='dark'],
+html.dark {
+	--color-kumo-canvas: #08080a;
+	--color-kumo-base: #0c0c0f;
+	--color-kumo-elevated: #121216;
+	--color-kumo-recessed: #050507;
+	--color-kumo-line: #23232a;
+	--color-kumo-hairline: #1a1a20;
+	--color-kumo-fill: #15151a;
+	--color-kumo-fill-hover: #1b1b22;
+	--color-kumo-tint: #18181f;
+	--color-kumo-contrast: #f4f4f5;
+	--color-kumo-strong: #d4d4d8;
+	--color-kumo-subtle: #9898a3;
+	--color-kumo-muted: #6e6e78;
+	--color-kumo-control: #101014;
+	--color-kumo-inverse: #08080a;
+}
+
 html:root,
 html[data-mode='light']:root,
 html[data-mode='dark']:root {

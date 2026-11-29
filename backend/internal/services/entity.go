@@ -50,6 +50,13 @@ type Service struct {
 	BuildType       string   `json:"buildType,omitempty"`
 	BuildPath       string   `json:"buildPath,omitempty"`
 	PublishDir      string   `json:"publishDir,omitempty"`
+	InstallCmd      string   `json:"installCmd,omitempty"`
+	BuildCmd        string   `json:"buildCmd,omitempty"`
+	StartCmd        string   `json:"startCmd,omitempty"`
+	SPAOutput       bool     `json:"spaOutput,omitempty"`
+	GithubAppID     string   `json:"githubAppId,omitempty"`
+	GithubOwner     string   `json:"githubOwner,omitempty"`
+	GithubRepo      string   `json:"githubRepo,omitempty"`
 	PodID           string   `json:"podId,omitempty"`
 	RegistryID      string   `json:"registryId,omitempty"`
 	AutoDeploy      bool     `json:"autoDeploy"`

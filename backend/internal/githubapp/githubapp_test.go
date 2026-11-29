@@ -1,0 +1,206 @@
+package githubapp
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gopod/internal/db"
+	"gopod/pkg/crypto"
+)
+
+func generateTestRSAKeyPEM(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate rsa key: %v", err)
+	}
+	der := x509.MarshalPKCS1PrivateKey(key)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: der}))
+}
+
+func setupTestGitHubAppEnv(t *testing.T) (*Service, *SQLiteRepository, string) {
+	t.Helper()
+	tmp := t.TempDir()
+	if err := crypto.InitMasterKey(tmp); err != nil {
+		t.Fatalf("init master key: %v", err)
+	}
+	database, err := db.Open(filepath.Join(tmp, "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+
+	repo := NewSQLiteRepository(database.DB)
+	return NewService(repo, nil), repo, generateTestRSAKeyPEM(t)
+}
+
+type mockDispatcher struct {
+	targets   []PushTarget
+	triggered []string
+}
+
+func (m *mockDispatcher) ListGitHubAppTargets(ctx context.Context, appID string) ([]PushTarget, error) {
+	return m.targets, nil
+}
+
+func (m *mockDispatcher) TriggerGitHubAppDeploy(ctx context.Context, serviceID, branch, commit string) error {
+	m.triggered = append(m.triggered, serviceID+":"+branch+":"+commit)
+	return nil
+}
+
+func TestSignAppJWTAndManifestConversion(t *testing.T) {
+	_, repo, pemKey := setupTestGitHubAppEnv(t)
+	_ = repo
+
+	jwtStr, err := SignAppJWT(4242, "Iv1.test", pemKey)
+	if err != nil {
+		t.Fatalf("SignAppJWT failed: %v", err)
+	}
+	if len(strings.Split(jwtStr, ".")) != 3 {
+		t.Fatalf("expected 3 JWT segments, got %q", jwtStr)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app-manifests/temp-code-123/conversions":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":             9988,
+				"slug":           "gopod-test",
+				"name":           "GoPod Test",
+				"client_id":      "Iv1.abc",
+				"client_secret":  "sec123",
+				"webhook_secret": "whsec123",
+				"pem":            pemKey,
+				"html_url":       "https://github.com/apps/gopod-test",
+				"owner":          map[string]string{"login": "pixy", "type": "User"},
+			})
+		case "/app/installations":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"id": 777111, "account": map[string]string{"login": "pixy", "type": "User"}},
+			})
+		case "/app/installations/777111/access_tokens":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"token": "ghs_test_install_token",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewClient()
+	client.apiBase = srv.URL
+	svc := NewService(repo, client)
+
+	setup, err := svc.CreateManifest("https://panel.example.com", "My GoPod", "")
+	if err != nil {
+		t.Fatalf("CreateManifest failed: %v", err)
+	}
+	if !strings.Contains(setup.Manifest, "panel.example.com/api/webhooks/github-app") {
+		t.Fatalf("expected webhook URL in manifest, got %s", setup.Manifest)
+	}
+
+	created, err := svc.CompleteManifestCallback(context.Background(), "temp-code-123", setup.State)
+	if err != nil {
+		t.Fatalf("CompleteManifestCallback failed: %v", err)
+	}
+	if created.AppID != 9988 || !created.HasPrivateKey || !created.HasWebhookSecret {
+		t.Fatalf("unexpected created app: %+v", created)
+	}
+	// Replay of same state must be rejected.
+	if _, err := svc.CompleteManifestCallback(context.Background(), "temp-code-123", setup.State); err == nil {
+		t.Fatalf("expected replayed manifest state to fail")
+	}
+
+	synced, err := svc.SyncInstallations(context.Background(), created.ID, 0)
+	if err != nil {
+		t.Fatalf("SyncInstallations failed: %v", err)
+	}
+	if !synced.Connected || synced.InstallationID != 777111 {
+		t.Fatalf("expected connected installation 777111, got %+v", synced)
+	}
+
+	tok, err := svc.GetCloneToken(context.Background(), created.ID)
+	if err != nil || tok != "ghs_test_install_token" {
+		t.Fatalf("expected clone token, got %q err=%v", tok, err)
+	}
+}
+
+func TestWebhookSignatureAndDispatch(t *testing.T) {
+	svc, repo, pemKey := setupTestGitHubAppEnv(t)
+	app := GitHubApp{
+		ID:             "ghapp-1",
+		Name:           "GoPod",
+		Slug:           "gopod",
+		AppID:          101,
+		ClientID:       "Iv1.101",
+		WebhookSecret:  "super-webhook-secret",
+		PrivateKey:     pemKey,
+		InstallationID: 555,
+	}
+	if err := repo.Create(context.Background(), app); err != nil {
+		t.Fatalf("create app: %v", err)
+	}
+
+	disp := &mockDispatcher{
+		targets: []PushTarget{
+			{
+				ServiceID:   "svc-api",
+				ServiceName: "api",
+				GithubAppID: "ghapp-1",
+				GithubOwner: "acme",
+				GithubRepo:  "webapp",
+				Branch:      "main",
+				AutoDeploy:  true,
+			},
+			{
+				ServiceID:   "svc-staging",
+				ServiceName: "staging",
+				GithubAppID: "ghapp-1",
+				GithubOwner: "acme",
+				GithubRepo:  "webapp",
+				Branch:      "staging",
+				AutoDeploy:  true,
+			},
+		},
+	}
+	svc.SetDispatcher(disp)
+
+	payload := []byte(`{"ref":"refs/heads/main","after":"abc123","installation":{"id":555},"repository":{"full_name":"acme/webapp"}}`)
+	mac := hmac.New(sha256.New, []byte("super-webhook-secret"))
+	mac.Write(payload)
+	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+
+	// Invalid signature fails closed
+	if _, code, err := svc.HandleWebhook(context.Background(), "push", "deliv-bad", "sha256=deadbeef", 101, payload); err == nil || code != 401 {
+		t.Fatalf("expected 401 on invalid signature, got code=%d err=%v", code, err)
+	}
+
+	// Valid signature dispatches matching branch only
+	res, code, err := svc.HandleWebhook(context.Background(), "push", "deliv-1", sig, 101, payload)
+	if err != nil || code != 202 {
+		t.Fatalf("expected 202 accepted, got code=%d err=%v", code, err)
+	}
+	if len(res.Triggered) != 1 || res.Triggered[0] != "api" || len(disp.triggered) != 1 {
+		t.Fatalf("unexpected triggered services: res=%+v disp=%+v", res, disp.triggered)
+	}
+
+	// Duplicate delivery ID ignored
+	dupRes, dupCode, dupErr := svc.HandleWebhook(context.Background(), "push", "deliv-1", sig, 101, payload)
+	if dupErr != nil || dupCode != 200 || dupRes.Status != "ignored" {
+		t.Fatalf("expected duplicate delivery ignored, got code=%d res=%+v err=%v", dupCode, dupRes, dupErr)
+	}
+}
+

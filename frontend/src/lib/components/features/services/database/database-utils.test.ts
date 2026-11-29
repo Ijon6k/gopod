@@ -24,7 +24,9 @@ const {
 	ENV_SECRET_MASK,
 	revealMaskedEnvValues,
 	extractDatabaseCredentials,
-	updateServiceWithDatabaseConfig
+	updateServiceWithDatabaseConfig,
+	detectDatabaseEngine,
+	supportsNativeDump
 } = await import('./database-utils');
 
 function service(overrides: Partial<Service> = {}): Service {
@@ -155,10 +157,7 @@ describe('updateServiceWithDatabaseConfig (redis command guard)', () => {
 			envVars: [{ key: 'REDIS_PASSWORD', value: ENV_SECRET_MASK, secret: true }]
 		});
 
-		const updated = updateServiceWithDatabaseConfig(
-			svc,
-			config({ password: 'rotated-secret' })
-		);
+		const updated = updateServiceWithDatabaseConfig(svc, config({ password: 'rotated-secret' }));
 
 		expect(updated.command).toBe('redis-server --requirepass rotated-secret');
 		expect(updated.envVars).toContainEqual({
@@ -196,5 +195,19 @@ describe('updateServiceWithDatabaseConfig (redis command guard)', () => {
 		});
 		expect(updated.envVars).toContainEqual({ key: 'CUSTOM_KEY', value: 'keep-me', secret: false });
 		expect(updated.envVars.filter((v) => v.key === 'REDIS_PASSWORD')).toEqual([]);
+	});
+});
+
+describe('compose database detection & native dump support', () => {
+	it('detects postgres inside composeYaml when service.image is empty', () => {
+		const svc = service({
+			type: 'compose',
+			image: '',
+			composeYaml: 'services:\n  db:\n    image: postgres:16-alpine\n'
+		});
+		expect(detectDatabaseEngine(svc)).toBe('postgres');
+		expect(supportsNativeDump('postgres')).toBe(true);
+		expect(supportsNativeDump('clickhouse')).toBe(false);
+		expect(supportsNativeDump('libsql')).toBe(false);
 	});
 });

@@ -85,7 +85,7 @@
 				source: '',
 				sourceType: 'git',
 				branch: 'main',
-				buildType: 'dockerfile',
+				buildType: 'railpack',
 				runtimeTarget: 'standalone',
 				autoDeploy: true,
 				port: servicePort.trim() ? parseInt(servicePort.trim(), 10) || 0 : 0,
@@ -287,9 +287,9 @@ WantedBy=default.target`;
 					<div
 						class="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-3.5"
 					>
-						<span class="text-xs font-medium text-[var(--text-secondary)]"
-							>Workload Architecture & Manifest</span
-						>
+						<span class="text-xs font-medium text-[var(--text-secondary)]">
+							Workload Architecture & Manifest
+						</span>
 						<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
 							{#each [{ id: 'compose', label: 'Compose Stack', desc: 'Standard compose.yaml multi-service' }, { id: 'kubernetes', label: 'Kubernetes YAML', desc: 'Native podman play kube manifest' }, { id: 'pod', label: 'Podman Pod', desc: 'Multi-container shared localhost network' }] as s}
 								<button
@@ -310,14 +310,15 @@ WantedBy=default.target`;
 						{#if stackSubtype === 'pod'}
 							<Banner variant="default" size="sm" class="mt-2">
 								<div class="text-xs">
-									<span class="font-semibold text-[var(--color-kumo-default)]"
-										>Shared localhost namespace:</span
-									>
+									<span class="font-semibold text-[var(--color-kumo-default)]">
+										Shared localhost namespace:
+									</span>
 									<span class="text-[var(--color-kumo-subtle)]">
 										Containers in a Pod share the network namespace and communicate on <code
 											class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-											>localhost:&lt;port&gt;</code
-										>. Additional containers can be attached in the Service Detail Studio.
+										>
+											localhost:&lt;port&gt;
+										</code>. Additional containers can be attached in the Service Detail Studio.
 									</span>
 								</div>
 							</Banner>
@@ -376,14 +377,15 @@ WantedBy=default.target`;
 				{:else if selectedType === 'quadlet'}
 					<Banner variant="default" size="sm">
 						<div class="text-xs">
-							<span class="font-semibold text-[var(--color-kumo-default)]"
-								>Systemd Quadlet specification:</span
-							>
+							<span class="font-semibold text-[var(--color-kumo-default)]">
+								Systemd Quadlet specification:
+							</span>
 							<span class="text-[var(--color-kumo-subtle)]">
 								Native systemd unit files are managed in <code
 									class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-									>~/.config/containers/systemd</code
-								>. Storage volumes and restart policies are configured in Service Detail.
+								>
+									~/.config/containers/systemd
+								</code>. Storage volumes and restart policies are configured in Service Detail.
 							</span>
 						</div>
 					</Banner>
@@ -429,9 +431,9 @@ WantedBy=default.target`;
 				<div
 					class="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-3.5"
 				>
-					<span class="text-xs font-medium text-[var(--text-secondary)]"
-						>Workload Architecture & Manifest</span
-					>
+					<span class="text-xs font-medium text-[var(--text-secondary)]">
+						Workload Architecture & Manifest
+					</span>
 					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 						{#each [{ id: 'compose', label: 'Compose Stack', desc: 'Standard compose.yaml multi-service on bridge network' }, { id: 'pod', label: 'Podman Pod', desc: 'Kubernetes-compatible Pod sharing localhost network namespace' }] as s (s.id)}
 							<button
@@ -452,17 +454,20 @@ WantedBy=default.target`;
 					{#if stackSubtype === 'pod'}
 						<Banner variant="default" size="sm" class="mt-2">
 							<div class="text-xs">
-								<span class="font-semibold text-[var(--color-kumo-default)]"
-									>Shared localhost namespace & Kubernetes parity:</span
-								>
+								<span class="font-semibold text-[var(--color-kumo-default)]">
+									Shared localhost namespace & Kubernetes parity:
+								</span>
 								<span class="text-[var(--color-kumo-subtle)]">
 									Containers in a Pod share the network namespace and communicate on <code
 										class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-										>localhost:&lt;port&gt;</code
-									>. Manage this workload visually in the Studio or declaratively using Kubernetes
-									Manifest (<code class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-										>apiVersion: v1, kind: Pod</code
-									>).
+									>
+										localhost:&lt;port&gt;
+									</code>. Manage this workload visually in the Studio or declaratively using
+									Kubernetes Manifest (<code
+										class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
+									>
+										apiVersion: v1, kind: Pod
+									</code>).
 								</span>
 							</div>
 						</Banner>
@@ -508,23 +513,24 @@ WantedBy=default.target`;
 			{:else if selectedType === 'quadlet'}
 				<Banner variant="default" size="sm">
 					<div class="text-xs">
-						<span class="font-semibold text-[var(--color-kumo-default)]"
-							>Systemd Quadlet specification:</span
-						>
+						<span class="font-semibold text-[var(--color-kumo-default)]">
+							Systemd Quadlet specification:
+						</span>
 						<span class="text-[var(--color-kumo-subtle)]">
 							Native systemd unit files are managed in <code
 								class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-								>~/.config/containers/systemd</code
-							>. Storage volumes and restart policies are configured in Service Detail.
+							>
+								~/.config/containers/systemd
+							</code>. Storage volumes and restart policies are configured in Service Detail.
 						</span>
 					</div>
 				</Banner>
 			{/if}
 
 			{#snippet footer()}
-				<Button variant="ghost" size="sm" onclick={handleCancel} disabled={isCreating}
-					>Cancel</Button
-				>
+				<Button variant="ghost" size="sm" onclick={handleCancel} disabled={isCreating}>
+					Cancel
+				</Button>
 				<Button
 					variant="primary"
 					size="sm"

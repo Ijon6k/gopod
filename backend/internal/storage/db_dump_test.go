@@ -127,3 +127,24 @@ func TestRestoreSnapshotGuardsAndValidation(t *testing.T) {
 		t.Fatalf("expected missing snapshot / validation error, got: %v", err)
 	}
 }
+
+func TestPickMatchingComposeDatabaseContainer(t *testing.T) {
+	cands := []containerCandidate{
+		{Name: "my-app-memos_app_1", Image: "ghcr.io/usememos/memos:stable"},
+		{Name: "my-app-memos_db_1", Image: "docker.io/library/postgres:16-alpine"},
+		{Name: "my-app-memos_redis_1", Image: "docker.io/library/redis:7-alpine"},
+	}
+
+	if got := pickMatchingContainer(cands, "postgres", ""); got != "my-app-memos_db_1" {
+		t.Fatalf("expected postgres container, got %q", got)
+	}
+	if got := pickMatchingContainer(cands, "redis", ""); got != "my-app-memos_redis_1" {
+		t.Fatalf("expected redis container, got %q", got)
+	}
+	if got := pickMatchingContainer(cands, "postgres", "my-app-memos_redis_1"); got != "my-app-memos_redis_1" {
+		t.Fatalf("expected explicit override to win, got %q", got)
+	}
+	if !matchesServiceContainerName("my-app-memos_db_1", "my-app-memos") {
+		t.Fatal("expected compose underscore prefix to match serviceID")
+	}
+}

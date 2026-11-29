@@ -53,7 +53,7 @@ type Service struct {
 // NewService constructs a GitHub App service.
 func NewService(repo Repository, client *Client) *Service {
 	if client == nil {
-		client = NewClient
+		client = NewClient()
 	}
 	return &Service{
 		repo:   repo,
@@ -103,7 +103,7 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 
 	name := strings.TrimSpace(appName)
 	if name == "" {
-		name = fmt.Sprintf("gopod-%s", time.Now.Format("20060102-1504"))
+		name = fmt.Sprintf("gopod-%s", time.Now().Format("20060102-1504"))
 	}
 
 	var b [16]byte
@@ -112,15 +112,15 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 	}
 	state := hex.EncodeToString(b[:])
 
-	s.stateMu.Lock
-	now := time.Now
+	s.stateMu.Lock()
+	now := time.Now()
 	for k, exp := range s.states {
 		if now.After(exp) {
 			delete(s.states, k)
 		}
 	}
 	s.states[state] = now.Add(20 * time.Minute)
-	s.stateMu.Unlock
+	s.stateMu.Unlock()
 
 	manifest := map[string]any{
 		"name":         name,
@@ -166,14 +166,14 @@ func (s *Service) consumeState(state string) bool {
 	if clean == "" {
 		return false
 	}
-	s.stateMu.Lock
-	defer s.stateMu.Unlock
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 	exp, ok := s.states[clean]
 	if !ok {
 		return false
 	}
 	delete(s.states, clean)
-	return time.Now.Before(exp)
+	return time.Now().Before(exp)
 }
 
 // CompleteManifestCallback validates CSRF state, exchanges GitHub's manifest `code`,
@@ -330,9 +330,9 @@ func (s *Service) firstSeenDelivery(deliveryID string) bool {
 	if deliveryID == "" {
 		return true
 	}
-	s.dedupeMu.Lock
-	defer s.dedupeMu.Unlock
-	now := time.Now
+	s.dedupeMu.Lock()
+	defer s.dedupeMu.Unlock()
+	now := time.Now()
 	for k, exp := range s.seen {
 		if now.After(exp) {
 			delete(s.seen, k)
@@ -365,7 +365,7 @@ func (s *Service) HandleWebhook(ctx context.Context, event, deliveryID, sig256 s
 		return nil, 500, err
 	}
 	if app == nil {
- // Fall back to matching against registered apps if target header wasn't set.
+		// Fall back to matching against registered apps if target header wasn't set.
 		apps, listErr := s.repo.List(ctx)
 		if listErr == nil {
 			for i := range apps {
@@ -405,7 +405,7 @@ func (s *Service) HandleWebhook(ctx context.Context, event, deliveryID, sig256 s
 	case "installation_repositories":
 		return &WebhookResult{Status: "ok", Message: "Installation repositories updated"}, 200, nil
 	case "push":
- // handled below
+		// handled below
 	default:
 		return &WebhookResult{Status: "ignored", Message: fmt.Sprintf("Ignored '%s' event", event)}, 200, nil
 	}

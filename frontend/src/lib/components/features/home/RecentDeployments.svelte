@@ -38,7 +38,7 @@
 			if (seen.has(key)) continue;
 			seen.add(key);
 			out.push(d);
-			if (out.length >= 6) break;
+			if (out.length >= 5) break;
 		}
 		return out;
 	});
@@ -58,9 +58,9 @@
 
 <LayerCard class={cn('overflow-hidden p-0', className)}>
 	<div
-		class="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-table-header)] px-4 py-2.5"
+		class="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-table-header)] px-5 py-3"
 	>
-		<h2 class="m-0 text-[13px] font-semibold text-[var(--text-secondary)]">Recent deployments</h2>
+		<h2 class="m-0 text-base font-semibold text-[var(--text-primary)]">Recent deployments</h2>
 		<button
 			onclick={() => goto('/deployments')}
 			class="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-[13px] font-[var(--font-sans)] whitespace-nowrap text-[var(--text-secondary)] hover:text-[var(--text-primary)]"

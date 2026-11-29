@@ -38,7 +38,13 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	}
 	content = injectGopodNetworkToCompose(content)
 
-	if err := os.WriteFile(composeFile, []byte(content), 0644); err != nil {
+	if err := prepareComposeVolumes(composeDir, content, logLine); err != nil {
+		logLine(fmt.Sprintf("❌ %v", err))
+		return nil, err
+	}
+
+	writeContent := resolveHostComposeContent(d.dataDir, composeDir, content)
+	if err := os.WriteFile(composeFile, []byte(writeContent), 0644); err != nil {
 		logLine(fmt.Sprintf("❌ Failed to write compose file: %v", err))
 		return nil, err
 	}

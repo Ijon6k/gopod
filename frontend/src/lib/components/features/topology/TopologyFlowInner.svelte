@@ -8,11 +8,12 @@
 		useSvelteFlow,
 		MarkerType,
 		Position,
+		type Viewport,
 		type Node as FlowNode,
 		type Edge as FlowEdge
 	} from '@xyflow/svelte';
 	import { untrack } from 'svelte';
-	import type { TopologyGraph, TopologyNode, SelectedItem } from './types';
+	import type { TopologyGraph, TopologyNode, TierTone, SelectedItem } from './types';
 	import TopologyFlowNode from './TopologyFlowNode.svelte';
 	import TopologyGroupNode from './TopologyGroupNode.svelte';
 	import TopologyFlowEdge from './TopologyFlowEdge.svelte';
@@ -22,17 +23,23 @@
 		graph: TopologyGraph;
 		selectedItem: SelectedItem;
 		onselect: (item: SelectedItem) => void;
+		onzoomchange?: (zoomPercent: number) => void;
 	}
 
-	let { graph, selectedItem, onselect }: Props = $props();
+	let { graph, selectedItem, onselect, onzoomchange }: Props = $props();
 
-	// Svelte Flow Hook
 	const {
 		zoomIn: flowZoomIn,
 		zoomOut: flowZoomOut,
 		fitView: flowFitView,
 		setZoom
 	} = useSvelteFlow();
+
+	let viewport = $state<Viewport>({ x: 0, y: 0, zoom: 1 });
+
+	$effect(() => {
+		onzoomchange?.(Math.round(viewport.zoom * 100));
+	});
 
 	export function zoomIn() {
 		flowZoomIn({ duration: 250 });
@@ -43,14 +50,13 @@
 	}
 
 	export function fitView() {
-		flowFitView({ padding: 0.15, duration: 300 });
+		flowFitView({ padding: 0.16, maxZoom: 1.15, duration: 300 });
 	}
 
 	export function resetZoom() {
 		setZoom(1, { duration: 250 });
 	}
 
-	// Registered Custom Node & Edge Types
 	const nodeTypes = {
 		gopodNode: TopologyFlowNode,
 		gopodGroup: TopologyGroupNode
@@ -60,21 +66,38 @@
 		gopodEdge: TopologyFlowEdge
 	};
 
-	let isProjectView = $derived(graph.nodes.some((n) => n.type === 'service'));
+	function tierDotClass(tone: TierTone): string {
+		switch (tone) {
+			case 'green':
+				return 'bg-[var(--status-green)]';
+			case 'blue':
+				return 'bg-[var(--status-blue)]';
+			case 'amber':
+				return 'bg-[var(--status-amber)]';
+			default:
+				return 'bg-[var(--accent)]';
+		}
+	}
+
+	function edgeMarkerColor(kind: string | undefined, isStopped: boolean): string {
+		if (isStopped) return 'var(--text-tertiary)';
+		if (kind === 'direct-port' || kind === 'storage') return 'var(--status-amber)';
+		if (kind === 'localhost-port' || kind === 'localhost') return 'var(--status-blue)';
+		return 'var(--accent)';
+	}
 
 	// Flow State
 	let flowNodes = $state<FlowNode[]>([]);
 	let flowEdges = $state<FlowEdge[]>([]);
 	let lastGraphRef: TopologyGraph | null = null;
 
-	// Synchronize GOPOD deterministic layout with Svelte Flow only when graph structure changes
 	$effect(() => {
 		const currentGraph = graph;
 
 		if (currentGraph !== lastGraphRef) {
 			lastGraphRef = currentGraph;
 
-			// Compute nodes and edges on graph transition; parent groups MUST precede children
+			// Parent groups MUST precede children in Svelte Flow's node list
 			const sortedNodes = [...currentGraph.nodes].sort((a, b) => {
 				if (a.isGroup && !b.isGroup) return -1;
 				if (!a.isGroup && b.isGroup) return 1;
@@ -104,9 +127,11 @@
 				};
 			});
 
+			const nodeById = new Map(currentGraph.nodes.map((n) => [n.id, n]));
+
 			flowEdges = currentGraph.edges.map((e) => {
-				const targetNode = currentGraph.nodes.find((n) => n.id === e.targetId);
-				const sourceNode = currentGraph.nodes.find((n) => n.id === e.sourceId);
+				const targetNode = nodeById.get(e.targetId);
+				const sourceNode = nodeById.get(e.sourceId);
 				const isStopped =
 					targetNode?.status === 'stopped' ||
 					targetNode?.status === 'exited' ||
@@ -115,42 +140,47 @@
 					sourceNode?.status === 'stopped' ||
 					sourceNode?.status === 'exited';
 
+				const sourcePosition =
+					e.kind === 'localhost'
+						? Position.Top
+						: e.sourceHandle === 'wan-bottom'
+							? Position.Bottom
+							: Position.Right;
+				const targetPosition = e.kind === 'localhost' ? Position.Bottom : Position.Left;
+
 				return {
 					id: e.id,
 					source: e.sourceId,
 					target: e.targetId,
+					sourceHandle: e.sourceHandle,
+					targetHandle: e.targetHandle,
 					type: 'gopodEdge',
 					label: e.label,
 					animated: false,
 					zIndex: 0,
-					// Intra-pod localhost links connect a member (below) to the
-					// infra row (above) in the same column: Top/Bottom handles
-					// draw a short vertical link inside the group. Side
-					// handles would loop outside the group border.
-					sourcePosition: e.kind === 'localhost' ? Position.Top : Position.Right,
-					targetPosition: e.kind === 'localhost' ? Position.Bottom : Position.Left,
+					sourcePosition,
+					targetPosition,
 					data: {
 						kind: e.kind || 'workload',
-						dashed: isStopped,
+						dashed: e.dashed || isStopped,
 						isStopped
 					},
 					markerEnd: {
 						type: MarkerType.ArrowClosed,
 						width: 10,
 						height: 10,
-						color: isStopped ? 'var(--text-tertiary)' : 'var(--accent)'
+						color: edgeMarkerColor(e.kind, isStopped)
 					}
 				};
 			});
 
-			// Automatically fit and center graph in the middle of the viewport
 			setTimeout(() => {
-				flowFitView({ padding: 0.15, duration: 250 });
+				flowFitView({ padding: 0.16, maxZoom: 1.15, duration: 250 });
 			}, 60);
 		}
 	});
 
-	// Safe selection sync for external triggers (Esc key, inspector close) with untrack to prevent infinite loops
+	// Safe selection sync for external triggers (Esc key, inspector close)
 	$effect(() => {
 		const targetId = selectedItem?.kind === 'node' ? selectedItem.item.id : null;
 		untrack(() => {
@@ -170,7 +200,6 @@
 		});
 	});
 
-	// Node click handler
 	function handleNodeClick({ node }: { node: FlowNode }) {
 		const topoNode = node.data?.node as TopologyNode | undefined;
 		if (topoNode) {
@@ -178,29 +207,28 @@
 		}
 	}
 
-	// Canvas pane click handler
 	function handlePaneClick() {
 		onselect(null);
 	}
 
-	// MiniMap color mapping based on infrastructure resource category
 	function getMiniMapNodeColor(node: FlowNode): string {
 		const n = node.data?.node as TopologyNode | undefined;
 		if (!n) return '#71717a';
 		switch (n.type) {
 			case 'domain':
 			case 'internet':
-				return '#7c5ce6'; // Lavender accent
+				return '#7c5ce6';
 			case 'proxy':
-				return '#10b981'; // Emerald gateway
+				return '#10b981';
 			case 'service':
-				return '#3b82f6'; // Blue stack
+				return '#3b82f6';
 			case 'container':
-				return '#22c55e'; // Green workload
+				return '#22c55e';
+			case 'port':
 			case 'volume':
-				return '#f59e0b'; // Amber storage
+				return '#f59e0b';
 			case 'network':
-				return '#a855f7'; // Purple bridge
+				return '#a855f7';
 			default:
 				return '#71717a';
 		}
@@ -211,25 +239,25 @@
 	<SvelteFlow
 		bind:nodes={flowNodes}
 		bind:edges={flowEdges}
+		bind:viewport
 		{nodeTypes}
 		{edgeTypes}
 		forceColorMode={ui.theme}
 		fitView
-		fitViewOptions={{ padding: 0.15 }}
+		fitViewOptions={{ padding: 0.16, maxZoom: 1.15 }}
 		minZoom={0.2}
 		maxZoom={2.5}
 		zIndexMode="manual"
 		elevateEdgesOnSelect={false}
 		elevateNodesOnSelect={false}
 		oninit={() => {
-			setTimeout(() => flowFitView({ padding: 0.15 }), 60);
+			setTimeout(() => flowFitView({ padding: 0.16, maxZoom: 1.15 }), 60);
 		}}
 		onnodeclick={handleNodeClick}
 		onpaneclick={handlePaneClick}
 		proOptions={{ hideAttribution: true }}
 		class="h-full w-full bg-[var(--bg-canvas)]"
 	>
-		<!-- Svelte Flow Dot Grid Background -->
 		<Background
 			variant={BackgroundVariant.Dots}
 			gap={24}
@@ -238,7 +266,6 @@
 			patternColor="var(--bg-canvas-dot)"
 		/>
 
-		<!-- Svelte Flow Interactive MiniMap -->
 		<MiniMap
 			position="bottom-right"
 			nodeColor={getMiniMapNodeColor}
@@ -247,59 +274,25 @@
 			class="!rounded-[var(--radius-card)] !border !border-[var(--border)] !bg-[var(--bg-panel)]/95 !shadow-xl !backdrop-blur-md"
 		/>
 
-		<!-- Viewport Backplane: Architecture Pipeline Column Guides & Region Boundaries -->
+		<!-- Explicit Column Tier Headers placed above startY=88 so cards never cover them -->
 		<ViewportPortal target="back">
-			<!-- Architecture Pipeline Column Guides (Project View) -->
-			{#if isProjectView}
+			{#each graph.tiers as tier (tier.id)}
 				<div
-					class="pointer-events-none absolute top-0 left-0 text-xs font-[var(--font-sans)] font-medium whitespace-nowrap select-none"
-					style="transform: translate3d(60px, 48px, 0);"
+					class="pointer-events-none absolute top-0 left-0 select-none"
+					style="transform: translate3d({tier.x}px, 16px, 0); width: {tier.width}px;"
 				>
-					<span
-						class="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-panel)]/95 px-2.5 py-1 text-[var(--text-secondary)] shadow-sm backdrop-blur-xs"
-					>
-						<span class="h-2 w-2 rounded-full bg-[var(--accent)]"></span>
-						<span>1. Public domains</span>
-					</span>
-				</div>
-				<div
-					class="pointer-events-none absolute top-0 left-0 text-xs font-[var(--font-sans)] font-medium whitespace-nowrap select-none"
-					style="transform: translate3d(330px, 48px, 0);"
-				>
-					<span
-						class="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-panel)]/95 px-2.5 py-1 text-[var(--text-secondary)] shadow-sm backdrop-blur-xs"
-					>
-						<span class="h-2 w-2 rounded-full bg-[var(--status-green)]"></span>
-						<span>2. Gateway & direct ports</span>
-					</span>
-				</div>
-				<div
-					class="pointer-events-none absolute top-0 left-0 text-xs font-[var(--font-sans)] font-medium whitespace-nowrap select-none"
-					style="transform: translate3d(590px, 48px, 0);"
-				>
-					<span
-						class="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-panel)]/95 px-2.5 py-1 text-[var(--text-secondary)] shadow-sm backdrop-blur-xs"
-					>
-						<span class="h-2 w-2 rounded-full bg-[var(--status-blue)]"></span>
-						<span>3. Services & stacks</span>
-					</span>
-				</div>
-				{#if graph.nodes.some((n) => n.type === 'volume' || n.type === 'network')}
 					<div
-						class="pointer-events-none absolute top-0 left-0 text-xs font-[var(--font-sans)] font-medium whitespace-nowrap select-none"
-						style="transform: translate3d(990px, 48px, 0);"
+						class="flex items-center justify-between border-b border-dashed border-[var(--color-kumo-line)] pb-2"
 					>
 						<span
-							class="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-panel)]/95 px-2.5 py-1 text-[var(--text-secondary)] shadow-sm backdrop-blur-xs"
+							class="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--color-kumo-base)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] shadow-xs"
 						>
-							<span class="h-2 w-2 rounded-full bg-[var(--status-amber)]"></span>
-							<span>4. Storage & volumes</span>
+							<span class="h-2 w-2 rounded-full {tierDotClass(tier.tone)}"></span>
+							<span>{tier.step}. {tier.label}</span>
 						</span>
 					</div>
-				{/if}
-			{/if}
-
-			<!-- Territory Groups are rendered as native Svelte Flow Group Nodes -->
+				</div>
+			{/each}
 		</ViewportPortal>
 	</SvelteFlow>
 </div>

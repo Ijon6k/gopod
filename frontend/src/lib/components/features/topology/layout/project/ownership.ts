@@ -25,9 +25,7 @@ export function isPodMemberService(svc: Pick<Service, 'podId' | 'type'>): boolea
 
 export function isInfraContainer(c: Pick<Container, 'name' | 'image'>): boolean {
 	return (
-		c.name.endsWith('-infra') ||
-		(c.image || '').includes('pause') ||
-		(c.image || '').trim() === ''
+		c.name.endsWith('-infra') || (c.image || '').includes('pause') || (c.image || '').trim() === ''
 	);
 }
 
@@ -62,7 +60,9 @@ export function ownerServiceId(
 }
 
 // Runtime pod membership from the daemon (pods[].containers).
-export function buildContainerPodMap(pods: Pick<Pod, 'name' | 'containers'>[]): Map<string, string> {
+export function buildContainerPodMap(
+	pods: Pick<Pod, 'name' | 'containers'>[]
+): Map<string, string> {
 	const map = new Map<string, string>();
 	for (const p of pods) {
 		for (const cname of p.containers || []) {

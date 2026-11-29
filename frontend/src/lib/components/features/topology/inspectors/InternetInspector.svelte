@@ -32,9 +32,10 @@
 			class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"
 		>
 			<span>{engineLabel(server)} Engine</span>
-			<span class="font-mono text-[var(--text-primary)]"
-				>{engineLabel(server)} {engineVersionLabel(server)}</span
-			>
+			<span class="font-mono text-[var(--text-primary)]">
+				{engineLabel(server)}
+				{engineVersionLabel(server)}
+			</span>
 		</div>
 		<div
 			class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"

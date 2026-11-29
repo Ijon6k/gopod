@@ -15,7 +15,7 @@
 		TopologyCanvas,
 		TopologyInspector,
 		computeTopologyGraph,
-		type TopologyGraph,
+		computeTopologyStructureKey,
 		type SelectedItem
 	} from '$lib/components/features/topology';
 	import {
@@ -29,10 +29,11 @@
 		FileText,
 		Cube,
 		HardDrive,
+		Plugs,
 		CaretDown,
 		CaretLeft
 	} from 'phosphor-svelte';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { Button, Badge, DropdownMenu } from 'kumo-svelte';
 
 	// Query param support (e.g., /topology?project=aerochat)
@@ -42,26 +43,26 @@
 	);
 
 	let selectedItem: SelectedItem = $state(null);
+	let zoomPercent = $state(100);
 
-	// Memoize topology graph based on structural identities so continuous telemetry ticks don't re-create nodes
-	let topologyStructureKey = $derived.by(() => {
-		const s1 = projects.map((p) => p.id + p.name).join(';');
-		const s2 = services.map((s) => s.id + s.status + s.name).join(';');
-		const s3 = containers.map((c) => c.id + c.status + c.name).join(';');
-		const s4 = pods.map((p) => p.id + p.status).join(';');
-		const s5 = domains.map((d) => d.id + (d.hostname || '')).join(';');
-		const s6 = volumes.map((v) => v.id + v.name).join(';');
-		return `${viewMode}:${s1}:${s2}:${s3}:${s4}:${s5}:${s6}`;
-	});
-
-	let cachedGraph: TopologyGraph | null = null;
-	let lastStructureKey = '';
+	// Track structural fingerprint so telemetry ticks (CPU/RAM) don't rebuild nodes
+	let topologyStructureKey = $derived(
+		computeTopologyStructureKey({
+			projects,
+			services,
+			containers,
+			pods,
+			domains,
+			volumes,
+			server,
+			viewMode
+		})
+	);
 
 	let graph = $derived.by(() => {
-		const key = topologyStructureKey;
-		if (key !== lastStructureKey || !cachedGraph) {
-			lastStructureKey = key;
-			cachedGraph = computeTopologyGraph({
+		void topologyStructureKey;
+		return untrack(() =>
+			computeTopologyGraph({
 				projects,
 				services,
 				containers,
@@ -71,9 +72,8 @@
 				networks,
 				server,
 				viewMode
-			});
-		}
-		return cachedGraph;
+			})
+		);
 	});
 
 	let currentProject = $derived(projects.find((p) => p.id === viewMode));
@@ -88,25 +88,24 @@
 		}
 	}
 
-	let canvasRef = $state<any>(null);
+	let canvasRef = $state<TopologyCanvas | null>(null);
 
 	function handleZoomIn() {
-		canvasRef?.zoomIn?.();
+		canvasRef?.zoomIn();
 	}
 
 	function handleZoomOut() {
-		canvasRef?.zoomOut?.();
+		canvasRef?.zoomOut();
 	}
 
 	function handleResetZoom() {
-		canvasRef?.resetZoom?.();
+		canvasRef?.resetZoom();
 	}
 
 	function handleFitView() {
-		canvasRef?.fitView?.();
+		canvasRef?.fitView();
 	}
 
-	// Keyboard shortcut: Esc to close inspector
 	function handleKeyDown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && selectedItem) {
 			selectedItem = null;
@@ -125,14 +124,13 @@
 	<title>Topology — GOPOD</title>
 </svelte:head>
 
-<!-- Full-bleed Viewport Canvas (No outer margins or boxed clipping) -->
 <div class="relative flex h-full w-full flex-1 overflow-hidden bg-[var(--bg-canvas)] select-none">
-	<!-- Canvas Interactive Surface -->
 	<TopologyCanvas
 		bind:this={canvasRef}
 		{graph}
 		{selectedItem}
 		onselect={(item) => (selectedItem = item)}
+		onzoomchange={(z) => (zoomPercent = z)}
 	/>
 
 	<!-- Floating HUD Header & Scope Selector (Top-Left) -->
@@ -149,7 +147,6 @@
 
 			<div class="h-4 w-px shrink-0 bg-[var(--border)]"></div>
 
-			<!-- Dropdown Selector using Kumo DropdownMenu -->
 			<DropdownMenu>
 				<DropdownMenu.Trigger
 					class="flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border-0 bg-transparent px-1.5 py-0.5 text-xs font-[var(--font-sans)] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--bg-hover)]"
@@ -178,19 +175,18 @@
 			</DropdownMenu>
 
 			{#if viewMode !== 'global'}
-				<Button
-					variant="secondary"
-					size="xs"
+				<button
+					type="button"
 					onclick={() => setViewMode('global')}
-					class="ml-1 shrink-0"
-					title="Switch back to global overview"
+					class="ml-1 inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-xs font-medium whitespace-nowrap text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+					title="Back to Global Infrastructure Overview"
 				>
-					<CaretLeft size={11} /> All
-				</Button>
+					<CaretLeft size={11} class="shrink-0" />
+					<span>Overview</span>
+				</button>
 			{/if}
 		</div>
 
-		<!-- Quick Metadata Bar with Kumo Badge -->
 		<Badge
 			variant="secondary"
 			class="gap-1.5 px-3 py-1 text-xs font-normal shadow-xs backdrop-blur-xs select-none"
@@ -204,7 +200,7 @@
 		</Badge>
 	</div>
 
-	<!-- Floating HUD Controls with Kumo Buttons (Top-Right) -->
+	<!-- Floating HUD Zoom Controls (Top-Right) -->
 	<div class="pointer-events-auto absolute top-3.5 right-3.5 z-20 flex items-center gap-2">
 		<div
 			class="flex items-center gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)]/95 p-1 shadow-lg backdrop-blur-md"
@@ -224,10 +220,10 @@
 				variant="ghost"
 				size="xs"
 				onclick={handleResetZoom}
-				title="Reset to 100%"
-				class="!px-2 font-mono text-xs text-[var(--text-secondary)]"
+				title="Reset zoom to 100%"
+				class="!min-w-[46px] !px-2 font-mono text-xs text-[var(--text-secondary)]"
 			>
-				100%
+				{zoomPercent}%
 			</Button>
 
 			<Button
@@ -256,31 +252,46 @@
 		</div>
 	</div>
 
-	<!-- Floating Legend & Navigation Hint with Kumo Badges (Bottom-Left) -->
+	<!-- Context-Aware Floating Legend & Navigation Hint (Bottom-Left) -->
 	<div
 		class="pointer-events-none absolute bottom-3.5 left-3.5 z-10 hidden items-center gap-2.5 select-none lg:flex"
 	>
 		<div
 			class="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/90 px-3 py-1.5 shadow-xs backdrop-blur-xs"
 		>
-			<Badge variant="outline" class="gap-1.5 text-xs font-normal">
-				<Globe size={12} class="text-[var(--accent)]" /> Domain
-			</Badge>
-			<Badge variant="outline" class="gap-1.5 text-xs font-normal">
-				<ShieldCheck size={12} class="text-[var(--status-green)]" /> Caddy
-			</Badge>
-			<Badge variant="outline" class="gap-1.5 text-xs font-normal">
-				<Database size={12} class="text-[var(--status-amber)]" /> Database
-			</Badge>
-			<Badge variant="outline" class="gap-1.5 text-xs font-normal">
-				<FileText size={12} class="text-[var(--accent)]" /> Quadlet
-			</Badge>
-			<Badge variant="outline" class="gap-1.5 text-xs font-normal">
-				<Cube size={12} /> Container
-			</Badge>
-			<Badge variant="outline" class="gap-1.5 text-xs font-normal">
-				<HardDrive size={12} class="text-[var(--text-tertiary)]" /> Volume
-			</Badge>
+			{#if graph.viewKind === 'global'}
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<Globe size={12} class="text-[var(--accent)]" /> WAN
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<ShieldCheck size={12} class="text-[var(--status-green)]" /> Caddy
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<Database size={12} class="text-[var(--status-amber)]" /> Database
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<FileText size={12} class="text-[var(--accent)]" /> Quadlet
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<Plugs size={12} class="text-[var(--status-amber)]" /> Direct port
+				</Badge>
+			{:else}
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<Globe size={12} class="text-[var(--accent)]" /> Domain
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<ShieldCheck size={12} class="text-[var(--status-green)]" /> Caddy
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<Plugs size={12} class="text-[var(--status-amber)]" /> Port
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<Cube size={12} /> Container
+				</Badge>
+				<Badge variant="outline" class="gap-1.5 text-xs font-normal">
+					<HardDrive size={12} class="text-[var(--text-tertiary)]" /> Volume
+				</Badge>
+			{/if}
 		</div>
 
 		<div
@@ -292,7 +303,6 @@
 
 	<!-- Slide-Over Right Inspector Drawer -->
 	{#if selectedItem}
-		<!-- Mobile backdrop for easy dismissal -->
 		<button
 			type="button"
 			class="backdrop-blur-2xs fixed inset-0 z-25 cursor-pointer border-0 bg-[var(--bg-canvas)]/75 p-0 transition-opacity sm:hidden"

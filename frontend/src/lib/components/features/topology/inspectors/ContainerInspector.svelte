@@ -71,8 +71,10 @@
 		<div
 			class="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
 		>
-			<span class="block text-[10px] text-[var(--text-tertiary)]">Restart Policy</span>
-			<span class="font-mono text-[var(--text-primary)]">always</span>
+			<span class="block text-[10px] text-[var(--text-tertiary)]">Container ID</span>
+			<span class="font-mono text-[var(--text-primary)]">
+				{cnt?.id ? String(cnt.id).slice(0, 12) : '—'}
+			</span>
 		</div>
 	</div>
 

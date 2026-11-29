@@ -3,12 +3,13 @@
 	import { StatusBadge } from '$lib/components/ui';
 	import { Button, LayerCard, Badge } from '$lib/components/ui';
 	import { containers, pods, volumes, networks, server, projects } from '$lib/data';
+	import { untrack } from 'svelte';
 	import type { WorkloadChoice } from '$lib/components/features/services/create/WorkloadTypeSelector.svelte';
 	import {
 		TopologyCanvas,
 		TopologyInspector,
 		computeTopologyGraph,
-		type TopologyGraph,
+		computeTopologyStructureKey,
 		type SelectedItem
 	} from '$lib/components/features/topology';
 	import {
@@ -39,23 +40,23 @@
 	let topoSelectedItem: SelectedItem = $state(null);
 
 	// Memoize project topology graph so telemetry ticks don't re-create nodes
-	let projectStructureKey = $derived.by(() => {
-		const s1 = services.map((s) => s.id + s.status + s.name).join(';');
-		const s2 = containers.map((c) => c.id + c.status + c.name).join(';');
-		const s3 = pods.map((p) => p.id + p.status).join(';');
-		const s4 = projectDomains.map((d) => d.id + (d.hostname || '')).join(';');
-		const s5 = volumes.map((v) => v.id + v.name).join(';');
-		return `${project.id}:${s1}:${s2}:${s3}:${s4}:${s5}`;
-	});
-
-	let cachedProjectGraph: TopologyGraph | null = null;
-	let lastProjectStructureKey = '';
+	let projectStructureKey = $derived(
+		computeTopologyStructureKey({
+			projects,
+			services,
+			containers,
+			pods,
+			domains: projectDomains,
+			volumes,
+			server,
+			viewMode: project.id
+		})
+	);
 
 	let projectTopologyGraph = $derived.by(() => {
-		const key = projectStructureKey;
-		if (key !== lastProjectStructureKey || !cachedProjectGraph) {
-			lastProjectStructureKey = key;
-			cachedProjectGraph = computeTopologyGraph({
+		void projectStructureKey;
+		return untrack(() =>
+			computeTopologyGraph({
 				projects,
 				services,
 				containers,
@@ -65,9 +66,8 @@
 				networks,
 				server,
 				viewMode: project.id
-			});
-		}
-		return cachedProjectGraph;
+			})
+		);
 	});
 
 	// ── Service Category Filtering (PaaS Standard) ──
@@ -306,14 +306,16 @@
 					<FileText size={20} />
 				</div>
 				<div class="flex max-w-md flex-col gap-1">
-					<span class="text-sm font-semibold text-[var(--text-primary)]"
-						>No Quadlet services found</span
-					>
+					<span class="text-sm font-semibold text-[var(--text-primary)]">
+						No Quadlet services found
+					</span>
 					<p class="m-0 text-xs leading-relaxed text-[var(--text-tertiary)]">
 						Quadlet enables declarative systemd container services (<code
-							class="text-[var(--accent)]">.container</code
-						>) that auto-start on host boot, restart cleanly, and integrate natively into systemd
-						journal logging.
+							class="text-[var(--accent)]"
+						>
+							.container
+						</code>) that auto-start on host boot, restart cleanly, and integrate natively into
+						systemd journal logging.
 					</p>
 				</div>
 				<Button variant="primary" size="sm" onclick={() => oncreateService('quadlet')} class="mt-1">
@@ -326,9 +328,9 @@
 					<Stack size={20} />
 				</div>
 				<div class="flex max-w-md flex-col gap-1">
-					<span class="text-sm font-semibold text-[var(--text-primary)]"
-						>No Compose stacks found</span
-					>
+					<span class="text-sm font-semibold text-[var(--text-primary)]">
+						No Compose stacks found
+					</span>
 					<p class="m-0 text-xs leading-relaxed text-[var(--text-tertiary)]">
 						Deploy multi-container workloads using Compose YAML or Kubernetes manifests.
 					</p>
@@ -343,8 +345,9 @@
 					<Database size={20} />
 				</div>
 				<div class="flex max-w-md flex-col gap-1">
-					<span class="text-sm font-semibold text-[var(--text-primary)]">No Databases deployed</span
-					>
+					<span class="text-sm font-semibold text-[var(--text-primary)]">
+						No Databases deployed
+					</span>
 					<p class="m-0 text-xs leading-relaxed text-[var(--text-tertiary)]">
 						Deploy PostgreSQL, Redis, MySQL, or MongoDB with persistent storage.
 					</p>
@@ -536,9 +539,9 @@
 					<ShareNetwork size={14} class="text-[var(--accent)]" />
 					<span class="font-semibold text-[var(--text-primary)]">{project.name} Architecture</span>
 					<span class="text-[var(--text-tertiary)]">·</span>
-					<span class="text-[11px] text-[var(--text-tertiary)]"
-						>{projectTopologyGraph.nodes.length} nodes · {projectTopologyGraph.edges.length} links</span
-					>
+					<span class="text-[11px] text-[var(--text-tertiary)]">
+						{projectTopologyGraph.nodes.length} nodes · {projectTopologyGraph.edges.length} links
+					</span>
 				</div>
 			</div>
 

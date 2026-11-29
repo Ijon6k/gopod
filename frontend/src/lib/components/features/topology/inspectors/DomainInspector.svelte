@@ -11,6 +11,7 @@
 	}
 
 	let { node, raw }: Props = $props();
+	let targetUrl = $derived(`${raw?.tls ? 'https' : 'http'}://${node.title}`);
 </script>
 
 <div
@@ -34,15 +35,15 @@
 		class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"
 	>
 		<a
-			href={`https://${node.title}`}
+			href={targetUrl}
 			target="_blank"
 			rel="noreferrer"
 			class="flex items-center gap-1 truncate font-mono text-xs text-[var(--accent)] hover:underline"
 		>
-			<span>https://{node.title}</span>
+			<span>{targetUrl}</span>
 			<ArrowSquareOut size={12} class="shrink-0" />
 		</a>
-		<CopyButton text={`https://${node.title}`} size={13} />
+		<CopyButton text={targetUrl} size={13} />
 	</div>
 
 	<div class="grid grid-cols-2 gap-2 text-xs text-[var(--text-secondary)]">
@@ -50,9 +51,9 @@
 			class="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
 		>
 			<span class="block text-[10px] text-[var(--text-tertiary)]">Upstream Port</span>
-			<span class="font-mono text-[var(--text-primary)]"
-				>:{raw?.containerPort || raw?.proxyPort || 80}</span
-			>
+			<span class="font-mono text-[var(--text-primary)]">
+				:{raw?.containerPort || raw?.proxyPort || 80}
+			</span>
 		</div>
 		<div
 			class="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
@@ -68,7 +69,7 @@
 		variant="primary"
 		size="sm"
 		class="w-full justify-center"
-		href={`https://${node.title}`}
+		href={targetUrl}
 		external={true}
 	>
 		<span>Visit Live Site</span>

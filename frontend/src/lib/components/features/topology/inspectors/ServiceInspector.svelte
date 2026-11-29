@@ -90,9 +90,9 @@
 					class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs"
 				>
 					<span class="text-[var(--text-tertiary)]">Host Port</span>
-					<span class="font-medium text-[var(--text-primary)]"
-						>0.0.0.0:{service.hostPort} → :{service.port || service.hostPort}</span
-					>
+					<span class="font-medium text-[var(--text-primary)]">
+						0.0.0.0:{service.hostPort} → :{service.port || service.hostPort}
+					</span>
 				</div>
 			{:else if service?.port}
 				<div
@@ -108,7 +108,7 @@
 					class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
 				>
 					<a
-						href={`https://${d.hostname}`}
+						href={`${d.tls ? 'https' : 'http'}://${d.hostname}`}
 						target="_blank"
 						rel="noreferrer"
 						class="truncate font-mono text-xs text-[var(--accent)] hover:underline"

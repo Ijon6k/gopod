@@ -1,0 +1,106 @@
+<script lang="ts">
+	import type { VolumeHintsSummary } from '$lib/parsers/volume-hints';
+	import { Info, Warning, CaretDown } from 'phosphor-svelte';
+
+	interface Props {
+		hints: VolumeHintsSummary;
+		showAlwaysInfoButton?: boolean;
+	}
+
+	let { hints, showAlwaysInfoButton = false }: Props = $props();
+
+	let detailsOpen = $state(false);
+
+	const hasRestricted = $derived(hints.restrictedPaths.length > 0);
+	const hasHostBind = $derived(hints.hostBindPaths.length > 0);
+	const hasWarningOrNote = $derived(hasRestricted || hasHostBind);
+</script>
+
+{#if hasWarningOrNote || showAlwaysInfoButton}
+	<div class="flex flex-col gap-2">
+		{#if hasRestricted}
+			<div
+				class="flex flex-col gap-2 rounded-md border border-[var(--status-red)]/50 bg-[var(--status-red-muted)]/30 px-3 py-2 text-xs text-[var(--text-primary)]"
+			>
+				<div class="flex items-center justify-between gap-2">
+					<div class="flex min-w-0 items-center gap-2">
+						<Warning size={14} class="shrink-0 text-[var(--status-red)]" />
+						<span class="truncate font-medium">
+							Restricted host mount ({hints.restrictedPaths[0]}). System paths and container sockets are blocked.
+						</span>
+					</div>
+					{@render detailsToggle()}
+				</div>
+				{#if detailsOpen}
+					{@render guidelinesBody()}
+				{/if}
+			</div>
+		{:else if hasHostBind}
+			<div
+				class="flex flex-col gap-2 rounded-md border border-[var(--status-amber)]/50 bg-[var(--status-amber-muted)]/35 px-3 py-2 text-xs text-[var(--text-primary)]"
+			>
+				<div class="flex items-center justify-between gap-2">
+					<div class="flex min-w-0 items-center gap-2">
+						<Warning size={14} class="shrink-0 text-[var(--status-amber)]" />
+						<span class="truncate">
+							Host path {hints.hostBindPaths[0]} must already exist on the host before deploying.
+						</span>
+					</div>
+					{@render detailsToggle()}
+				</div>
+				{#if detailsOpen}
+					{@render guidelinesBody()}
+				{/if}
+			</div>
+		{:else if showAlwaysInfoButton}
+			<div class="flex flex-col gap-2">
+				<button
+					type="button"
+					onclick={() => (detailsOpen = !detailsOpen)}
+					aria-label="Volume mount guidelines"
+					aria-expanded={detailsOpen}
+					title="Volume mount guidelines"
+					class="flex h-6 w-6 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+				>
+					<Info size={14} />
+				</button>
+				{#if detailsOpen}
+					<div class="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] p-3 text-xs">
+						{@render guidelinesBody()}
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</div>
+{/if}
+
+{#snippet detailsToggle()}
+	<button
+		type="button"
+		onclick={() => (detailsOpen = !detailsOpen)}
+		aria-expanded={detailsOpen}
+		class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-black/10"
+	>
+		<Info size={13} />
+		<span>{detailsOpen ? 'Hide' : 'See more'}</span>
+		<CaretDown size={11} class="transition-transform duration-150 {detailsOpen ? 'rotate-180' : ''}" />
+	</button>
+{/snippet}
+
+{#snippet guidelinesBody()}
+	<div class="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+		<div class="font-semibold text-[var(--text-primary)]">Volume mount guidelines</div>
+		<p class="m-0">
+			<strong class="font-medium text-[var(--text-primary)]">Automatic storage:</strong>
+			Named volumes (such as app_data) and relative workspace paths (./data) are prepared automatically.
+		</p>
+		<p class="m-0">
+			<strong class="font-medium text-[var(--text-primary)]">Host directories:</strong>
+			Absolute paths like /mnt/media, /srv/apps, /opt/data, /data, or /home/&lt;user&gt; must already exist on the host—Podman will not auto-create them.
+		</p>
+		<p class="m-0">
+			<strong class="font-medium text-[var(--text-primary)]">Restricted paths:</strong>
+			System directories (/, /etc, /proc, /sys, /dev, /root) and runtime sockets (docker.sock, podman.sock) are blocked for host security.
+		</p>
+	</div>
+{/snippet}

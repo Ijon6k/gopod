@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { SectionCard, Button, Input } from '$lib/components/ui';
+	import { inspectVolumeRowHints } from '$lib/parsers/volume-hints';
+	import VolumeMountHint from '../manifests/VolumeMountHint.svelte';
 	import { Plus, Trash } from 'phosphor-svelte';
 
 	interface Props {
@@ -34,6 +36,10 @@
 			? 'None — data is ephemeral'
 			: `${volumes.length} mount${volumes.length === 1 ? '' : 's'}`
 	);
+	let volumeHints = $derived.by(() => inspectVolumeRowHints(volumes));
+	let hasInlineHint = $derived(
+		volumeHints.hostBindPaths.length > 0 || volumeHints.restrictedPaths.length > 0
+	);
 </script>
 
 <SectionCard
@@ -49,7 +55,12 @@
 	{/snippet}
 
 	<div class="flex items-center justify-between">
-		<span class="text-xs font-medium text-[var(--text-secondary)]">Volume mounts</span>
+		<div class="flex items-center gap-1.5">
+			<span class="text-xs font-medium text-[var(--text-secondary)]">Volume mounts</span>
+			{#if !hasInlineHint}
+				<VolumeMountHint hints={volumeHints} showAlwaysInfoButton={true} />
+			{/if}
+		</div>
 		<Button variant="secondary" size="sm" onclick={addVolume}>
 			<Plus size={13} /> Add mount
 		</Button>
@@ -104,5 +115,9 @@
 				{/if}
 			</div>
 		{/each}
+
+		{#if hasInlineHint}
+			<VolumeMountHint hints={volumeHints} />
+		{/if}
 	{/if}
 </SectionCard>

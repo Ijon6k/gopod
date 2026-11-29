@@ -22,6 +22,7 @@ services:
       # exposed anywhere. The socket directory is shared via
       # gopod-caddy-admin volume with the Caddy container.
       - CADDY_ADMIN_URL=unix:///run/gopod-caddy/admin.sock
+      - HOST_DATA_DIR=${HOST_DATA_DIR:-${PWD}/data}
     volumes:
       - "${PODMAN_SOCKET:-/run/user/1000/podman/podman.sock}:/run/podman/podman.sock:z"
       - "./data:/app/data:Z"

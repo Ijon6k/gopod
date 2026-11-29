@@ -50,7 +50,7 @@
 		Sliders
 	} from 'phosphor-svelte';
 
-	const toast = useKumoToastManager;
+	const toast = useKumoToastManager();
 
 	let backups = $state<VolumeSnapshot[]>([]);
 	let isLoading = $state(true);
@@ -58,16 +58,16 @@
 	let isBackingUp = $state(false);
 	let isSavingSchedule = $state(false);
 
- // Manual backup form
+	// Manual backup form
 	let selectedDestination = $state('');
 
- // Schedule form
+	// Schedule form
 	let schedCron = $state('0 3 * * *');
 	let schedRetention = $state(7);
 	let schedDestination = $state('');
 	let schedEnabled = $state(true);
 
- // Cron presets
+	// Cron presets
 	const cronPresets = [
 		{ label: 'Daily at 03:00', expr: '0 3 * * *' },
 		{ label: 'Daily at midnight', expr: '0 0 * * *' },
@@ -75,16 +75,16 @@
 		{ label: 'Weekly on Sunday', expr: '0 2 * * 0' }
 	];
 
- // Delete confirmation
+	// Delete confirmation
 	let snapToDelete = $state<string | null>(null);
 	let isDeleting = $state(false);
 
- // Archive verification report
+	// Archive verification report
 	let verifyTarget = $state<VolumeSnapshot | null>(null);
 	let verifyResult = $state<SystemBackupVerification | null>(null);
 	let isVerifying = $state(false);
 
- // Single source for both destination selects on this tab.
+	// Single source for both destination selects on this tab.
 	const destinationItems = $derived([
 		{ label: '— Local only —', value: '' },
 		...dataStore.backupDestinations.map((d) => ({ label: d.name, value: d.id }))
@@ -96,18 +96,18 @@
 		return Math.min(365, Math.max(1, n));
 	}
 
-	async function loadBackupData {
+	async function loadBackupData() {
 		try {
 			const [historyList, schedRes] = await Promise.all([
-				api.system.listBackups,
-				api.system.getBackupSchedule.catch( => null),
-				dataStore.fetchBackupDestinations.catch( => null)
+				api.system.listBackups(),
+				api.system.getBackupSchedule().catch(() => null),
+				dataStore.fetchBackupDestinations().catch(() => null)
 			]);
 			backups = historyList;
 			loadFailed = false;
 			if (schedRes) {
- // Form fields are the single source of truth for the UI; schedule
- // metadata only feeds them (no duplicated read/write state).
+				// Form fields are the single source of truth for the UI; schedule
+				// metadata only feeds them (no duplicated read/write state).
 				schedCron = schedRes.cron;
 				schedRetention = clampRetention(schedRes.retentionCount ?? 7);
 				schedDestination = schedRes.destinationId ?? '';
@@ -125,11 +125,11 @@
 		}
 	}
 
-	onMount( => {
-		void loadBackupData;
+	onMount(() => {
+		void loadBackupData();
 	});
 
-	async function handleTriggerBackup {
+	async function handleTriggerBackup() {
 		isBackingUp = true;
 		try {
 			const created = await api.system.createBackup(selectedDestination || undefined);
@@ -140,9 +140,9 @@
 					variant: 'success'
 				});
 			} else {
- // HTTP 201 with a failed mirror is still a success condition for the
- // archive itself — but hiding the mirror failure would make the
- // off-host copy a silent assumption.
+				// HTTP 201 with a failed mirror is still a success condition for the
+				// archive itself — but hiding the mirror failure would make the
+				// off-host copy a silent assumption.
 				toast.add({
 					title: 'Local backup completed',
 					description: `Archive ${created.filename} created, but the remote mirror copy failed: ${
@@ -151,7 +151,7 @@
 					variant: 'warning'
 				});
 			}
-			await loadBackupData;
+			await loadBackupData();
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Instance backup failed';
 			toast.add(errorToastOptions('Backup failed', msg));
@@ -160,8 +160,8 @@
 		}
 	}
 
-	async function handleSaveSchedule {
-		const parts = schedCron.trim.split(/\s+/);
+	async function handleSaveSchedule() {
+		const parts = schedCron.trim().split(/\s+/);
 		if (parts.length !== 5) {
 			toast.add(
 				errorToastOptions(
@@ -173,8 +173,8 @@
 		}
 		const retention = clampRetention(schedRetention);
 		if (Number(schedRetention) !== retention) {
- // A cleared or mistyped field must not fall back silently to the
- // server default; state the correction explicitly.
+			// A cleared or mistyped field must not fall back silently to the
+			// server default; state the correction explicitly.
 			toast.add(
 				errorToastOptions(
 					'Invalid retention',
@@ -187,13 +187,13 @@
 		isSavingSchedule = true;
 		try {
 			const saved = await api.system.setBackupSchedule({
-				cron: schedCron.trim,
+				cron: schedCron.trim(),
 				retentionCount: retention,
 				destinationId: schedDestination || undefined,
 				enabled: schedEnabled
 			});
- // Reflect the values the backend actually stored (it clamps), so the
- // form never shows stale or edited-out numbers after a save.
+			// Reflect the values the backend actually stored (it clamps), so the
+			// form never shows stale or edited-out numbers after a save.
 			schedCron = saved.cron;
 			schedRetention = clampRetention(saved.retentionCount ?? retention);
 			schedDestination = saved.destinationId ?? '';
@@ -217,7 +217,7 @@
 		a.href = url;
 		a.download = snap.filename;
 		document.body.appendChild(a);
-		a.click;
+		a.click();
 		document.body.removeChild(a);
 	}
 
@@ -227,8 +227,8 @@
 		verifyTarget = snap;
 		verifyResult = null;
 		try {
- // A backend report with valid=false still renders: the modal is the
- // product of the request, not an exception condition.
+			// A backend report with valid=false still renders: the modal is the
+			// product of the request, not an exception condition.
 			verifyResult = await api.system.verifyBackup(snap.id);
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Verification request failed';
@@ -239,7 +239,7 @@
 		}
 	}
 
-	async function confirmDelete {
+	async function confirmDelete() {
 		if (!snapToDelete || isDeleting) return;
 		isDeleting = true;
 		try {
@@ -249,7 +249,7 @@
 				description: 'Disaster recovery archive removed.',
 				variant: 'success'
 			});
-			await loadBackupData;
+			await loadBackupData();
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Delete failed';
 			toast.add(errorToastOptions('Delete failed', msg));
@@ -393,7 +393,7 @@
 							<button
 								type="button"
 								class="cursor-pointer rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
-								onclick={ => (schedCron = preset.expr)}
+								onclick={() => (schedCron = preset.expr)}
 								disabled={isSavingSchedule}
 							>
 								{preset.label}
@@ -410,7 +410,7 @@
 										icon={Minus}
 										aria-label="Decrease retention"
 										disabled={schedRetention <= 1 || isSavingSchedule}
-										onclick={ => (schedRetention = Math.max(1, Number(schedRetention) - 1))}
+										onclick={() => (schedRetention = Math.max(1, Number(schedRetention) - 1))}
 									/>
 								</InputGroupAddon>
 								<InputGroupInput
@@ -418,7 +418,7 @@
 									min="1"
 									max="365"
 									bind:value={schedRetention}
-									onchange={ => (schedRetention = clampRetention(schedRetention))}
+									onchange={() => (schedRetention = clampRetention(schedRetention))}
 									class="text-center font-mono text-xs"
 									disabled={isSavingSchedule}
 								/>
@@ -427,7 +427,7 @@
 										icon={Plus}
 										aria-label="Increase retention"
 										disabled={schedRetention >= 365 || isSavingSchedule}
-										onclick={ => (schedRetention = Math.min(365, Number(schedRetention) + 1))}
+										onclick={() => (schedRetention = Math.min(365, Number(schedRetention) + 1))}
 									/>
 								</InputGroupAddon>
 							</InputGroup>
@@ -578,7 +578,7 @@
 									<div class="inline-flex items-center gap-1">
 										<button
 											type="button"
-											onclick={ => handleVerify(snap)}
+											onclick={() => handleVerify(snap)}
 											disabled={isVerifying}
 											class="flex h-7 w-7 cursor-pointer items-center justify-center rounded p-1.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-50"
 											title="Verify archive integrity"
@@ -592,7 +592,7 @@
 										</button>
 										<button
 											type="button"
-											onclick={ => handleDownload(snap)}
+											onclick={() => handleDownload(snap)}
 											class="flex h-7 w-7 cursor-pointer items-center justify-center rounded p-1.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
 											title="Download archive"
 											aria-label="Download archive"
@@ -601,7 +601,7 @@
 										</button>
 										<button
 											type="button"
-											onclick={ => (snapToDelete = snap.id)}
+											onclick={() => (snapToDelete = snap.id)}
 											class="flex h-7 w-7 cursor-pointer items-center justify-center rounded p-1.5 text-[var(--status-red)] hover:text-[var(--status-red)]"
 											title="Delete archive"
 											aria-label="Delete archive"
@@ -619,7 +619,7 @@
 	</LayerCard>
 </div>
 
-<!-- Remote destination pool (shared with projects; PaaS parity: managed at the settings level) -->
+<!-- Remote destination pool (shared with projects; managed at the settings level) -->
 <div class="mt-5">
 	<BackupDestinationsCard />
 </div>
@@ -633,13 +633,13 @@
 	variant="danger"
 	isConfirming={isDeleting}
 	onconfirm={confirmDelete}
-	oncancel={ => (snapToDelete = null)}
+	oncancel={() => (snapToDelete = null)}
 />
 
 <!-- Archive Integrity Verification Report -->
 <Modal
 	open={verifyTarget !== null || verifyResult !== null}
-	onclose={ => {
+	onclose={() => {
 		verifyTarget = null;
 		verifyResult = null;
 	}}
@@ -672,7 +672,7 @@
 				<div class="flex flex-col gap-0.5">
 					<span class="text-[var(--text-tertiary)]">Checked at</span>
 					<span class="font-mono text-[var(--text-primary)]">
-						{new Date(verifyResult.checkedAt).toLocaleString}
+						{new Date(verifyResult.checkedAt).toLocaleString()}
 					</span>
 				</div>
 				<div class="flex flex-col gap-0.5">
@@ -713,7 +713,7 @@
 						<span class="text-[var(--text-primary)]">
 							Version {verifyResult.manifestVersion ?? 1}
 							{#if verifyResult.manifestCreatedAt}
-								· {new Date(verifyResult.manifestCreatedAt).toLocaleDateString}
+								· {new Date(verifyResult.manifestCreatedAt).toLocaleDateString()}
 							{/if}
 						</span>
 					{:else}
@@ -777,11 +777,11 @@
 			<CircleNotch size={14} class="animate-spin" /> Inspecting archive...
 		</div>
 	{/if}
-	{#snippet footer}
+	{#snippet footer()}
 		<Button
 			variant="secondary"
 			size="sm"
-			onclick={ => {
+			onclick={() => {
 				verifyTarget = null;
 				verifyResult = null;
 			}}

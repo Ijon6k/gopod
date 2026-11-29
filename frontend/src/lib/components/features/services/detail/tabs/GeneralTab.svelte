@@ -11,11 +11,11 @@
 	interface Props {
 		service: Service;
 		onNavigateTab?: (tabId: string) => void;
-		onTerminalClick?:  => void;
-		onRedeploy?:  => void;
+		onTerminalClick?: () => void;
+		onRedeploy?: () => void;
 	}
 
-	let { service, onNavigateTab, onTerminalClick, onRedeploy }: Props = $props;
+	let { service, onNavigateTab, onTerminalClick, onRedeploy }: Props = $props();
 
 	let credentialModalOpen = $state(false);
 	let credentialInitialTab = $state<'ssh' | 'registry' | 'git'>('ssh');
@@ -34,7 +34,7 @@
 			{service}
 			{onTerminalClick}
 			{onRedeploy}
-			onOpenQuadlet={ => onNavigateTab?.('quadlet')}
+			onOpenQuadlet={() => onNavigateTab?.('quadlet')}
 		/>
 	{/if}
 
@@ -50,14 +50,14 @@
 		{#if !service.image || isChangingEngine}
 			<DatabaseSetupCatalog
 				{service}
-				onConfigured={ => (isChangingEngine = false)}
-				onCancel={service.image ?  => (isChangingEngine = false) : undefined}
+				onConfigured={() => (isChangingEngine = false)}
+				onCancel={service.image ? () => (isChangingEngine = false) : undefined}
 			/>
 		{:else}
 			<DatabaseCredentialsCard
 				{service}
 				{onRedeploy}
-				onChangeEngine={ => (isChangingEngine = true)}
+				onChangeEngine={() => (isChangingEngine = true)}
 			/>
 		{/if}
 	{:else}

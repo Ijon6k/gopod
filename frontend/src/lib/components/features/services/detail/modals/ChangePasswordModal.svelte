@@ -25,12 +25,12 @@
 	interface Props {
 		open: boolean;
 		service: Service;
-		onclose:  => void;
+		onclose: () => void;
 		onupdated?: (updated: Service) => void;
-		onredeploy?:  => void;
+		onredeploy?: () => void;
 	}
 
-	let { open = $bindable(false), service, onclose, onupdated, onredeploy }: Props = $props;
+	let { open = $bindable(false), service, onclose, onupdated, onredeploy }: Props = $props();
 
 	let newPassword = $state('');
 	let showPassword = $state(false);
@@ -42,26 +42,26 @@
 		DATABASE_ENGINES.find((e) => e.id === creds.engine) ?? DATABASE_ENGINES[0]
 	);
 
-	$effect( => {
-		if (open) void loadForOpen;
+	$effect(() => {
+		if (open) void loadForOpen();
 	});
 
- // Prefill with the stored password via an explicit reveal. If the reveal
- // fails, offer a generated replacement rather than the mask so the env var
- // and the Redis command stay consistent on save.
-	async function loadForOpen {
+	// Prefill with the stored password via an explicit reveal. If the reveal
+	// fails, offer a generated replacement rather than the mask so the env var
+	// and the Redis command stay consistent on save.
+	async function loadForOpen() {
 		const id = service.id;
 		const overrides = await revealMaskedEnvValues(service);
 		if (!open || service.id !== id) return;
 		const c = extractDatabaseCredentials(service, overrides);
-		newPassword = c.password && c.password !== ENV_SECRET_MASK ? c.password : generateDatabasePassword;
+		newPassword = c.password && c.password !== ENV_SECRET_MASK ? c.password : generateDatabasePassword();
 		saveError = null;
 	}
 
 	let validation = $derived(validateDatabasePassword(newPassword));
 
-	function handleRegenerate {
-		newPassword = generateDatabasePassword;
+	function handleRegenerate() {
+		newPassword = generateDatabasePassword();
 	}
 
 	async function handleSave(triggerRedeploy = false) {
@@ -91,7 +91,7 @@
 
 			if (triggerRedeploy) {
 				if (onredeploy) {
-					onredeploy;
+					onredeploy();
 				} else {
 					await dataStore.deployService(service.id, 'manual');
 				}
@@ -99,7 +99,7 @@
 
 			onupdated?.(updatedService);
 			open = false;
-			onclose;
+			onclose();
 		} catch (err: any) {
 			saveError = err?.message || 'Failed to update database password';
 		} finally {
@@ -115,7 +115,7 @@
 	subtitle="Update the credentials for {currentEngine.name} instance ({service.name})"
 	size="md"
 >
-	{#snippet headerActions}
+	{#snippet headerActions()}
 		<DatabaseIcon engine={creds.engine} size={20} />
 	{/snippet}
 
@@ -154,7 +154,7 @@
 				<div class="absolute right-1.5 flex items-center gap-1">
 					<button
 						type="button"
-						onclick={ => (showPassword = !showPassword)}
+						onclick={() => (showPassword = !showPassword)}
 						class="cursor-pointer border-0 bg-transparent p-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
 						title={showPassword ? 'Hide password' : 'Show password'}
 					>
@@ -176,7 +176,7 @@
 			{/if}
 		</div>
 
-		<!-- Warning Info Box -->
+		<!-- Redeployment Warning Info Box -->
 		<div
 			class="flex flex-col gap-1 rounded-md border border-[var(--status-amber)]/30 bg-[var(--status-amber)]/10 p-3 text-xs text-[var(--text-secondary)]"
 		>
@@ -189,12 +189,12 @@
 		</div>
 	</div>
 
-	{#snippet footer}
+	{#snippet footer()}
 		<Button variant="secondary" size="sm" onclick={onclose} disabled={isSaving}>Cancel</Button>
 		<Button
 			variant="secondary"
 			size="sm"
-			onclick={ => handleSave(false)}
+			onclick={() => handleSave(false)}
 			disabled={!validation.valid || isSaving}
 		>
 			<Check size={14} class="mr-1" />
@@ -203,7 +203,7 @@
 		<Button
 			variant="primary"
 			size="sm"
-			onclick={ => handleSave(true)}
+			onclick={() => handleSave(true)}
 			disabled={!validation.valid || isSaving}
 		>
 			<RocketLaunch size={14} class="mr-1" />

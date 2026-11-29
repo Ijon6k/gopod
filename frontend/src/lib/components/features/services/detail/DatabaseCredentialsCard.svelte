@@ -29,11 +29,11 @@
 
 	interface Props {
 		service: Service;
-		onRedeploy?:  => void;
-		onChangeEngine?:  => void;
+		onRedeploy?: () => void;
+		onChangeEngine?: () => void;
 	}
 
-	let { service, onRedeploy, onChangeEngine }: Props = $props;
+	let { service, onRedeploy, onChangeEngine }: Props = $props();
 
 	let isInitialized = $derived(
 		Boolean(
@@ -49,33 +49,33 @@
 	let passwordModalOpen = $state(false);
 	let isRedeploying = $state(false);
 
- // Secret env values arrive masked; this card reveals them so display, copy
- // buttons and connection strings stay usable. The backend records each
- // reveal in the audit trail.
+	// Secret env values arrive masked; this card reveals them so display, copy
+	// buttons and connection strings stay usable. The backend records each
+	// reveal in the audit trail.
 	let revealedEnv = $state<Record<string, string>>({});
 	let revealedFor = $state<string | null>(null);
 
-	async function refreshRevealed {
+	async function refreshRevealed() {
 		const id = service.id;
 		revealedFor = id;
 		const values = await revealMaskedEnvValues(service);
 		if (revealedFor === id) revealedEnv = values;
 	}
 
- // Re-reveal whenever the service's env content changes, not only when the
- // service id flips: update responses arrive redacted (mask sentinels), and
- // a saved password change must surface fresh values, not stale ones.
+	// Re-reveal whenever the service's env content changes, not only when the
+	// service id flips: update responses arrive redacted (mask sentinels), and
+	// a saved password change must surface fresh values, not stale ones.
 	const envFingerprint = $derived(
 		service.id +
 			':' +
 			(service.envVars ?? []).map((v) => `${v.key}=${v.value}:${v.secret}`).join('|')
 	);
 	let revealedFingerprint = '';
-	$effect( => {
+	$effect(() => {
 		if (envFingerprint !== revealedFingerprint) {
 			revealedFingerprint = envFingerprint;
 			revealedEnv = {};
-			void refreshRevealed;
+			void refreshRevealed();
 		}
 	});
 
@@ -86,7 +86,7 @@
 
 	const internalHost = $derived(service.id || service.name);
 
- // Internal connection string
+	// Internal connection string
 	const internalConnUri = $derived(
 		buildConnectionString({
 			engine: creds.engine,
@@ -98,8 +98,8 @@
 		})
 	);
 
- // Host connection string (if hostPort is exposed)
-	const hostConnUri = $derived.by( => {
+	// Host connection string (if hostPort is exposed)
+	const hostConnUri = $derived.by(() => {
 		if (!creds.hostPort) return null;
 		return buildConnectionString({
 			engine: creds.engine,
@@ -111,7 +111,7 @@
 		});
 	});
 
- // CLI quick access command
+	// CLI quick access command
 	const cliCommand = $derived(
 		buildCliCommand(service, {
 			engine: creds.engine,
@@ -121,9 +121,9 @@
 		})
 	);
 
-	async function handleRedeploy {
+	async function handleRedeploy() {
 		if (onRedeploy) {
-			onRedeploy;
+			onRedeploy();
 			return;
 		}
 		isRedeploying = true;
@@ -179,7 +179,7 @@
 			<Button
 				variant="secondary"
 				size="sm"
-				onclick={ => (editModalOpen = true)}
+				onclick={() => (editModalOpen = true)}
 				class="flex items-center gap-1.5 text-xs"
 			>
 				<PencilSimple size={13} />
@@ -247,7 +247,7 @@
 			</div>
 		{/if}
 
-		<!-- 2. Credentials Grid (with Quick Actions) -->
+		<!-- 2. Credentials Grid with Quick Actions -->
 		<div class="flex flex-col gap-2.5 border-t border-kumo-hairline pt-3">
 			<div class="flex items-center justify-between">
 				<div class="flex items-center gap-1.5">
@@ -260,7 +260,7 @@
 				{#if !isInitialized}
 					<button
 						type="button"
-						onclick={ => (editModalOpen = true)}
+						onclick={() => (editModalOpen = true)}
 						class="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-[var(--accent)] hover:underline"
 					>
 						Modify Credentials
@@ -325,7 +325,7 @@
 							{#if !isInitialized}
 								<button
 									type="button"
-									onclick={ => (passwordModalOpen = true)}
+									onclick={() => (passwordModalOpen = true)}
 									class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10px] font-medium text-[var(--accent)] hover:underline"
 								>
 									<Key size={11} /> Change Password
@@ -333,7 +333,7 @@
 							{/if}
 							<button
 								type="button"
-								onclick={ => (showPassword = !showPassword)}
+								onclick={() => (showPassword = !showPassword)}
 								class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10px] text-kumo-subtle hover:text-kumo-default"
 							>
 								{#if showPassword}
@@ -361,7 +361,7 @@
 							<span class="text-[10px] font-medium text-kumo-subtle uppercase">Root Password</span>
 							<button
 								type="button"
-								onclick={ => (showRootPassword = !showRootPassword)}
+								onclick={() => (showRootPassword = !showRootPassword)}
 								class="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-[10px] text-kumo-subtle hover:text-kumo-default"
 							>
 								{#if showRootPassword}
@@ -391,7 +391,7 @@
 				</div>
 				<button
 					type="button"
-					onclick={ => (editModalOpen = true)}
+					onclick={() => (editModalOpen = true)}
 					class="cursor-pointer text-[11px] font-medium text-[var(--accent)] hover:underline"
 				>
 					Edit Volume
@@ -441,8 +441,8 @@
 	bind:open={editModalOpen}
 	{service}
 	onredeploy={handleRedeploy}
-	onupdated={ => void refreshRevealed}
-	onclose={ => (editModalOpen = false)}
+	onupdated={() => void refreshRevealed()}
+	onclose={() => (editModalOpen = false)}
 />
 
 <!-- Quick Change Password Modal -->
@@ -450,6 +450,6 @@
 	bind:open={passwordModalOpen}
 	{service}
 	onredeploy={handleRedeploy}
-	onupdated={ => void refreshRevealed}
-	onclose={ => (passwordModalOpen = false)}
+	onupdated={() => void refreshRevealed()}
+	onclose={() => (passwordModalOpen = false)}
 />

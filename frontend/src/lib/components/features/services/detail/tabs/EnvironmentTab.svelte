@@ -26,7 +26,7 @@
 		service: Service;
 	}
 
-	let { service }: Props = $props;
+	let { service }: Props = $props();
 
 	function buildEnvTextFromService(envVars?: EnvVar[]): string {
 		if (!envVars || envVars.length === 0) {
@@ -45,9 +45,9 @@
 			.join('\n');
 	}
 
- // Server-side redaction replaces every secret value with this sentinel; the
- // backend treats it as "keep the stored value" on save, so an editor
- // round-trip never destroys secrets.
+	// Server-side redaction replaces every secret value with this sentinel; the
+	// backend treats it as "keep the stored value" on save, so an editor
+	// round-trip never destroys secrets.
 	const ENV_SECRET_MASK = '••••••';
 
 	let envText = $state('');
@@ -61,28 +61,28 @@
 	let fileInputRef = $state<HTMLInputElement | null>(null);
 	let activeServiceId = $state<string | null>(null);
 
-	$effect( => {
+	$effect(() => {
 		if (service.id !== activeServiceId) {
 			activeServiceId = service.id;
 			const txt = buildEnvTextFromService(service.envVars);
 			envText = txt;
 			initialText = txt;
-			isMasked = txt.trim.length > 0;
+			isMasked = txt.trim().length > 0;
 			revealError = null;
 		}
 	});
 
-	function maskedKeys: string[] {
+	function maskedKeys(): string[] {
 		return (service.envVars ?? [])
 			.filter((v) => v.secret && v.value === ENV_SECRET_MASK)
 			.map((v) => v.key)
 			.filter((k) => k !== '');
 	}
 
- // Reveal swaps real values in for sentinel lines in both the editor text and
- // its dirty baseline, so revealing never marks the editor dirty by itself.
-	async function revealValues {
-		const keys = maskedKeys;
+	// Reveal swaps real values in for sentinel lines in both the editor text and
+	// its dirty baseline, so revealing never marks the editor dirty by itself.
+	async function revealValues() {
+		const keys = maskedKeys();
 		if (keys.length === 0) return;
 		isRevealing = true;
 		revealError = null;
@@ -94,7 +94,7 @@
 					.map((line) => {
 						const eq = line.indexOf('=');
 						if (eq === -1) return line;
-						const key = line.slice(0, eq).trim;
+						const key = line.slice(0, eq).trim();
 						if (line.slice(eq + 1) === ENV_SECRET_MASK && values[key] !== undefined) {
 							return `${line.slice(0, eq)}=${values[key]}`;
 						}
@@ -110,26 +110,26 @@
 		}
 	}
 
-	async function toggleMask {
+	async function toggleMask() {
 		if (isMasked) {
-			await revealValues;
+			await revealValues();
 			isMasked = false;
 		} else {
 			isMasked = true;
 		}
 	}
 
-	let variableCount = $derived.by( => {
+	let variableCount = $derived.by(() => {
 		return envText
 			.split('\n')
-			.filter((l) => l.trim && !l.trim.startsWith('#') && l.includes('=')).length;
+			.filter((l) => l.trim() && !l.trim().startsWith('#') && l.includes('=')).length;
 	});
 
-	async function saveEnv {
+	async function saveEnv() {
 		const lines = envText.split('\n');
 		const parsed: EnvVar[] = [];
 		for (const rawLine of lines) {
-			const trimmed = rawLine.trim;
+			const trimmed = rawLine.trim();
 			if (!trimmed) {
 				parsed.push({ key: '', value: '', secret: false });
 				continue;
@@ -140,7 +140,7 @@
 			}
 			const eq = rawLine.indexOf('=');
 			if (eq !== -1) {
-				const key = rawLine.slice(0, eq).trim;
+				const key = rawLine.slice(0, eq).trim();
 				const value = rawLine.slice(eq + 1);
 				if (key) {
 					parsed.push({
@@ -163,20 +163,20 @@
 			console.error('Failed to persist env vars:', err);
 		}
 		saveFeedback = true;
-		setTimeout( => {
+		setTimeout(() => {
 			saveFeedback = false;
 		}, 1800);
 	}
 
-	function formatEnv {
+	function formatEnv() {
 		envText = envText
 			.split('\n')
 			.map((l) => {
-				const t = l.trim;
+				const t = l.trim();
 				if (!t || t.startsWith('#')) return l;
 				const eq = l.indexOf('=');
 				if (eq === -1) return l;
-				return `${l.slice(0, eq).trim.toUpperCase}=${l.slice(eq + 1)}`;
+				return `${l.slice(0, eq).trim().toUpperCase()}=${l.slice(eq + 1)}`;
 			})
 			.join('\n');
 	}
@@ -186,7 +186,7 @@
 		const file = target.files?.[0];
 		if (!file) return;
 
-		const reader = new FileReader;
+		const reader = new FileReader();
 		reader.onload = (evt) => {
 			if (typeof evt.target?.result === 'string') {
 				envText = evt.target.result;
@@ -196,25 +196,25 @@
 		target.value = '';
 	}
 
-	async function handleExportFile {
- // The editor holds sentinel values until revealed; an export is an
- // explicit request for the real content, so reveal first.
-		await revealValues;
+	async function handleExportFile() {
+		// The editor holds sentinel values until revealed; an export is an
+		// explicit request for the real content, so reveal first.
+		await revealValues();
 		const blob = new Blob([envText], { type: 'text/plain' });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
 		a.href = url;
 		a.download = `${service.name}.env`;
-		a.click;
+		a.click();
 		URL.revokeObjectURL(url);
 	}
 
-	async function handleCopyAll {
-		await revealValues;
+	async function handleCopyAll() {
+		await revealValues();
 		try {
 			await navigator.clipboard.writeText(envText);
 			copyFeedback = true;
-			setTimeout( => {
+			setTimeout(() => {
 				copyFeedback = false;
 			}, 1800);
 		} catch (err) {
@@ -222,10 +222,10 @@
 		}
 	}
 
- // ── Podman Secrets Management ──
+	// ── Podman Secrets Management ──
 	let secretMounts = $state<ServiceSecretMount[]>([]);
 
-	$effect( => {
+	$effect(() => {
 		secretMounts = service.secretMounts ?? [];
 	});
 
@@ -239,7 +239,7 @@
 		dataStore.podmanSecrets.find((s) => s.id === selectedSecretId) ?? dataStore.podmanSecrets[0]
 	);
 
-	async function addSecretMount {
+	async function addSecretMount() {
 		if (!currentSelectedSecret) return;
 		const mount: ServiceSecretMount = {
 			secretId: currentSelectedSecret.id,
@@ -247,11 +247,11 @@
 			type: secretMountType,
 			envVar:
 				secretMountType === 'env'
-					? customEnvVar.trim || currentSelectedSecret.name.toUpperCase
+					? customEnvVar.trim() || currentSelectedSecret.name.toUpperCase()
 					: undefined,
 			mountPath:
 				secretMountType === 'file'
-					? customFilePath.trim || `/run/secrets/${currentSelectedSecret.name}`
+					? customFilePath.trim() || `/run/secrets/${currentSelectedSecret.name}`
 					: undefined
 		};
 		secretMounts.push(mount);
@@ -279,7 +279,7 @@
 
 <div class="flex w-full flex-col gap-8">
 	<!-- ══════════════════════════════════════════════════════════════
-	     1. ENVIRONMENT VARIABLES 
+	     1. ENVIRONMENT VARIABLES (Text Editor with Masking)
 	     ══════════════════════════════════════════════════════════════ -->
 	<section class="flex flex-col gap-3">
 		{#if service.envDecryptionError}
@@ -353,7 +353,7 @@
 					class="sr-only"
 				/>
 
-				<Button variant="secondary" size="sm" onclick={ => fileInputRef?.click} class="gap-1.5">
+				<Button variant="secondary" size="sm" onclick={() => fileInputRef?.click()} class="gap-1.5">
 					<UploadSimple size={14} />
 					<span>Import</span>
 				</Button>
@@ -391,7 +391,7 @@
 		>
 			<!-- Blurred Editor View when Masked -->
 			<div
-				class={isMasked && envText.trim.length > 0
+				class={isMasked && envText.trim().length > 0
 					? 'pointer-events-none blur-[5px] filter transition-all duration-200 select-none'
 					: 'transition-all duration-200'}
 			>
@@ -404,7 +404,7 @@
 			</div>
 
 			<!-- Overlay Badge when Masked -->
-			{#if isMasked && envText.trim.length > 0}
+			{#if isMasked && envText.trim().length > 0}
 				<div
 					class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/25 backdrop-blur-[1px] transition-all"
 				>
@@ -448,7 +448,7 @@
 				<Button
 					variant="secondary"
 					size="sm"
-					onclick={ => (isAddingSecret = true)}
+					onclick={() => (isAddingSecret = true)}
 					class="gap-1.5"
 				>
 					<Plus size={14} /> <span>Mount Secret</span>
@@ -503,12 +503,12 @@
 				{#if secretMountType === 'env'}
 					<div class="flex flex-col gap-1">
 						<label for="custom-env-name" class="text-xs font-medium text-[var(--text-secondary)]">
-							Environment Variable Name (defaults to {currentSelectedSecret?.name.toUpperCase})
+							Environment Variable Name (defaults to {currentSelectedSecret?.name.toUpperCase()})
 						</label>
 						<Input
 							id="custom-env-name"
 							bind:value={customEnvVar}
-							placeholder={currentSelectedSecret?.name.toUpperCase}
+							placeholder={currentSelectedSecret?.name.toUpperCase()}
 							class="text-xs font-[var(--font-mono)]"
 						/>
 					</div>
@@ -527,7 +527,7 @@
 				{/if}
 
 				<div class="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-2">
-					<Button variant="ghost" size="sm" onclick={ => (isAddingSecret = false)}>Cancel</Button>
+					<Button variant="ghost" size="sm" onclick={() => (isAddingSecret = false)}>Cancel</Button>
 					<Button variant="primary" size="sm" onclick={addSecretMount}>Attach Secret</Button>
 				</div>
 			</div>
@@ -561,7 +561,7 @@
 
 					<button
 						type="button"
-						onclick={ => removeSecretMount(idx)}
+						onclick={() => removeSecretMount(idx)}
 						class="cursor-pointer border-0 bg-transparent p-1 text-[var(--text-tertiary)] hover:text-[var(--status-red)]"
 						title="Detach secret"
 					>

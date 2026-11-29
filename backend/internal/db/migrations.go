@@ -343,6 +343,29 @@ func (d *DB) migrate() error {
 		"ALTER TABLE sessions ADD COLUMN last_seen_at DATETIME;",
 		"CREATE INDEX IF NOT EXISTS idx_sessions_id ON sessions(id);",
 		"INSERT OR IGNORE INTO projects (id, name, description) VALUES ('system', 'GoPod System', 'Internal system placeholder for platform disaster recovery snapshots');",
+		"CREATE TABLE IF NOT EXISTS github_apps (" +
+			" id TEXT PRIMARY KEY," +
+			" name TEXT NOT NULL," +
+			" slug TEXT DEFAULT ''," +
+			" app_id INTEGER DEFAULT 0," +
+			" client_id TEXT DEFAULT ''," +
+			" client_secret_enc TEXT DEFAULT ''," +
+			" webhook_secret_enc TEXT DEFAULT ''," +
+			" private_key_enc TEXT DEFAULT ''," +
+			" installation_id INTEGER DEFAULT 0," +
+			" html_url TEXT DEFAULT ''," +
+			" owner_login TEXT DEFAULT ''," +
+			" owner_type TEXT DEFAULT 'User'," +
+			" created_at DATETIME DEFAULT CURRENT_TIMESTAMP," +
+			" updated_at DATETIME DEFAULT CURRENT_TIMESTAMP" +
+			");",
+		"ALTER TABLE services ADD COLUMN github_app_id TEXT DEFAULT '';",
+		"ALTER TABLE services ADD COLUMN github_owner TEXT DEFAULT '';",
+		"ALTER TABLE services ADD COLUMN github_repo TEXT DEFAULT '';",
+		"ALTER TABLE services ADD COLUMN install_cmd TEXT DEFAULT '';",
+		"ALTER TABLE services ADD COLUMN build_cmd TEXT DEFAULT '';",
+		"ALTER TABLE services ADD COLUMN start_cmd TEXT DEFAULT '';",
+		"ALTER TABLE services ADD COLUMN spa_output BOOLEAN DEFAULT 0;",
 	}
 	for _, q := range newCols {
 		if _, err := d.Exec(q); err != nil {

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Service } from '$lib/types';
 	import { dataStore } from '$lib/data';
-	import { Switch, Badge } from 'kumo-svelte';
+	import { Switch } from 'kumo-svelte';
 	import { Package } from 'phosphor-svelte';
 
 	interface Props {
@@ -13,7 +13,11 @@
 	let { service, inPod, onToggleInPod }: Props = $props();
 
 	function sanitizePodSlug(name: string): string {
-		return name.replace(/^pod_/, '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+		return name
+			.replace(/^pod_/, '')
+			.trim()
+			.toLowerCase()
+			.replace(/[^a-z0-9_-]+/g, '-');
 	}
 
 	let effectivePodName = $derived.by(() => {
@@ -50,19 +54,12 @@
 	<div
 		class="flex flex-wrap items-center justify-between gap-3 border-t border-kumo-hairline bg-kumo-elevated px-5 py-3 text-xs"
 	>
-		<div class="flex items-center gap-2.5 text-kumo-default">
+		<div class="flex items-center gap-2 text-kumo-default">
 			<Package size={15} class="text-[var(--accent)]" />
-			<span class="font-medium">Podman Pod Infrastructure</span>
-			<span class="text-[11px] text-kumo-subtle">
-				(All member containers share localhost namespace · {effectivePodName})
-			</span>
+			<span class="font-medium">Podman Pod</span>
+			<span class="text-kumo-subtle">· Shared localhost namespace ({effectivePodName})</span>
 		</div>
-		<div class="flex items-center gap-2">
-			<Badge variant="neutral" class="font-mono text-[11px]">network: gopod-net</Badge>
-			<Badge variant="neutral" class="font-mono text-[11px] text-[var(--accent)]">
-				mode: podman-pod
-			</Badge>
-		</div>
+		<span class="text-kumo-subtle">Bridge network: gopod-net</span>
 	</div>
 {:else if service.type !== 'compose' && service.type !== 'quadlet'}
 	<div
@@ -75,28 +72,20 @@
 				aria-label="Toggle encapsulation inside Podman Pod"
 			/>
 			<span class="font-medium text-kumo-default">Run inside Podman Pod</span>
-			<span class="hidden text-[11px] text-kumo-subtle sm:inline">
-				{inPod
-					? `(Shared localhost network namespace · ${effectivePodName})`
-					: '(Independent containers attached to gopod-net bridge)'}
+			<span class="hidden text-kumo-subtle sm:inline">
+				{inPod ? `Shared localhost · ${effectivePodName}` : 'Standalone container on gopod-net'}
 			</span>
 			{#if inPod && parentPodService}
 				<a
 					href="/projects/{service.projectId}/services/{parentPodService.id}"
-					class="hidden items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline md:inline-flex"
+					class="hidden items-center gap-1 font-medium text-[var(--accent)] hover:underline md:inline-flex"
 				>
-					pod: {parentPodService.name}
+					{parentPodService.name}
 				</a>
 			{/if}
 		</div>
-		<div class="flex items-center gap-2">
-			<Badge variant="neutral" class="font-mono text-[11px]">network: gopod-net</Badge>
-			<Badge
-				variant="neutral"
-				class="font-mono text-[11px] {inPod ? 'text-[var(--accent)]' : 'text-kumo-subtle'}"
-			>
-				mode: {inPod ? 'podman-pod' : 'standalone'}
-			</Badge>
-		</div>
+		<span class="text-kumo-subtle">
+			{inPod ? 'Pod network' : 'Standalone · gopod-net'}
+		</span>
 	</div>
 {/if}

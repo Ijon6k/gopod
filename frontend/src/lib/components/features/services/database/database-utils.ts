@@ -172,10 +172,23 @@ export interface DatabaseConfig {
 	rootPassword?: string;
 	internalPort: number;
 	hostPort?: number;
+	hostIp?: '127.0.0.1' | '0.0.0.0';
 	volumeName: string;
 	volumeMountPath: string;
 	envVars: EnvVar[];
 	command?: string;
+}
+
+export const NATIVE_DUMP_ENGINES = new Set<DatabaseEngine>([
+	'postgres',
+	'mysql',
+	'mariadb',
+	'mongodb',
+	'redis'
+]);
+
+export function supportsNativeDump(engine: DatabaseEngine): boolean {
+	return NATIVE_DUMP_ENGINES.has(engine);
 }
 
 /**
@@ -229,14 +242,24 @@ export function validateDatabasePassword(password: string): { valid: boolean; er
  * Detects database engine from service image name or environment variable keys.
  */
 export function detectDatabaseEngine(service: Service): DatabaseEngine {
-	const img = (service.image || '').toLowerCase();
-	if (img.includes('postgres') || img.includes('pgsql') || img.includes('psql')) return 'postgres';
-	if (img.includes('mariadb')) return 'mariadb';
-	if (img.includes('mysql')) return 'mysql';
-	if (img.includes('redis') || img.includes('valkey')) return 'redis';
-	if (img.includes('mongo')) return 'mongodb';
-	if (img.includes('clickhouse')) return 'clickhouse';
-	if (img.includes('libsql') || img.includes('sqld')) return 'libsql';
+	const candidates: string[] = [service.image || ''];
+	for (const w of service.workloads || []) {
+		if (w.image) candidates.push(w.image);
+	}
+	if (service.composeYaml) {
+		candidates.push(service.composeYaml);
+	}
+	const combined = candidates.join('\n').toLowerCase();
+
+	if (combined.includes('postgres') || combined.includes('pgsql') || combined.includes('psql')) {
+		return 'postgres';
+	}
+	if (combined.includes('mariadb')) return 'mariadb';
+	if (combined.includes('mysql')) return 'mysql';
+	if (combined.includes('redis') || combined.includes('valkey')) return 'redis';
+	if (combined.includes('mongo')) return 'mongodb';
+	if (combined.includes('clickhouse')) return 'clickhouse';
+	if (combined.includes('libsql') || combined.includes('sqld')) return 'libsql';
 
 	for (const env of service.envVars || []) {
 		if (env.key.startsWith('POSTGRES_')) return 'postgres';
@@ -603,6 +626,7 @@ export function updateServiceWithDatabaseConfig(
 		image: newConfig.image || service.image,
 		port: newConfig.internalPort,
 		hostPort: newConfig.hostPort,
+		hostIp: newConfig.hostPort ? newConfig.hostIp || service.hostIp || '127.0.0.1' : undefined,
 		command,
 		envVars: mergedEnvVars,
 		advanced: updatedAdvanced,

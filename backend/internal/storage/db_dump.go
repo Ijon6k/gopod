@@ -21,11 +21,12 @@ import (
 type DatabaseDumpRequest struct {
 	ProjectID     string `json:"projectId"`
 	ServiceID     string `json:"serviceId"`
-	Engine        string `json:"engine"`        // postgres, mysql, mariadb, mongodb, redis, etc.
-	Database      string `json:"database"`      // Target DB name
-	Username      string `json:"username"`      // DB user
-	Password      string `json:"password"`      // DB password
-	DestinationID string `json:"destinationId"` // Optional remote mirror
+	ContainerName string `json:"containerName,omitempty"` // Optional override for multi-container compose stacks
+	Engine        string `json:"engine"`                  // postgres, mysql, mariadb, mongodb, redis
+	Database      string `json:"database"`                // Target DB name
+	Username      string `json:"username"`                // DB user
+	Password      string `json:"password"`                // DB password
+	DestinationID string `json:"destinationId"`           // Optional remote mirror
 }
 
 // DetectDatabaseEngine identifies the engine from image string and environment keys.
@@ -68,36 +69,102 @@ func DetectDatabaseEngine(image string, env map[string]string) string {
 	return "custom"
 }
 
-// FindServiceContainer looks up running container name for the service.
-func FindServiceContainer(ctx context.Context, serviceID string) (string, error) {
-	if serviceID == "" {
-		return "", errors.New("serviceID is required")
-	}
+type containerCandidate struct {
+	Name  string
+	Image string
+}
 
-	// 1. Try exact label match: io.gopod.service=<serviceID>
-	cmd := exec.CommandContext(ctx, "podman", "ps", "--filter", "label=io.gopod.service="+serviceID, "--format", "{{.Names}}")
-	setupCmdEnv(cmd)
-	out, err := cmd.Output()
-	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		for _, l := range lines {
-			if name := strings.TrimSpace(l); name != "" {
-				return name, nil
+func pickMatchingContainer(candidates []containerCandidate, engine, overrideName string) string {
+	if overrideName != "" {
+		for _, c := range candidates {
+			if c.Name == overrideName {
+				return c.Name
 			}
 		}
 	}
+	if engine != "" {
+		for _, c := range candidates {
+			if DetectDatabaseEngine(c.Image, nil) == engine {
+				return c.Name
+			}
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0].Name
+	}
+	return ""
+}
 
-	// 2. Fallback: exact match or hyphen-delimited suffix/prefix
-	cmd = exec.CommandContext(ctx, "podman", "ps", "--format", "{{.Names}}")
+func matchesServiceContainerName(name, serviceID string) bool {
+	return name == serviceID ||
+		strings.HasPrefix(name, serviceID+"-") ||
+		strings.HasPrefix(name, serviceID+"_") ||
+		strings.HasSuffix(name, "-"+serviceID)
+}
+
+// FindServiceContainer looks up the running container name for the service
+// (matching engine image or explicit container override for Compose stacks).
+func FindServiceContainer(ctx context.Context, serviceID string, opts ...string) (string, error) {
+	if serviceID == "" {
+		return "", errors.New("serviceID is required")
+	}
+	var engine, overrideName string
+	if len(opts) > 0 {
+		engine = strings.ToLower(strings.TrimSpace(opts[0]))
+	}
+	if len(opts) > 1 {
+		overrideName = strings.TrimSpace(opts[1])
+	}
+
+	// 1. Try exact label match: io.gopod.service=<serviceID>
+	cmd := exec.CommandContext(ctx, "podman", "ps", "--filter", "label=io.gopod.service="+serviceID, "--format", "{{.Names}}\t{{.Image}}")
+	setupCmdEnv(cmd)
+	out, err := cmd.Output()
+	if err == nil {
+		var cands []containerCandidate
+		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			l = strings.TrimSpace(l)
+			if l == "" {
+				continue
+			}
+			parts := strings.SplitN(l, "\t", 2)
+			cand := containerCandidate{Name: strings.TrimSpace(parts[0])}
+			if len(parts) > 1 {
+				cand.Image = strings.TrimSpace(parts[1])
+			}
+			if cand.Name != "" {
+				cands = append(cands, cand)
+			}
+		}
+		if picked := pickMatchingContainer(cands, engine, overrideName); picked != "" {
+			return picked, nil
+		}
+	}
+
+	// 2. Fallback: exact match or compose/service delimited prefix/suffix
+	cmd = exec.CommandContext(ctx, "podman", "ps", "--format", "{{.Names}}\t{{.Image}}")
 	setupCmdEnv(cmd)
 	out, err = cmd.Output()
 	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		for _, l := range lines {
-			name := strings.TrimSpace(l)
-			if name == serviceID || strings.HasPrefix(name, serviceID+"-") || strings.HasSuffix(name, "-"+serviceID) {
-				return name, nil
+		var cands []containerCandidate
+		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			l = strings.TrimSpace(l)
+			if l == "" {
+				continue
 			}
+			parts := strings.SplitN(l, "\t", 2)
+			name := strings.TrimSpace(parts[0])
+			if !matchesServiceContainerName(name, serviceID) {
+				continue
+			}
+			cand := containerCandidate{Name: name}
+			if len(parts) > 1 {
+				cand.Image = strings.TrimSpace(parts[1])
+			}
+			cands = append(cands, cand)
+		}
+		if picked := pickMatchingContainer(cands, engine, overrideName); picked != "" {
+			return picked, nil
 		}
 	}
 
@@ -116,14 +183,19 @@ func (s *Service) CreateDatabaseDump(ctx context.Context, req DatabaseDumpReques
 		return nil, errors.New("projectId is required")
 	}
 
-	containerName, err := FindServiceContainer(ctx, req.ServiceID)
-	if err != nil {
-		return nil, err
-	}
-
 	engine := strings.ToLower(strings.TrimSpace(req.Engine))
 	if engine == "" || engine == "custom" {
 		engine = "postgres" // fallback default
+	}
+	switch engine {
+	case "postgres", "mysql", "mariadb", "mongodb", "redis":
+	default:
+		return nil, fmt.Errorf("unsupported database engine '%s'", engine)
+	}
+
+	containerName, err := FindServiceContainer(ctx, req.ServiceID, engine, req.ContainerName)
+	if err != nil {
+		return nil, err
 	}
 
 	ext := "sql.gz"
@@ -309,10 +381,11 @@ func (s *Service) CreateDatabaseDump(ctx context.Context, req DatabaseDumpReques
 
 // DatabaseRestoreRequest holds optional overrides when restoring a DB dump snapshot.
 type DatabaseRestoreRequest struct {
-	ServiceID string `json:"serviceId"`
-	Database  string `json:"database"`
-	Username  string `json:"username"`
-	Password  string `json:"password"`
+	ServiceID     string `json:"serviceId"`
+	ContainerName string `json:"containerName,omitempty"`
+	Database      string `json:"database"`
+	Username      string `json:"username"`
+	Password      string `json:"password"`
 }
 
 func firstNonEmptyEnv(env map[string]string, keys ...string) string {
@@ -345,7 +418,7 @@ func (s *Service) RestoreDatabaseDump(ctx context.Context, snap *VolumeSnapshot,
 		return errors.New("serviceId is required to restore a database dump")
 	}
 
-	containerName, err := FindServiceContainer(ctx, serviceID)
+	containerName, err := FindServiceContainer(ctx, serviceID, engine, req.ContainerName)
 	if err != nil {
 		return err
 	}

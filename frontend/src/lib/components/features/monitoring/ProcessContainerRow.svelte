@@ -1,17 +1,15 @@
 <script lang="ts">
 	import type { Container } from '$lib/types';
 	import { StatusBadge } from '$lib/components/ui';
-	import { Cube, Terminal, FileText } from 'phosphor-svelte';
+	import { Cube } from 'phosphor-svelte';
 
 	interface Props {
 		container: Container;
 		isTree?: boolean;
 		rowIndex?: number;
-		onOpenTerminal?: (containerName: string) => void;
-		onOpenLogs?: (serviceId: string, containerName?: string) => void;
 	}
 
-	let { container: c, isTree = false, rowIndex = 0, onOpenTerminal, onOpenLogs }: Props = $props();
+	let { container: c, isTree = false, rowIndex = 0 }: Props = $props();
 </script>
 
 <tr
@@ -65,30 +63,6 @@
 					</div>
 				</div>
 			{/if}
-
-			<!-- Quick Actions (28px hit target, 14px icon) -->
-			<div
-				class="ml-2 flex shrink-0 items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100"
-			>
-				<button
-					type="button"
-					onclick={() => onOpenTerminal?.(c.name)}
-					class="cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] shadow-xs transition-colors hover:bg-[var(--accent)] hover:text-black"
-					title="Open terminal console"
-					aria-label="Open terminal console"
-				>
-					<Terminal size={14} />
-				</button>
-				<button
-					type="button"
-					onclick={() => onOpenLogs?.(c.serviceId, c.name)}
-					class="cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] shadow-xs transition-colors hover:bg-[var(--accent)] hover:text-black"
-					title="View container logs"
-					aria-label="View container logs"
-				>
-					<FileText size={14} />
-				</button>
-			</div>
 		</div>
 	</td>
 

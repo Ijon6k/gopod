@@ -14,15 +14,13 @@
 		TableCell
 	} from '$lib/components/ui';
 	import { getCpuColor, getMemPercent, getMemColor } from '$lib/utils/format';
-	import { Cube, Terminal, FileText } from 'phosphor-svelte';
+	import { Cube } from 'phosphor-svelte';
 
 	interface Props {
 		service: Service;
-		onOpenTerminal?: (containerName: string) => void;
-		onOpenLogs?: (containerName: string) => void;
 	}
 
-	let { service, onOpenTerminal, onOpenLogs }: Props = $props();
+	let { service }: Props = $props();
 
 	// Match containers from dataStore for this service (serviceId, compose project, prefix, or service name)
 	let serviceContainers = $derived.by<Container[]>(() => {
@@ -103,12 +101,12 @@
 		<div class="flex items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]">
 			<span class="text-[var(--status-green)]">● cgroups v2 active</span>
 			<span>•</span>
-			<span
-				>userns: {service.advanced?.runtime.userNamespace &&
+			<span>
+				userns: {service.advanced?.runtime.userNamespace &&
 				service.advanced.runtime.userNamespace !== 'default'
 					? service.advanced.runtime.userNamespace
-					: 'rootless (default)'}</span
-			>
+					: 'rootless (default)'}
+			</span>
 		</div>
 	</div>
 
@@ -189,34 +187,6 @@
 												{c.image}
 											</span>
 										</div>
-									</div>
-
-									<!-- Row Quick Actions on Hover (Refactored: 14px icon, 28px hit target, high contrast) -->
-									<div
-										class="ml-3 flex shrink-0 items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100"
-									>
-										{#if onOpenTerminal}
-											<button
-												type="button"
-												onclick={() => onOpenTerminal?.(c.name)}
-												class="flex min-h-[28px] min-w-[28px] cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] p-1.5 text-[var(--text-secondary)] shadow-xs hover:bg-[var(--accent)] hover:text-black"
-												title="Open container terminal"
-												aria-label="Open container terminal"
-											>
-												<Terminal size={14} />
-											</button>
-										{/if}
-										{#if onOpenLogs}
-											<button
-												type="button"
-												onclick={() => onOpenLogs?.(c.name)}
-												class="flex min-h-[28px] min-w-[28px] cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] p-1.5 text-[var(--text-secondary)] shadow-xs hover:bg-[var(--accent)] hover:text-black"
-												title="View container logs"
-												aria-label="View container logs"
-											>
-												<FileText size={14} />
-											</button>
-										{/if}
 									</div>
 								</div>
 							</TableCell>

@@ -30,6 +30,8 @@
 		height?: string;
 		class?: string;
 		quickCommands?: string[];
+		isFullscreen?: boolean;
+		fullscreenStrategy?: 'fixed' | 'container';
 	}
 
 	let {
@@ -38,14 +40,15 @@
 		selectedWorkload = $bindable(''),
 		height = 'calc(100dvh - 280px)',
 		class: className = '',
-		quickCommands = ['ps aux', 'df -h', 'env', 'uname -a']
+		quickCommands = ['ps aux', 'df -h', 'env', 'uname -a'],
+		isFullscreen = $bindable(false),
+		fullscreenStrategy = 'fixed'
 	}: Props = $props();
 
 	let terminalContainer = $state<HTMLDivElement | null>(null);
 	let activeShell = $state<'sh' | 'bash'>('sh');
 	let isConnected = $state(false);
 	let exitMessage = $state<string | null>(null);
-	let isFullscreen = $state(false);
 
 	let term: Terminal | null = null;
 	let fitAddon: FitAddon | null = null;
@@ -342,7 +345,7 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && isFullscreen) {
-			toggleFullscreen();
+			queueMicrotask(() => toggleFullscreen());
 		}
 	}
 </script>
@@ -353,7 +356,9 @@
 	class={cn(
 		'flex w-full flex-col gap-3 transition-all',
 		isFullscreen
-			? 'fixed inset-0 z-50 h-[100dvh] w-screen bg-[var(--bg-canvas)] p-3 md:p-4'
+			? fullscreenStrategy === 'fixed'
+				? 'fixed inset-0 z-50 h-[100dvh] w-screen bg-[var(--bg-canvas)] p-3 md:p-4'
+				: 'h-full min-h-0 flex-1'
 			: className
 	)}
 >
@@ -390,9 +395,9 @@
 			{:else if title}
 				<div class="flex items-center gap-2">
 					<TerminalIcon size={15} class="text-[var(--text-tertiary)]" />
-					<span class="text-xs font-[var(--font-mono)] text-[var(--text-secondary)]"
-						>{getTargetContainer()}</span
-					>
+					<span class="text-xs font-[var(--font-mono)] text-[var(--text-secondary)]">
+						{getTargetContainer()}
+					</span>
 				</div>
 			{/if}
 
@@ -450,12 +455,7 @@
 				clear
 			</button>
 
-			<Button
-				variant="ghost"
-				size="sm"
-				onclick={() => reconnect()}
-				aria-label="Reconnect session"
-			>
+			<Button variant="ghost" size="sm" onclick={() => reconnect()} aria-label="Reconnect session">
 				<ArrowClockwise size={13} />
 			</Button>
 
@@ -477,10 +477,14 @@
 
 	<!-- Real Interactive xterm.js Terminal Canvas -->
 	<div
-		style={isFullscreen ? 'height: calc(100dvh - 58px);' : `height: ${height}; min-height: 520px;`}
+		style={isFullscreen
+			? fullscreenStrategy === 'fixed'
+				? 'height: calc(100dvh - 58px);'
+				: 'height: calc(100dvh - 152px);'
+			: `height: ${height}; min-height: 460px;`}
 		class="relative flex w-full flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-terminal)] p-3 shadow-inner"
 	>
-		<div bind:this={terminalContainer} class="h-full w-full"></div>
+		<div bind:this={terminalContainer} class="min-h-0 w-full flex-1"></div>
 
 		{#if !isConnected && exitMessage}
 			<div

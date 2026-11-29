@@ -7,7 +7,12 @@
 import type { Service, Container } from '$lib/types';
 import type { TopologyNode } from '../../types';
 import { podServiceNames } from '../../pod-naming';
-import { isPodMemberService, isInfraContainer, ownerServiceId, type PodAssignment } from './ownership';
+import {
+	isPodMemberService,
+	isInfraContainer,
+	ownerServiceId,
+	type PodAssignment
+} from './ownership';
 
 export interface WorkloadItem {
 	id: string;
@@ -201,9 +206,7 @@ export function buildPodGroups(
 		items.sort((a, b) => (a.infra === b.infra ? 0 : a.infra ? -1 : 1));
 
 		const transitional =
-			svc.status === 'deploying' ||
-			svc.status === 'building' ||
-			svc.status === 'starting';
+			svc.status === 'deploying' || svc.status === 'building' || svc.status === 'starting';
 		if (items.length === 0) {
 			items.push({
 				id: `workload-${svc.id}-pending`,
@@ -251,7 +254,10 @@ export function buildPodGroups(
 			for (const c of args.projContainers) {
 				const a = args.containerAssignment.get(c.id);
 				if (a && a.kind === 'pod' && a.podName === podName) {
-					ctx.serviceYMap.set(ownerServiceId(c, args.projServices, args.projServiceIds) || svc.id, g);
+					ctx.serviceYMap.set(
+						ownerServiceId(c, args.projServices, args.projServiceIds) || svc.id,
+						g
+					);
 				}
 			}
 		}
@@ -291,7 +297,11 @@ export function buildOrphanPodGroups(
 		if (!touches) continue;
 		args.renderedPodNames.add(p.name);
 		const items = members.map((c) =>
-			toWorkloadItem(c, ownerServiceId(c, args.projServices, args.projServiceIds) || p.name, isInfraContainer(c))
+			toWorkloadItem(
+				c,
+				ownerServiceId(c, args.projServices, args.projServiceIds) || p.name,
+				isInfraContainer(c)
+			)
 		);
 		items.sort((a, b) => (a.infra === b.infra ? 0 : a.infra ? -1 : 1));
 		for (const c of members) args.assignedContainerIds.add(c.id);
@@ -368,7 +378,8 @@ export function buildServiceGroups(
 		}
 		if (workloadItems.length === 0) continue;
 
-		const groupType = svc.type === 'compose' ? 'compose' : svc.type === 'quadlet' ? 'quadlet' : 'service';
+		const groupType =
+			svc.type === 'compose' ? 'compose' : svc.type === 'quadlet' ? 'quadlet' : 'service';
 		pushGroup(ctx, {
 			id: `group-${svc.id}`,
 			title: svc.name,

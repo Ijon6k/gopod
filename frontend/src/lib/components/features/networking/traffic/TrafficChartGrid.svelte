@@ -3,7 +3,7 @@
 	import { uiStore } from '$lib/stores/ui.svelte';
 	import { Switch, Chart } from '$lib/components/ui';
 	import { LayerCard } from 'kumo-svelte';
-	import { Pulse, ArrowsClockwise } from 'phosphor-svelte';
+	import { Pulse } from 'phosphor-svelte';
 
 	export interface BucketInfo {
 		index: number;
@@ -299,18 +299,22 @@
 				<Switch bind:checked={excludeDashboard} size="sm" label="Exclude dashboard traffic" />
 			</div>
 
-			<!-- Live Polling Toggle -->
+			<!-- Live Polling Toggle (aligned with Monitoring) -->
 			<button
 				type="button"
 				onclick={() => (isLivePolling = !isLivePolling)}
-				class="flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+				class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+				title={isLivePolling ? 'Pause live updates' : 'Resume live updates'}
 				aria-label="Toggle live polling"
 			>
-				<ArrowsClockwise
-					size={13}
-					class={isLivePolling && isFetching ? 'animate-spin text-[var(--accent)]' : ''}
-				/>
-				<span>{isLivePolling ? 'Live stream' : 'Paused'}</span>
+				<span
+					class="h-2 w-2 rounded-full {isLivePolling
+						? isFetching
+							? 'animate-pulse bg-[var(--status-green)]'
+							: 'bg-[var(--status-green)]'
+						: 'bg-[var(--status-amber)]'}"
+				></span>
+				<span>{isLivePolling ? 'Live' : 'Paused'}</span>
 			</button>
 
 			<!-- Time Range Selector -->
@@ -365,25 +369,24 @@
 		class="flex flex-col justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-tertiary)] sm:flex-row sm:items-center"
 	>
 		<div class="flex items-center gap-4 font-mono text-[11px]">
-			<span
-				>Window: <strong
-					>{timeRange === '1h'
+			<span>
+				Window: <strong>
+					{timeRange === '1h'
 						? 'Last 1 hour'
 						: timeRange === '24h'
 							? 'Last 24 hours'
-							: 'Last 7 days'}</strong
-				></span
-			>
+							: 'Last 7 days'}
+				</strong>
+			</span>
 			<span>Peak: <strong>{peakRequests} req/bucket</strong></span>
 			<span>Total in window: <strong>{stats.total} reqs</strong></span>
 		</div>
 
 		<div class="flex items-center gap-4 font-mono text-[11px]">
 			<span>Avg latency: <strong class="text-[var(--accent)]">{stats.avgDuration} ms</strong></span>
-			<span
-				>Success rate: <strong class="text-[var(--status-green)]">{stats.successRate}%</strong
-				></span
-			>
+			<span>
+				Success rate: <strong class="text-[var(--status-green)]">{stats.successRate}%</strong>
+			</span>
 		</div>
 	</div>
 </LayerCard>

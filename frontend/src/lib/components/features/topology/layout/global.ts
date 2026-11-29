@@ -1,11 +1,38 @@
 import type { Project, Service, Domain, Server } from '$lib/types';
-import type { TopologyNode, TopologyRegion, TopologyEdge, TopologyGraph } from '../types';
+import type { TopologyNode, TopologyEdge, TopologyGraph, TopologyTierGuide } from '../types';
 import { COMPACT_NODE_HEIGHT } from './constants';
-import { createCurvedBezierPath, computeBounds } from './path';
+import { computeBounds } from './path';
+
+function serviceSubtitle(svc: Service): string {
+	switch (svc.type) {
+		case 'quadlet':
+			return 'Quadlet Service';
+		case 'compose':
+			return 'Compose Stack';
+		case 'kubernetes':
+			return 'Kubernetes Pod';
+		case 'pod':
+			return 'Podman Pod';
+		case 'database':
+			return 'Database Engine';
+		case 'image': {
+			const sname = svc.name.toLowerCase();
+			return sname.includes('redis') ||
+				sname.includes('postgres') ||
+				sname.includes('mysql') ||
+				sname.includes('mongo') ||
+				sname.includes('db')
+				? 'Database'
+				: 'Container Image';
+		}
+		default:
+			return 'Application';
+	}
+}
 
 // ──────────────────────────────────────────────
 // GLOBAL INFRASTRUCTURE TOPOLOGY
-// Internet → Caddy Reverse Proxy → Projects (Native Draggable Groups)
+// Public Internet → Caddy Proxy → Projects & Services
 // ──────────────────────────────────────────────
 export function computeGlobalLayout({
 	projects,
@@ -19,23 +46,55 @@ export function computeGlobalLayout({
 	server: Server;
 }): TopologyGraph {
 	const nodes: TopologyNode[] = [];
-	const regions: TopologyRegion[] = [];
 	const edges: TopologyEdge[] = [];
 
-	const groupPaddingTop = 50;
-	const groupPaddingBottom = 16;
-	const itemSpacing = 10;
-	const regionWidth = 360;
-	const regionGap = 32;
-	const projectRegionX = 620;
+	const colInternetX = 60;
+	const colProxyX = 340;
+	const colProjectsX = 640;
 
-	// Pre-calculate project territory heights to vertically center WAN Entrypoint & Caddy Gateway
+	const gatewayWidth = 220;
+	const gatewayHeight = 64;
+	const groupWidth = 376;
+	const groupPaddingTop = 52;
+	const groupPaddingBottom = 16;
+	const itemSpacing = 8;
+	const regionGap = 28;
+	const startY = 88;
+
+	const tiers: TopologyTierGuide[] = [
+		{
+			id: 'tier-wan',
+			step: '1',
+			label: 'Public network',
+			x: colInternetX,
+			width: gatewayWidth,
+			tone: 'accent'
+		},
+		{
+			id: 'tier-proxy',
+			step: '2',
+			label: 'Reverse proxy',
+			x: colProxyX,
+			width: gatewayWidth,
+			tone: 'green'
+		},
+		{
+			id: 'tier-projects',
+			step: '3',
+			label: 'Projects & services',
+			x: colProjectsX,
+			width: groupWidth,
+			tone: 'blue'
+		}
+	];
+
+	// Pre-compute each project's height so gateway cards center cleanly against total span
 	let calculatedTotalHeight = 0;
 	projects.forEach((proj, idx) => {
 		const projServices = services.filter((s) => s.projectId === proj.id);
 		const svcCount = Math.max(1, projServices.length);
 		const rHeight = Math.max(
-			120,
+			124,
 			groupPaddingTop +
 				svcCount * (COMPACT_NODE_HEIGHT + itemSpacing) -
 				itemSpacing +
@@ -44,79 +103,89 @@ export function computeGlobalLayout({
 		calculatedTotalHeight += rHeight + (idx < projects.length - 1 ? regionGap : 0);
 	});
 
-	const gatewayCenterY = Math.max(120, Math.round(40 + (calculatedTotalHeight - 62) / 2));
+	const spanCenterY =
+		calculatedTotalHeight > 0
+			? Math.max(startY + 40, Math.round(startY + (calculatedTotalHeight - gatewayHeight) / 2))
+			: startY + 60;
 
-	// 1. Internet Ingress Node
+	// Place Caddy slightly above midpoint when projects have direct host ports so
+	// WAN direct-port cables bypass cleanly underneath Caddy instead of crossing behind it.
+	const hasAnyDirectPort = services.some(
+		(s) => s.hostPort && s.hostPort > 0 && !domains.some((d) => d.serviceId === s.id)
+	);
+	const caddyY = hasAnyDirectPort ? Math.max(startY + 24, spanCenterY - 46) : spanCenterY;
+	const internetY = caddyY;
+
 	const internetNode: TopologyNode = {
 		id: 'ingress-internet',
 		type: 'internet',
 		title: 'Public Internet',
-		subtitle: 'IPv4 / IPv6 Traffic',
+		subtitle: 'WAN · IPv4 / IPv6',
 		status: 'active',
-		x: 60,
-		y: gatewayCenterY,
-		width: 170,
-		height: 62,
+		x: colInternetX,
+		y: internetY,
+		width: gatewayWidth,
+		height: gatewayHeight,
 		monoDetail: '0.0.0.0/0',
 		badge: 'WAN',
 		raw: { ip: server.ip, os: server.os }
 	};
 	nodes.push(internetNode);
 
-	// 2. Caddy Reverse Proxy Node
 	const caddyNode: TopologyNode = {
 		id: 'proxy-caddy',
 		type: 'proxy',
 		title: 'Caddy Proxy',
-		subtitle: 'Reverse Proxy & TLS',
+		subtitle: 'TLS & Reverse Proxy',
 		status: server.status === 'online' ? 'running' : 'degraded',
-		x: 300,
-		y: gatewayCenterY,
-		width: 180,
-		height: 62,
-		monoDetail: `ports 80, 443`,
+		x: colProxyX,
+		y: caddyY,
+		width: gatewayWidth,
+		height: gatewayHeight,
+		monoDetail: '80, 443',
 		badge: 'Caddy',
 		raw: { server, domainsCount: domains.length }
 	};
 	nodes.push(caddyNode);
 
-	// Edge: Internet -> Caddy
 	edges.push({
 		id: 'edge-internet-caddy',
 		sourceId: internetNode.id,
 		targetId: caddyNode.id,
-		sourceX: internetNode.x + internetNode.width,
-		sourceY: internetNode.y + internetNode.height / 2,
-		targetX: caddyNode.x,
-		targetY: caddyNode.y + caddyNode.height / 2,
-		path: createCurvedBezierPath(
-			internetNode.x + internetNode.width,
-			internetNode.y + internetNode.height / 2,
-			caddyNode.x,
-			caddyNode.y + caddyNode.height / 2
-		),
 		label: 'HTTPS',
 		kind: 'ingress'
 	});
 
-	// 3. Project Territories Layout (Native Svelte Flow Parent Groups)
-	let currentY = 40;
+	let currentY = startY;
 
 	projects.forEach((proj) => {
-		const projServices = services.filter((s) => s.projectId === proj.id);
+		const rawServices = services.filter((s) => s.projectId === proj.id);
 		const projDomains = domains.filter((d) => d.projectId === proj.id);
 
-		// Height based on child service count
+		// Sort exposed domain-routed workloads first, active internal next, direct-port at bottom
+		// so ingress cables run parallel with minimal crossings.
+		const projServices = [...rawServices].sort((a, b) => {
+			const aDomain = projDomains.some((d) => d.serviceId === a.id) ? 0 : 1;
+			const bDomain = projDomains.some((d) => d.serviceId === b.id) ? 0 : 1;
+			if (aDomain !== bDomain) return aDomain - bDomain;
+			const aDirect = a.hostPort && a.hostPort > 0 ? 2 : 1;
+			const bDirect = b.hostPort && b.hostPort > 0 ? 2 : 1;
+			if (aDirect !== bDirect) return aDirect - bDirect;
+			const aRunning = a.status === 'running' ? 0 : 1;
+			const bRunning = b.status === 'running' ? 0 : 1;
+			if (aRunning !== bRunning) return aRunning - bRunning;
+			return a.name.localeCompare(b.name);
+		});
+
 		const svcCount = Math.max(1, projServices.length);
 		const regionHeight = Math.max(
-			120,
+			124,
 			groupPaddingTop +
 				svcCount * (COMPACT_NODE_HEIGHT + itemSpacing) -
 				itemSpacing +
 				groupPaddingBottom
 		);
 
-		// 3A. Native Svelte Flow Parent Group Node
 		const projectGroupNode: TopologyNode = {
 			id: `group-project-${proj.id}`,
 			type: 'group',
@@ -125,9 +194,9 @@ export function computeGlobalLayout({
 			title: proj.name,
 			subtitle: `${projServices.length} service${projServices.length === 1 ? '' : 's'} · ${proj.cpu.toFixed(1)}% CPU`,
 			status: proj.status,
-			x: projectRegionX,
+			x: colProjectsX,
 			y: currentY,
-			width: regionWidth,
+			width: groupWidth,
 			height: regionHeight,
 			badge: 'Project',
 			projectId: proj.id,
@@ -135,36 +204,17 @@ export function computeGlobalLayout({
 		};
 		nodes.push(projectGroupNode);
 
-		// 3B. Place child service nodes inside project group (Relative Coordinates)
 		projServices.forEach((svc, idx) => {
-			let svcSubtitle = 'Application';
-			if (svc.type === 'quadlet') svcSubtitle = 'Quadlet Service';
-			else if (svc.type === 'compose') svcSubtitle = 'Compose Stack';
-			else if (svc.type === 'kubernetes') svcSubtitle = 'Kubernetes Pod';
-			else if (svc.type === 'pod') svcSubtitle = 'Podman Pod';
-			else if (svc.type === 'database') svcSubtitle = 'Database Engine';
-			else if (svc.type === 'image') {
-				const sname = svc.name.toLowerCase();
-				svcSubtitle =
-					sname.includes('redis') ||
-					sname.includes('postgres') ||
-					sname.includes('mysql') ||
-					sname.includes('mongo') ||
-					sname.includes('db')
-						? 'Database'
-						: 'Container Image';
-			}
-
 			const childRelativeX = 16;
 			const childRelativeY = groupPaddingTop + idx * (COMPACT_NODE_HEIGHT + itemSpacing);
-			const childWidth = regionWidth - 32;
+			const childWidth = groupWidth - 32;
 
 			const svcNode: TopologyNode = {
 				id: `svc-${svc.id}`,
 				type: 'service',
 				parentId: projectGroupNode.id,
 				title: svc.name,
-				subtitle: svcSubtitle,
+				subtitle: serviceSubtitle(svc),
 				status: svc.status,
 				x: childRelativeX,
 				y: childRelativeY,
@@ -179,53 +229,43 @@ export function computeGlobalLayout({
 			nodes.push(svcNode);
 
 			const matchingDomains = projDomains.filter((d) => d.serviceId === svc.id);
-
-			// Edge routing:
-			// 1. Domain-managed ingress routes through Caddy
 			if (matchingDomains.length > 0) {
+				const uniqueHostnames = [
+					...new Set(matchingDomains.map((d) => d.hostname).filter(Boolean))
+				];
+				const label =
+					uniqueHostnames.length > 2
+						? `${uniqueHostnames.slice(0, 2).join(' + ')} +${uniqueHostnames.length - 2}`
+						: uniqueHostnames.join(' + ') || (svc.port ? `:${svc.port}` : undefined);
+
 				edges.push({
 					id: `edge-caddy-svc-${svc.id}`,
 					sourceId: caddyNode.id,
 					targetId: svcNode.id,
-					sourceX: caddyNode.x + caddyNode.width,
-					sourceY: caddyNode.y + caddyNode.height / 2,
-					targetX: projectRegionX + childRelativeX,
-					targetY: currentY + childRelativeY + COMPACT_NODE_HEIGHT / 2,
-					path: createCurvedBezierPath(
-						caddyNode.x + caddyNode.width,
-						caddyNode.y + caddyNode.height / 2,
-						projectRegionX + childRelativeX,
-						currentY + childRelativeY + COMPACT_NODE_HEIGHT / 2
-					),
-					label: matchingDomains[0]?.hostname || (svc.port ? `:${svc.port}` : undefined),
+					label,
 					kind: 'ingress'
 				});
-			} else if (svc.hostPort) {
-				// 2. Direct host port routes directly from Internet (bypassing Caddy)
+			} else if (svc.hostPort && svc.hostPort > 0) {
+				// Exit bottom of Public Internet so the direct WAN cable routes below Caddy cleanly
 				edges.push({
 					id: `edge-wan-svc-${svc.id}`,
 					sourceId: internetNode.id,
 					targetId: svcNode.id,
-					sourceX: internetNode.x + internetNode.width,
-					sourceY: internetNode.y + internetNode.height / 2,
-					targetX: projectRegionX + childRelativeX,
-					targetY: currentY + childRelativeY + COMPACT_NODE_HEIGHT / 2,
-					path: createCurvedBezierPath(
-						internetNode.x + internetNode.width,
-						internetNode.y + internetNode.height / 2,
-						projectRegionX + childRelativeX,
-						currentY + childRelativeY + COMPACT_NODE_HEIGHT / 2
-					),
+					sourceHandle: 'wan-bottom',
 					label: `:${svc.hostPort}`,
 					kind: 'direct-port'
 				});
 			}
-			// 3. Otherwise, internal workload with no incoming external edge
 		});
 
 		currentY += regionHeight + regionGap;
 	});
 
-	const bounds = computeBounds(nodes, regions);
-	return { nodes, regions, edges, bounds };
+	return {
+		viewKind: 'global',
+		tiers,
+		nodes,
+		edges,
+		bounds: computeBounds(nodes)
+	};
 }

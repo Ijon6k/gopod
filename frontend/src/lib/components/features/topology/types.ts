@@ -17,7 +17,16 @@ export type NodeType =
 
 export type GroupType = 'compose' | 'pod' | 'quadlet' | 'project' | 'service';
 
-export type RegionType = 'project' | 'pod';
+export type TierTone = 'accent' | 'green' | 'blue' | 'amber';
+
+export interface TopologyTierGuide {
+	id: string;
+	step: string;
+	label: string;
+	x: number;
+	width: number;
+	tone: TierTone;
+}
 
 export interface TopologyNode {
 	id: string;
@@ -41,42 +50,37 @@ export interface TopologyNode {
 	raw?: any;
 }
 
-export interface TopologyRegion {
-	id: string;
-	type: RegionType;
-	label: string;
-	sublabel?: string;
-	x: number;
-	y: number;
-	width: number;
-	height: number;
-	projectId?: string;
-	status?: string;
-	raw?: any;
-}
-
 export interface TopologyEdge {
 	id: string;
 	sourceId: string;
 	targetId: string;
-	sourceX: number;
-	sourceY: number;
-	targetX: number;
-	targetY: number;
-	path: string; // SVG path
+	sourceHandle?: string;
+	targetHandle?: string;
+	sourceX?: number;
+	sourceY?: number;
+	targetX?: number;
+	targetY?: number;
+	path?: string;
 	label?: string;
 	dashed?: boolean;
-	kind?: 'ingress' | 'direct-port' | 'localhost-port' | 'localhost' | 'database' | 'storage' | 'workload';
+	kind?:
+		| 'ingress'
+		| 'direct-port'
+		| 'localhost-port'
+		| 'localhost'
+		| 'database'
+		| 'storage'
+		| 'workload';
 }
 
 export interface TopologyGraph {
+	viewKind: 'global' | 'project';
+	tiers: TopologyTierGuide[];
 	nodes: TopologyNode[];
-	regions: TopologyRegion[];
 	edges: TopologyEdge[];
 	bounds: { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number };
 }
 
-export type SelectedItem =
-	{ kind: 'node'; item: TopologyNode } | { kind: 'region'; item: TopologyRegion } | null;
+export type SelectedItem = { kind: 'node'; item: TopologyNode } | null;
 
 export type ViewMode = 'global' | string; // 'global' or projectId

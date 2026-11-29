@@ -9,13 +9,11 @@
 		Cube,
 		HardDrive,
 		ShareNetwork,
-		ShieldCheck,
 		Cloud,
 		Database,
 		FileText,
 		Stack,
-		Plugs,
-		ArrowsLeftRight
+		Plugs
 	} from 'phosphor-svelte';
 
 	let { data, selected }: NodeProps = $props();
@@ -81,11 +79,10 @@
 		return node.monoDetail.replace(/^port\s*:\s*/i, ':');
 	});
 
-	// Flow connectivity rules:
-	// - Internet and Entrypoint Ports have NO target handle (traffic originates here)
-	// - Storage/Volume and Network leaf nodes have NO outgoing source handle
 	let hasTargetHandle = $derived(node.type !== 'internet' && node.type !== 'port');
 	let hasSourceHandle = $derived(node.type !== 'volume' && node.type !== 'network');
+	let isPodInfra = $derived(node.type === 'container' && node.badge === 'Pod Infra');
+	let isPodMember = $derived(node.type === 'container' && node.badge === 'Pod Member');
 </script>
 
 <!-- Left Ingress Connection Handle -->
@@ -93,6 +90,34 @@
 	<Handle
 		type="target"
 		position={Position.Left}
+		class="!border-2 !border-[var(--bg-canvas-node)]"
+	/>
+{/if}
+
+<!-- Intra-Pod Localhost Handles (Vertical link between Pod Member and Pod Infra) -->
+{#if isPodMember}
+	<Handle
+		id="top"
+		type="source"
+		position={Position.Top}
+		class="!border-2 !border-[var(--bg-canvas-node)]"
+	/>
+{/if}
+{#if isPodInfra}
+	<Handle
+		id="bottom"
+		type="target"
+		position={Position.Bottom}
+		class="!border-2 !border-[var(--bg-canvas-node)]"
+	/>
+{/if}
+
+<!-- Direct WAN Port Bypass Handle on Public Internet -->
+{#if node.type === 'internet'}
+	<Handle
+		id="wan-bottom"
+		type="source"
+		position={Position.Bottom}
 		class="!border-2 !border-[var(--bg-canvas-node)]"
 	/>
 {/if}
@@ -163,8 +188,8 @@
 	</div>
 
 	<!-- Bottom Row: Subtitle/Type and Monospace Detail Badge -->
-	<div class="mt-0.5 flex w-full items-center justify-between gap-1.5 text-xs">
-		<span class="truncate text-xs text-[var(--text-tertiary)]" title={node.subtitle}>
+	<div class="mt-0.5 flex w-full items-center justify-between gap-2 text-xs">
+		<span class="min-w-0 truncate text-xs text-[var(--text-tertiary)]" title={node.subtitle}>
 			{node.subtitle || (isDatabase ? 'Database' : isQuadlet ? 'Quadlet service' : node.type)}
 		</span>
 

@@ -81,8 +81,16 @@ describe('topology grouping (no phantom members, no swallowed services)', () => 
 		const assigned = new Set<string>();
 		const assignment = new Map<string, any>();
 		// infra + api live in the runtime pod; worker standalone
-		assignment.set('c-infra', { kind: 'pod', podName: 'pod_p1-core-abc123', podServiceId: podSvc.id });
-		assignment.set('c-api', { kind: 'pod', podName: 'pod_p1-core-abc123', podServiceId: podSvc.id });
+		assignment.set('c-infra', {
+			kind: 'pod',
+			podName: 'pod_p1-core-abc123',
+			podServiceId: podSvc.id
+		});
+		assignment.set('c-api', {
+			kind: 'pod',
+			podName: 'pod_p1-core-abc123',
+			podServiceId: podSvc.id
+		});
 
 		const rtPods = [{ name: 'pod_p1-core-abc123', status: 'Running' }];
 		buildPodGroups(ctx, {

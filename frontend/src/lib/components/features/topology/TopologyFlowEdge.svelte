@@ -16,7 +16,6 @@
 		data
 	}: EdgeProps = $props();
 
-	// Orthogonal step path with smooth rounded corners & robust fallbacks so lines never disappear
 	let pathData = $derived.by(() => {
 		if (
 			typeof sourceX !== 'number' ||
@@ -38,7 +37,7 @@
 				targetY,
 				sourcePosition: sourcePosition || Position.Right,
 				targetPosition: targetPosition || Position.Left,
-				borderRadius: 10
+				borderRadius: 12
 			});
 			const fallbackPath = `M ${sourceX} ${sourceY} L ${targetX} ${targetY}`;
 			return {
@@ -66,31 +65,34 @@
 	);
 	let isStopped = $derived((data as any)?.isStopped || false);
 
-	// Semantic stroke color based on traffic kind:
-	// - Direct public host port: Amber
-	// - Localhost loopback host port: Blue
-	// - Caddy Domain Ingress: Lavender Accent
 	let strokeColor = $derived.by(() => {
 		if (selected) return 'var(--accent)';
 		if (isStopped) return 'var(--text-tertiary)';
 		if (kind === 'localhost-port' || kind === 'localhost') return 'var(--status-blue)';
 		if (kind === 'direct-port') return 'var(--status-amber)';
+		if (kind === 'storage') return 'var(--status-amber)';
 		if (kind === 'ingress') return 'var(--accent)';
 		return 'var(--accent)';
+	});
+
+	let dotClass = $derived.by(() => {
+		if (isStopped) return 'bg-[var(--text-tertiary)]';
+		if (kind === 'localhost-port' || kind === 'localhost') return 'bg-[var(--status-blue)]';
+		if (kind === 'direct-port' || kind === 'storage') return 'bg-[var(--status-amber)]';
+		return 'bg-[var(--accent)]';
 	});
 
 	let strokeWidth = $derived(selected ? 2.25 : 1.5);
 </script>
 
 <g class="transition-all duration-150">
-	<!-- Subtle ambient glow underlay (refined, not tacky) -->
 	{#if !isStopped}
 		<path
 			d={path}
 			fill="none"
 			stroke={strokeColor}
 			stroke-width={strokeWidth + 2.5}
-			stroke-opacity={selected ? 0.35 : 0.15}
+			stroke-opacity={selected ? 0.35 : 0.14}
 			class="pointer-events-none"
 		/>
 	{/if}
@@ -104,29 +106,24 @@
 		class="pointer-events-auto cursor-pointer"
 	/>
 
-	<!-- Main Visible Rounded Step Edge (Zero animation, dashed only when workload is stopped) -->
 	<BaseEdge
 		{id}
 		{path}
 		{markerEnd}
 		style="stroke: {strokeColor}; stroke-width: {strokeWidth}px; {isDashed
-			? 'stroke-dasharray: 5 4; stroke-opacity: 0.6;'
+			? 'stroke-dasharray: 5 4; stroke-opacity: 0.65;'
 			: ''} {style || ''}"
 		class="transition-colors"
 	/>
 
-	<!-- Kumo Badge Label Pill Centered on Edge -->
 	{#if label}
 		<EdgeLabel x={labelX} y={labelY} selectEdgeOnClick transparent>
 			<div
-				class="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-kumo-line)] bg-[var(--color-kumo-base)] px-2 py-0.5 font-mono text-[9.5px] font-medium text-[var(--text-secondary)] shadow-xs select-none"
+				class="inline-flex max-w-[200px] items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-kumo-line)] bg-[var(--color-kumo-base)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)] shadow-xs select-none"
+				title={String(label)}
 			>
-				<span
-					class="h-1.5 w-1.5 rounded-full {isStopped
-						? 'bg-[var(--text-tertiary)]'
-						: 'bg-[var(--accent)]'}"
-				></span>
-				<span>{label}</span>
+				<span class="h-1.5 w-1.5 shrink-0 rounded-full {dotClass}"></span>
+				<span class="truncate">{label}</span>
 			</div>
 		</EdgeLabel>
 	{/if}

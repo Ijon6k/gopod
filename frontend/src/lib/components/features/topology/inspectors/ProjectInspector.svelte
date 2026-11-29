@@ -106,7 +106,7 @@
 					class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
 				>
 					<a
-						href={`https://${dom.hostname}`}
+						href={`${dom.tls ? 'https' : 'http'}://${dom.hostname}`}
 						target="_blank"
 						rel="noreferrer"
 						class="truncate font-mono text-xs text-[var(--accent)] hover:underline"
@@ -173,9 +173,9 @@
 					class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
 				>
 					<span class="truncate font-mono text-xs text-[var(--text-primary)]">{vol.name}</span>
-					<span class="font-mono text-[10px] text-[var(--text-tertiary)]"
-						>{vol.size || 'Dynamic'}</span
-					>
+					<span class="font-mono text-[10px] text-[var(--text-tertiary)]">
+						{vol.size || 'Dynamic'}
+					</span>
 				</div>
 			{/each}
 		</div>

@@ -180,7 +180,7 @@ create_cli_wrapper() {
     local wrapper_data="${5:-${wrapper_home}/.local/share/gopod}"
     local wrapper_port="${6:-$GOPOD_PORT}"
     local wrapper_caddy="${7:-$CADDY_HTTP_PORT}"
-    local wrapper_image="${8:-$GOPOD_IMAGE}"
+    local wrapper_image="${8:-${GOPOD_IMAGE:-}}"
 
     local tmp_wrapper
     tmp_wrapper="$(mktemp /tmp/gopod-cli.XXXXXX 2>/dev/null || echo "/tmp/gopod-cli-$$")"
@@ -1929,10 +1929,16 @@ task_orchestrate_services() {
         quadlet-pod|quadlet-standalone)
             if ! start_quadlet; then
                 rm -f "${QUADLET_DIR}/gopod.pod" "${QUADLET_DIR}/gopod-caddy.container" "${QUADLET_DIR}/gopod-server.container" "${QUADLET_DIR}/gopod-internal.network" 2>/dev/null || true
+                if [ "$USER_UID" -eq 0 ]; then
+                    systemctl daemon-reload 2>/dev/null || true
+                else
+                    systemctl --user daemon-reload 2>/dev/null || true
+                fi
                 echo "container" > "${GOPOD_DATA}/.fallback_mode"
                 RUN_MODE="container"
                 # Ensure Caddyfile points to gopod:8085 when falling back to container mode
                 sed -i 's/127\.0\.0\.1:8085/gopod:8085/g' "${GOPOD_CONFIG}/caddy/Caddyfile" 2>/dev/null || true
+                task_generate_manifests
                 start_compose
             fi
             ;;

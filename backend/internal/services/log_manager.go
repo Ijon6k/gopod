@@ -20,10 +20,9 @@ type LogManager struct {
 	// when the deployment ends.
 	subscribers map[string][]chan string
 	// closedDeployments remembers deployments whose subscriber fan-out has
-	// already been terminated. Without this, an SSE client connecting right
-	// after a deployment finished would register a brand new channel that no
-	// one ever closes again (a goroutine leak for every streaming consumer).
-	closedDeployments map[string]struct{}
+	// already been terminated. Entries are pruned after 1h / 1000 entries so
+	// long-lived processes don't retain unbounded tombstone maps.
+	closedDeployments map[string]time.Time
 }
 
 type logWriter struct {
@@ -39,7 +38,7 @@ func NewLogManager(baseDir string) *LogManager {
 		baseDir:           dir,
 		writers:           make(map[string]*logWriter),
 		subscribers:       make(map[string][]chan string),
-		closedDeployments: make(map[string]struct{}),
+		closedDeployments: make(map[string]time.Time),
 	}
 }
 
@@ -126,6 +125,11 @@ func (m *LogManager) GetLogs(deploymentID string) (string, error) {
 	return string(data), nil
 }
 
+const (
+	closedDeploymentTTL  = time.Hour
+	maxClosedDeployments = 1000
+)
+
 // CloseSubscribers terminates every live log stream for a deployment: each
 // subscriber channel is closed (SSE handlers observe the `!ok` receive and
 // return) and the map entries are dropped. Called when a deployment reaches a
@@ -148,7 +152,28 @@ func (m *LogManager) CloseSubscribers(deploymentID string) {
 	}
 	// Tombstone even when nobody was connected: an SSE client connecting right
 	// after the fan-out ended must not register a channel that no one closes.
-	m.closedDeployments[deploymentID] = struct{}{}
+	now := time.Now()
+	m.closedDeployments[deploymentID] = now
+
+	for id, closedAt := range m.closedDeployments {
+		if now.Sub(closedAt) > closedDeploymentTTL {
+			delete(m.closedDeployments, id)
+		}
+	}
+	for len(m.closedDeployments) > maxClosedDeployments {
+		var oldestID string
+		var oldestAt time.Time
+		for id, closedAt := range m.closedDeployments {
+			if oldestID == "" || closedAt.Before(oldestAt) {
+				oldestID = id
+				oldestAt = closedAt
+			}
+		}
+		if oldestID == "" {
+			break
+		}
+		delete(m.closedDeployments, oldestID)
+	}
 }
 
 // Subscribe returns a channel that receives live log lines and an

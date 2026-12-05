@@ -46,8 +46,8 @@
 				</span>
 			</div>
 
-			<!-- Multi-file tabs for Pod workload -->
-			{#if service.type === 'pod' && Object.keys(podFiles).length > 0}
+			<!-- Multi-file tabs for Pod or multi-service Compose workloads -->
+			{#if Object.keys(podFiles).length > 1}
 				<div class="flex items-center gap-1 rounded bg-[var(--color-kumo-base)] p-0.5">
 					{#each Object.keys(podFiles) as fKey}
 						<button

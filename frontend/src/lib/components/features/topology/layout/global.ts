@@ -245,7 +245,10 @@ export function computeGlobalLayout({
 					label,
 					kind: 'ingress'
 				});
-			} else if (svc.hostPort && svc.hostPort > 0) {
+			}
+			const hostIp = svc.hostIp?.trim() || '0.0.0.0';
+			const isLoopback = hostIp === '127.0.0.1' || hostIp === '::1';
+			if (svc.hostPort && svc.hostPort > 0 && (matchingDomains.length === 0 || !isLoopback)) {
 				// Exit bottom of Public Internet so the direct WAN cable routes below Caddy cleanly
 				edges.push({
 					id: `edge-wan-svc-${svc.id}`,

@@ -556,6 +556,10 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		content := s.deployer.prepareQuadletContent(ctx, svc, cleanName)
 		files := SplitQuadletUnits(content, cleanName)
 
+		if valid, dryOut, vErr := ValidateQuadletFiles(files); !valid || vErr != nil {
+			return fmt.Errorf("invalid quadlet configuration: %v (%s)", vErr, strings.TrimSpace(dryOut))
+		}
+
 		quadletDir := filepath.Join(s.deployer.dataDir, "quadlets")
 		_ = os.MkdirAll(quadletDir, 0755)
 
@@ -567,6 +571,22 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		}
 		if systemdDir != "" {
 			_ = os.MkdirAll(systemdDir, 0755)
+		}
+
+		// Sweep stale candidate unit files that were renamed out of the new bundle
+		oldUnits, _, _ := s.deployer.findServiceUnitFilesAndCandidates(svc)
+		for _, u := range oldUnits {
+			base := strings.TrimSuffix(u, ".service")
+			candPod := strings.TrimSuffix(base, "-pod") + ".pod"
+			candCtr := base + ".container"
+			for _, f := range []string{candPod, candCtr} {
+				if _, keep := files[f]; !keep {
+					_ = os.Remove(filepath.Join(quadletDir, f))
+					if systemdDir != "" {
+						_ = os.Remove(filepath.Join(systemdDir, f))
+					}
+				}
+			}
 		}
 
 		for fname, uContent := range files {
@@ -585,14 +605,23 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		if s.deployer != nil && s.deployer.hasUserManager() {
 			_, _ = s.deployer.systemctlUser(ctx, "daemon-reload")
 			if svc.Status == "running" {
-				targetSvc := fmt.Sprintf("%s.service", cleanName)
+				var restartUnits []string
 				for fname := range files {
 					if strings.HasSuffix(fname, ".pod") {
-						targetSvc = fmt.Sprintf("%s-pod.service", strings.TrimSuffix(fname, ".pod"))
-						break
+						restartUnits = append(restartUnits, fmt.Sprintf("%s-pod.service", strings.TrimSuffix(fname, ".pod")))
 					}
 				}
-				_, _ = s.deployer.systemctlUser(ctx, "restart", targetSvc)
+				for fname := range files {
+					if strings.HasSuffix(fname, ".container") {
+						restartUnits = append(restartUnits, fmt.Sprintf("%s.service", strings.TrimSuffix(fname, ".container")))
+					}
+				}
+				if len(restartUnits) == 0 {
+					restartUnits = append(restartUnits, fmt.Sprintf("%s.service", cleanName))
+				}
+				for _, u := range restartUnits {
+					_, _ = s.deployer.systemctlUser(ctx, "restart", u)
+				}
 			}
 		}
 	}
@@ -889,8 +918,14 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 		_ = os.Remove(filepath.Join(quadletDir, fmt.Sprintf("%s.pod", cleanName)))
 	}
 
-	// 4. Reload daemon and reset failed
-	if _, err := exec.LookPath("systemctl"); err == nil {
+	// 4. Reload daemon and reset failed (supports both native systemctl and D-Bus user bus)
+	if s.deployer != nil && s.deployer.hasUserManager() {
+		_, _ = s.deployer.systemctlUser(ctx, "daemon-reload")
+		for _, cand := range cands {
+			_, _ = s.deployer.systemctlUser(ctx, "reset-failed", cand)
+		}
+		_, _ = s.deployer.systemctlUser(ctx, "reset-failed")
+	} else if _, err := exec.LookPath("systemctl"); err == nil {
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload").Run()
 		for _, cand := range cands {
 			_ = exec.CommandContext(ctx, "systemctl", "--user", "reset-failed", cand).Run()
@@ -1032,6 +1067,16 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 		_, _ = s.deployer.DeployService(ctx, *svc, groupDepID, "group-pod")
 		svc.Status = s.deployer.GetRuntimeStatus(ctx, *svc)
 		_ = s.repo.Update(ctx, *svc)
+
+		// Refresh parent pod Quadlet recovery bundle if it exists so new member is included
+		if allSvcs, err := s.repo.List(ctx, svc.ProjectID); err == nil {
+			for _, cand := range allSvcs {
+				if (cand.Type == "pod" || cand.SourceType == "pod") && PodNameForService(cand) == cleanPodName {
+					s.deployer.writePodQuadletArtifacts(ctx, cand, cleanPodName, extractPodPorts(cand), nil)
+					break
+				}
+			}
+		}
 	}
 
 	if s.audit != nil {
@@ -1059,6 +1104,7 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 		return nil, errors.New("service not found")
 	}
 
+	prevPodID := svc.PodID
 	svc.InPod = false
 	svc.PodID = ""
 	if svc.RuntimeTarget == "pod" {
@@ -1074,6 +1120,23 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 	// removal first for immediate truthfulness.
 	if s.deployer != nil {
 		s.deployer.cleanPreflightConflicts(ctx, *svc, nil)
+		// Refresh parent pod Quadlet artifacts so the ungrouped member unit is removed
+		if prevPodID != "" {
+			memberSlug := SanitizeQuadletSlug(svc.ID)
+			for _, dir := range []string{filepath.Join(s.deployer.dataDir, "quadlets"), os.Getenv("QUADLET_DIR")} {
+				if dir != "" && memberSlug != "" {
+					_ = os.Remove(filepath.Join(dir, memberSlug+".container"))
+				}
+			}
+			if allSvcs, listErr := s.repo.List(ctx, svc.ProjectID); listErr == nil {
+				for _, cand := range allSvcs {
+					if (cand.Type == "pod" || cand.SourceType == "pod") && (PodNameForService(cand) == prevPodID || cand.ID == prevPodID) {
+						s.deployer.writePodQuadletArtifacts(ctx, cand, PodNameForService(cand), extractPodPorts(cand), nil)
+						break
+					}
+				}
+			}
+		}
 		ungroupDepID := fmt.Sprintf("ungroup-pod-%d", time.Now().Unix())
 		if s.logManager != nil {
 			s.logManager.LogLine(ungroupDepID, fmt.Sprintf("🔗 Ungroup-from-pod: service '%s' detached to standalone; redeploying outside pod.", svc.Name))

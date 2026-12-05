@@ -19,9 +19,10 @@ export function joinQuadletFiles(
 	if (serviceHasMultipleFiles(files)) {
 		const merged: Record<string, string> = { ...files };
 		if (activeTab in merged) merged[activeTab] = promoCode;
-		const units = Object.entries(merged).map(
-			([fname, content]) => `# File: ${fname}\n${content.trim()}`
-		);
+		const units = Object.entries(merged).map(([fname, content]) => {
+			const body = content.replace(/^#\s*File:.*\r?\n/i, '').trim();
+			return `# File: ${fname}\n${body}`;
+		});
 		return units.join('\n---\n');
 	}
 	return promoCode;

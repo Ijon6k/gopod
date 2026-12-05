@@ -27,7 +27,10 @@
 	function shortUptime(raw?: string): string {
 		if (!raw) return '';
 		// Strip sub-minute seconds noise like "0h 10m 43.00s" -> "10m" or "2h 10m"
-		const cleaned = raw.replace(/\s*\d+(?:\.\d+)?s$/, '').replace(/^0h\s*/, '').trim();
+		const cleaned = raw
+			.replace(/\s*\d+(?:\.\d+)?s$/, '')
+			.replace(/^0h\s*/, '')
+			.trim();
 		return cleaned || '< 1m';
 	}
 </script>
@@ -41,7 +44,7 @@
 				<StatusBadge status={server.status} size="sm" />
 				<span class="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
 					<span
-						class="size-1.5 rounded-full bg-[var(--status-green)] animate-pulse"
+						class="size-1.5 animate-pulse rounded-full bg-[var(--status-green)]"
 						aria-hidden="true"
 					></span>
 					Live
@@ -49,13 +52,9 @@
 			</div>
 			<p class="mt-1 mb-0 text-[13px] text-[var(--text-tertiary)]">
 				{engineLabel(server)}
-				{engineVersionLabel(server)} · {server.rootless
-					? 'Rootless'
-					: 'Root'}{server.systemd
+				{engineVersionLabel(server)} · {server.rootless ? 'Rootless' : 'Root'}{server.systemd
 					? ' · systemd'
-					: ''}{server.uptime
-					? ` · up ${shortUptime(server.uptime)}`
-					: ''}
+					: ''}{server.uptime ? ` · up ${shortUptime(server.uptime)}` : ''}
 			</p>
 		</div>
 

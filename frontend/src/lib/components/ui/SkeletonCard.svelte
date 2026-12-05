@@ -10,11 +10,7 @@
 		class?: string;
 	}
 
-	let {
-		lines = 3,
-		title = true,
-		class: className = ''
-	}: Props = $props();
+	let { lines = 3, title = true, class: className = '' }: Props = $props();
 </script>
 
 <!-- Ring (not border+shadow) per workspace shadow-borders rule; natural height -->
@@ -24,5 +20,5 @@
 			<SkeletonLine minWidth={100} maxWidth={100} class="h-3.5" />
 		</div>
 	{/if}
-	<SkeletonText lines={lines} />
+	<SkeletonText {lines} />
 </LayerCard>

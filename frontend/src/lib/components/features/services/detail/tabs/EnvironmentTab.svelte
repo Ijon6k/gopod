@@ -284,23 +284,23 @@
 	<section class="flex flex-col gap-3">
 		{#if service.envDecryptionError}
 			<div
-				class="flex items-start gap-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-kumo-warning/10 p-3"
+				class="bg-kumo-warning/10 flex items-start gap-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] p-3"
 			>
-				<WarningCircle size={16} weight="fill" class="mt-0.5 shrink-0 text-kumo-warning" />
+				<WarningCircle size={16} weight="fill" class="text-kumo-warning mt-0.5 shrink-0" />
 				<div class="flex flex-col gap-0.5">
-					<span class="text-xs font-medium text-kumo-warning">
+					<span class="text-kumo-warning text-xs font-medium">
 						Stored environment values cannot be decrypted
 					</span>
 					<span class="text-[11px] text-[var(--text-tertiary)]">
-						The current master encryption key does not match the one that stored these values. Saving with
-						the editor left unchanged is refused to protect the ciphertext — type a full replacement list to
-						overwrite them.
+						The current master encryption key does not match the one that stored these values.
+						Saving with the editor left unchanged is refused to protect the ciphertext — type a full
+						replacement list to overwrite them.
 					</span>
 				</div>
 			</div>
 		{/if}
 		{#if revealError}
-			<div class="flex items-center gap-2 text-[11px] text-kumo-warning">
+			<div class="text-kumo-warning flex items-center gap-2 text-[11px]">
 				<WarningCircle size={13} weight="fill" />
 				<span>{revealError}</span>
 			</div>
@@ -461,15 +461,15 @@
 			<div
 				class="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-4"
 			>
-				<span class="text-xs font-medium text-[var(--text-primary)]"
-					>Select Secret & Mount Type</span
-				>
+				<span class="text-xs font-medium text-[var(--text-primary)]">
+					Select Secret & Mount Type
+				</span>
 
 				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 					<div class="flex flex-col gap-1.5">
-						<label for="secret-select" class="text-xs font-medium text-[var(--text-secondary)]"
-							>Available Podman Secret</label
-						>
+						<label for="secret-select" class="text-xs font-medium text-[var(--text-secondary)]">
+							Available Podman Secret
+						</label>
 						<Select
 							id="secret-select"
 							value={selectedSecretId}

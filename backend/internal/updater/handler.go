@@ -85,4 +85,3 @@ func (h *Handler) handleTriggerUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	httputil.WriteJSON(w, http.StatusAccepted, st)
 }
-

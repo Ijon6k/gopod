@@ -12,13 +12,29 @@ describe('volume-hints', () => {
 	});
 
 	test('classifies common absolute host paths as host-bind', () => {
-		for (const p of ['/mnt/media', '/media/usb', '/srv/app/data', '/opt/immich', '/data/pg', '/home/user/files']) {
+		for (const p of [
+			'/mnt/media',
+			'/media/usb',
+			'/srv/app/data',
+			'/opt/immich',
+			'/data/pg',
+			'/home/user/files'
+		]) {
 			expect(classifyVolumeSource(p).kind).toBe('host-bind');
 		}
 	});
 
 	test('flags restricted host directories and runtime sockets', () => {
-		for (const p of ['/', '/etc/nginx', '/proc', '/sys', '/root/.ssh', '~/.ssh', '/var/run/docker.sock', '../escape']) {
+		for (const p of [
+			'/',
+			'/etc/nginx',
+			'/proc',
+			'/sys',
+			'/root/.ssh',
+			'~/.ssh',
+			'/var/run/docker.sock',
+			'../escape'
+		]) {
 			expect(classifyVolumeSource(p).kind).toBe('restricted');
 		}
 	});
@@ -51,4 +67,3 @@ services:
 		expect(summary.restrictedPaths).toEqual([]);
 	});
 });
-

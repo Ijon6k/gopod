@@ -5,7 +5,13 @@
 	import { createPoller } from '$lib/utils/poller';
 	import { CaretDown, CaretRight, Pause, Play, Trash } from 'phosphor-svelte';
 	import type { EngineEvent, Service } from '$lib/types';
-	import { formatTime, isNotFound, levelVariant, resolveServiceName, type LevelFilter } from './audit-helpers';
+	import {
+		formatTime,
+		isNotFound,
+		levelVariant,
+		resolveServiceName,
+		type LevelFilter
+	} from './audit-helpers';
 
 	interface Props {
 		services: Service[];
@@ -125,7 +131,10 @@
 				onValueChange={(val) => {
 					if (typeof val === 'string') consoleServiceId = val;
 				}}
-				options={[{ label: 'All services', value: 'all' }, ...services.map((s) => ({ label: s.name, value: s.id }))]}
+				options={[
+					{ label: 'All services', value: 'all' },
+					...services.map((s) => ({ label: s.name, value: s.id }))
+				]}
 				size="sm"
 			/>
 		</div>
@@ -174,7 +183,9 @@
 			</span>
 		</div>
 		{#if loading && items.length === 0}
-			<div class="p-8 text-center text-[13px] text-[var(--text-tertiary)]">Loading engine events...</div>
+			<div class="p-8 text-center text-[13px] text-[var(--text-tertiary)]">
+				Loading engine events...
+			</div>
 		{:else if items.length === 0}
 			<div class="p-4">
 				<Empty
@@ -220,12 +231,18 @@
 									</button>
 								{/if}
 							</div>
-							<p class="m-0 font-mono text-[13px] leading-relaxed break-words text-[var(--text-primary)]">
+							<p
+								class="m-0 font-mono text-[13px] leading-relaxed break-words text-[var(--text-primary)]"
+							>
 								{evt.message || evt.action || '-'}
 							</p>
 							{#if evt.data && expanded[evt.id]}
 								<pre
-									class="m-0 overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-[var(--text-secondary)]">{JSON.stringify(evt.data, null, 2)}</pre>
+									class="m-0 overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-[var(--text-secondary)]">{JSON.stringify(
+										evt.data,
+										null,
+										2
+									)}</pre>
 							{/if}
 						</div>
 					{/each}

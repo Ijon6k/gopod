@@ -105,9 +105,15 @@
 		isDeploying = true;
 		try {
 			const targetCommit = dep.commit || dep.commitHash;
-			const newDep = await dataStore.deployService(service.id, 'rollback', targetCommit, dep.image, {
-				targetDeploymentId: dep.id
-			});
+			const newDep = await dataStore.deployService(
+				service.id,
+				'rollback',
+				targetCommit,
+				dep.image,
+				{
+					targetDeploymentId: dep.id
+				}
+			);
 			if (newDep) {
 				selectedLogDep = newDep;
 				isLogsModalOpen = true;
@@ -188,7 +194,7 @@
 					variant="secondary"
 					size="sm"
 					onclick={handleClearHistory}
-					class="gap-1.5 text-kumo-danger hover:text-kumo-danger"
+					class="text-kumo-danger hover:text-kumo-danger gap-1.5"
 					title="Clear finished deployment history (preserves active live deployment)"
 				>
 					<Trash size={13} />

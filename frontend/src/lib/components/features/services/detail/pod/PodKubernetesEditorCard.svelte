@@ -188,9 +188,11 @@
 			<Info size={14} class="shrink-0 text-[var(--accent)]" />
 			<span>
 				This declarative manifest is executed by Podman via <code
-					class="font-mono text-[var(--accent)]">podman play kube</code
-				>. Port bindings and container configurations saved here automatically synchronize with the
-				Visual view. Bind addresses (0.0.0.0 vs 127.0.0.1) are managed in the Visual view.
+					class="font-mono text-[var(--accent)]"
+				>
+					podman play kube
+				</code>. Port bindings and container configurations saved here automatically synchronize
+				with the Visual view. Bind addresses (0.0.0.0 vs 127.0.0.1) are managed in the Visual view.
 			</span>
 		</div>
 	</div>

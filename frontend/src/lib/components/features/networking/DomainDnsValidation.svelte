@@ -63,9 +63,7 @@
 	});
 
 	const isSafe = $derived(
-		effectiveStatus === 'valid' ||
-			effectiveStatus === 'cloudflare' ||
-			effectiveStatus === 'local'
+		effectiveStatus === 'valid' || effectiveStatus === 'cloudflare' || effectiveStatus === 'local'
 	);
 
 	const containerClass = $derived.by(() => {
@@ -137,12 +135,7 @@
 			{/if}
 		</div>
 
-		<Button
-			variant="secondary"
-			size="xs"
-			onclick={validate}
-			disabled={checking || !normalizedHost}
-		>
+		<Button variant="secondary" size="xs" onclick={validate} disabled={checking || !normalizedHost}>
 			<ArrowsClockwise size={13} class={checking ? 'animate-spin' : ''} />
 			<span>{checking ? 'Checking' : 'Validate'}</span>
 		</Button>
@@ -176,4 +169,3 @@
 		{/if}
 	</div>
 </div>
-

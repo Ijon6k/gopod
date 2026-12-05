@@ -85,8 +85,9 @@
 
 			{#if preview.dryrun}
 				<div class="flex flex-col gap-1">
-					<span class="text-xs font-medium text-[var(--text-tertiary)]">quadlet -dryrun output</span
-					>
+					<span class="text-xs font-medium text-[var(--text-tertiary)]">
+						quadlet -dryrun output
+					</span>
 					<pre
 						class="max-h-32 overflow-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-tertiary)]">{preview.dryrun}</pre>
 				</div>

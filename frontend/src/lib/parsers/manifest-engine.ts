@@ -88,7 +88,9 @@ export function parseKubernetesPodManifest(yamlStr: string): ManifestParseResult
 	}
 
 	if (doc.kind && doc.kind !== 'Pod') {
-		res.warnings.push(`Resource kind '${doc.kind}' specified; Podman native play kube operates on 'Pod'`);
+		res.warnings.push(
+			`Resource kind '${doc.kind}' specified; Podman native play kube operates on 'Pod'`
+		);
 	}
 
 	res.podName = doc.metadata?.name || 'pod';

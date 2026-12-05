@@ -222,4 +222,3 @@ func finalizeDNSCheck(res *DNSCheckResult, expectedServerIP string, serverIPPubl
 	}
 	return res
 }
-

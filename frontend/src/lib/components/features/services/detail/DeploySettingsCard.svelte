@@ -168,7 +168,11 @@
 		);
 		try {
 			await dataStore.deployService(service.id, 'manual');
-			showFeedback('Deployment initiated in background. Follow logs in Deployments tab.', 'info', true);
+			showFeedback(
+				'Deployment initiated in background. Follow logs in Deployments tab.',
+				'info',
+				true
+			);
 		} catch (err: any) {
 			const isConflict = err?.status === 409 || err?.message?.includes('already in progress');
 			const title = isConflict ? 'Deploy Blocked' : 'Deployment Failed';
@@ -188,7 +192,11 @@
 		showFeedback('Queueing clean rebuild (no-cache)...', 'info', false);
 		try {
 			await dataStore.deployService(service.id, 'rebuild', undefined, undefined, { noCache: true });
-			showFeedback('Clean rebuild initiated in background. Follow logs in Deployments tab.', 'info', true);
+			showFeedback(
+				'Clean rebuild initiated in background. Follow logs in Deployments tab.',
+				'info',
+				true
+			);
 		} catch (err: any) {
 			const isConflict = err?.status === 409 || err?.message?.includes('already in progress');
 			const title = isConflict ? 'Rebuild Blocked' : 'Rebuild Failed';
@@ -215,8 +223,14 @@
 		isFreshingVolumes = true;
 		showFeedback('Purging volume mounts and queueing deployment...', 'info', false);
 		try {
-			await dataStore.deployService(service.id, 'fresh_volumes', undefined, undefined, { freshVolumes: true });
-			showFeedback('Fresh volumes deployment initiated in background. Follow logs in Deployments tab.', 'info', true);
+			await dataStore.deployService(service.id, 'fresh_volumes', undefined, undefined, {
+				freshVolumes: true
+			});
+			showFeedback(
+				'Fresh volumes deployment initiated in background. Follow logs in Deployments tab.',
+				'info',
+				true
+			);
 		} catch (err: any) {
 			const isConflict = err?.status === 409 || err?.message?.includes('already in progress');
 			const title = isConflict ? 'Deploy Blocked' : 'Fresh Volumes Deploy Failed';

@@ -35,7 +35,9 @@
 			description="Create a project to group services, deployments, and domains."
 		>
 			{#snippet contents()}
-				<Button variant="primary" size="sm" onclick={() => goto('/projects/new')}>New project</Button>
+				<Button variant="primary" size="sm" onclick={() => goto('/projects/new')}>
+					New project
+				</Button>
 			{/snippet}
 		</Empty>
 	{:else}

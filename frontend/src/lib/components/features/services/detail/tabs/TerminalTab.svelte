@@ -108,10 +108,10 @@
 		>
 			<div class="flex items-center gap-2">
 				<span class="h-2 w-2 rounded-full bg-[var(--text-tertiary)]"></span>
-				<span
-					>Service is currently <strong>{service.status || 'stopped'}</strong>. Deploy or start the
-					service to execute commands inside the container.</span
-				>
+				<span>
+					Service is currently <strong>{service.status || 'stopped'}</strong>. Deploy or start the
+					service to execute commands inside the container.
+				</span>
 			</div>
 		</div>
 	{/if}

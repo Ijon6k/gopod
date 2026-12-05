@@ -365,7 +365,7 @@
 			{:else if previewError}
 				<Banner variant="alert" class="shadow-xs">
 					{#snippet icon()}
-						<WarningCircle size={18} weight="fill" class="shrink-0 text-kumo-warning" />
+						<WarningCircle size={18} weight="fill" class="text-kumo-warning shrink-0" />
 					{/snippet}
 					<span class="text-xs font-semibold text-[var(--text-primary)]">Unit preview failed</span>
 					<span class="text-xs text-[var(--text-secondary)]">{previewError}</span>

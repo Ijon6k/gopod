@@ -113,10 +113,10 @@
 						class="mt-2 flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--status-green)]"
 					>
 						<CloudCheck size={13} />
-						<span
-							>Mirrored in S3 — if missing locally, GOPOD fetches &amp; verifies SHA-256
-							automatically.</span
-						>
+						<span>
+							Mirrored in S3 — if missing locally, GOPOD fetches &amp; verifies SHA-256
+							automatically.
+						</span>
 					</div>
 				{/if}
 			</div>

@@ -149,4 +149,3 @@ func (u *User) HasPermission(perm Permission) bool {
 	}
 	return u.Permissions.Has(perm)
 }
-

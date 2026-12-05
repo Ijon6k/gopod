@@ -38,14 +38,14 @@ type ContainerFullInspect struct {
 	ImageDigest string `json:"ImageDigest"`
 	Pod         string `json:"Pod"`
 	Config      struct {
-		Hostname   string              `json:"Hostname"`
-		User       string              `json:"User"`
-		Env        []string            `json:"Env"`
-		Cmd        []string            `json:"Cmd"`
-		Entrypoint []string            `json:"Entrypoint"`
-		WorkingDir string              `json:"WorkingDir"`
-		Labels     map[string]string   `json:"Labels"`
-		StopSignal string              `json:"StopSignal"`
+		Hostname   string            `json:"Hostname"`
+		User       string            `json:"User"`
+		Env        []string          `json:"Env"`
+		Cmd        []string          `json:"Cmd"`
+		Entrypoint []string          `json:"Entrypoint"`
+		WorkingDir string            `json:"WorkingDir"`
+		Labels     map[string]string `json:"Labels"`
+		StopSignal string            `json:"StopSignal"`
 	} `json:"Config"`
 	HostConfig struct {
 		Binds         []string                     `json:"Binds"`
@@ -234,4 +234,3 @@ func (c *Client) PullImage(ctx context.Context, imageRef string) error {
 	}
 	return nil
 }
-

@@ -281,7 +281,7 @@
 	>
 		<LayerDialog.Content
 			size="xl"
-			class="flex h-dvh! max-h-dvh! min-h-0! w-full! max-w-none! inset-0! rounded-none! p-0! sm:inset-auto! sm:h-[85vh]! sm:max-h-[860px]! sm:min-h-[560px]! sm:max-w-4xl! sm:rounded-xl! sm:p-1.5! flex-col overflow-hidden [&>div]:h-full [&>div]:min-h-0 [&>div]:flex-1 [&>div]:rounded-none sm:[&>div]:rounded-lg [&>div>[aria-hidden]]:hidden"
+			class="inset-0! flex h-dvh! max-h-dvh! min-h-0! w-full! max-w-none! flex-col overflow-hidden rounded-none! p-0! sm:inset-auto! sm:h-[85vh]! sm:max-h-[860px]! sm:min-h-[560px]! sm:max-w-4xl! sm:rounded-xl! sm:p-1.5! [&>div]:h-full [&>div]:min-h-0 [&>div]:flex-1 [&>div]:rounded-none sm:[&>div]:rounded-lg [&>div>[aria-hidden]]:hidden"
 		>
 			{#if activeDep}
 				<!-- Top Modal Header (Padding-right reserved for Kumo's close X button) -->
@@ -348,7 +348,7 @@
 					<div class="flex flex-col gap-1.5">
 						<button
 							type="button"
-							class="flex w-full items-center justify-between text-left cursor-pointer sm:cursor-default"
+							class="flex w-full cursor-pointer items-center justify-between text-left sm:cursor-default"
 							onclick={() => (showPipelineMobile = !showPipelineMobile)}
 						>
 							<div class="flex items-center gap-1.5">
@@ -402,10 +402,10 @@
 							>
 								{#if copiedLogs}
 									<Check size={13} class="text-kumo-success" />
-									<span class="font-medium text-kumo-success">Copied</span>
+									<span class="text-kumo-success font-medium">Copied</span>
 								{:else}
 									<Copy size={13} />
-									<span class="hidden xs:inline sm:inline">Copy logs</span>
+									<span class="xs:inline hidden sm:inline">Copy logs</span>
 								{/if}
 							</Button>
 
@@ -417,7 +417,7 @@
 								aria-label="Download logs"
 							>
 								<DownloadSimple size={13} />
-								<span class="hidden xs:inline sm:inline">Download</span>
+								<span class="xs:inline hidden sm:inline">Download</span>
 							</Button>
 						</div>
 					</div>
@@ -426,7 +426,7 @@
 				<!-- Terminal Logs Canvas -->
 				<div
 					bind:this={logContainer}
-					class="min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-[var(--bg-terminal)] p-3 sm:p-4 font-mono text-xs sm:text-[13px] leading-5 select-text selection:bg-[var(--accent)]/30"
+					class="min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-[var(--bg-terminal)] p-3 font-mono text-xs leading-5 select-text selection:bg-[var(--accent)]/30 sm:p-4 sm:text-[13px]"
 				>
 					{#if filteredLogs.length === 0}
 						<div class="py-14 text-center font-sans text-sm text-kumo-subtle">
@@ -442,10 +442,10 @@
 								{@const isPodman = line.includes('[podman]')}
 								{@const isSystemd = line.includes('[systemd]')}
 								<div
-									class="group flex items-start gap-2.5 rounded px-1 sm:px-1.5 py-0.5 transition-colors hover:bg-white/[0.03]"
+									class="group flex items-start gap-2.5 rounded px-1 py-0.5 transition-colors hover:bg-white/[0.03] sm:px-1.5"
 								>
 									<span
-										class="min-w-[24px] sm:min-w-[28px] text-right text-[11px] sm:text-xs text-kumo-subtle/50 select-none group-hover:text-kumo-subtle"
+										class="min-w-[24px] text-right text-[11px] text-kumo-subtle/50 select-none group-hover:text-kumo-subtle sm:min-w-[28px] sm:text-xs"
 									>
 										{idx + 1}
 									</span>
@@ -472,7 +472,7 @@
 
 				<!-- Modal Footer -->
 				<div
-					class="flex shrink-0 items-center justify-between border-t border-kumo-hairline bg-kumo-base px-4 py-2 sm:px-5 sm:py-2.5 text-xs text-kumo-subtle"
+					class="flex shrink-0 items-center justify-between border-t border-kumo-hairline bg-kumo-base px-4 py-2 text-xs text-kumo-subtle sm:px-5 sm:py-2.5"
 				>
 					<div class="flex min-w-0 items-center gap-2">
 						<span

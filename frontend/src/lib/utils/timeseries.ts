@@ -8,7 +8,9 @@ import type { TimeSeriesPoint } from '$lib/types';
 
 export type TimeseriesTuple = [number, number];
 
-export function toTimeseriesTuples(points: TimeSeriesPoint[] | undefined | null): TimeseriesTuple[] {
+export function toTimeseriesTuples(
+	points: TimeSeriesPoint[] | undefined | null
+): TimeseriesTuple[] {
 	if (!points?.length) return [];
 	const out: TimeseriesTuple[] = [];
 	for (const point of points) {

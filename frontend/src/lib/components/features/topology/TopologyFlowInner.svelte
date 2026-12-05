@@ -90,12 +90,22 @@
 	let flowNodes = $state<FlowNode[]>([]);
 	let flowEdges = $state<FlowEdge[]>([]);
 	let lastGraphRef: TopologyGraph | null = null;
+	let lastViewKind: TopologyGraph['viewKind'] | null = null;
 
 	$effect(() => {
 		const currentGraph = graph;
 
 		if (currentGraph !== lastGraphRef) {
+			const prevViewKind = lastViewKind;
+			const prevNodes = untrack(() => flowNodes);
+			const prevPositions = new Map(prevNodes.map((n) => [n.id, n.position]));
+			const sameViewRefresh =
+				prevViewKind === currentGraph.viewKind &&
+				prevPositions.size > 0 &&
+				currentGraph.nodes.some((n) => prevPositions.has(n.id));
+
 			lastGraphRef = currentGraph;
+			lastViewKind = currentGraph.viewKind;
 
 			// Parent groups MUST precede children in Svelte Flow's node list
 			const sortedNodes = [...currentGraph.nodes].sort((a, b) => {
@@ -106,10 +116,11 @@
 
 			flowNodes = sortedNodes.map((n) => {
 				const isGroup = n.isGroup || n.type === 'group';
+				const preservedPos = sameViewRefresh ? prevPositions.get(n.id) : undefined;
 				return {
 					id: n.id,
 					type: isGroup ? 'gopodGroup' : 'gopodNode',
-					position: { x: n.x, y: n.y },
+					position: preservedPos ?? { x: n.x, y: n.y },
 					data: { node: n },
 					selected: selectedItem?.kind === 'node' && selectedItem.item.id === n.id,
 					width: n.width,
@@ -174,9 +185,11 @@
 				};
 			});
 
-			setTimeout(() => {
-				flowFitView({ padding: 0.16, maxZoom: 1.15, duration: 250 });
-			}, 60);
+			if (!sameViewRefresh) {
+				setTimeout(() => {
+					flowFitView({ padding: 0.16, maxZoom: 1.15, duration: 250 });
+				}, 60);
+			}
 		}
 	});
 

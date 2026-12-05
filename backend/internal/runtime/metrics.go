@@ -269,7 +269,7 @@ func (s *Service) captureMetricTick(ctx context.Context, sampler *metricsSampler
 
 	containerToService := make(map[string]string, len(containers)*2)
 	for _, c := range containers {
-		svcID := strings.TrimSpace(c.Labels["io.gopod.service"])
+		svcID := serviceIDFromContainerLabels(c.Labels)
 		if svcID == "" {
 			continue
 		}
@@ -361,4 +361,17 @@ func (s *Service) captureMetricTick(ctx context.Context, sampler *metricsSampler
 	if err := s.metrics.RecordSamples(tickCtx, batch); err != nil {
 		log.Printf("[metrics] failed recording telemetry samples: %v", err)
 	}
+}
+
+func serviceIDFromContainerLabels(labels map[string]string) string {
+	if len(labels) == 0 {
+		return ""
+	}
+	if svcID := strings.TrimSpace(labels["io.gopod.service"]); svcID != "" {
+		return svcID
+	}
+	if svcID := strings.TrimSpace(labels["com.docker.compose.project"]); svcID != "" {
+		return svcID
+	}
+	return strings.TrimSpace(labels["io.podman.compose.project"])
 }

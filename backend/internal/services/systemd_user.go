@@ -116,6 +116,84 @@ func busManagerCall(ctx context.Context, method string, args ...interface{}) err
 	return call.Err
 }
 
+func busReloadAndWait(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	conn, err := dialUserBus()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	obj := conn.Object("org.freedesktop.systemd1", dbus.ObjectPath(systemdManagerPath))
+	if err := obj.CallWithContext(ctx, systemdManagerIFace+".Reload", 0).Err; err != nil {
+		return err
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		prop, pErr := obj.GetProperty(systemdManagerIFace + ".Reloading")
+		if pErr != nil {
+			return nil
+		}
+		if reloading, ok := prop.Value().(bool); !ok || !reloading {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+func busUnitJob(ctx context.Context, method, unit, mode string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	conn, err := dialUserBus()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	_ = conn.AddMatchSignalContext(ctx,
+		dbus.WithMatchObjectPath(dbus.ObjectPath(systemdManagerPath)),
+		dbus.WithMatchInterface(systemdManagerIFace),
+		dbus.WithMatchMember("JobRemoved"),
+	)
+	sigCh := make(chan *dbus.Signal, 32)
+	conn.Signal(sigCh)
+	defer conn.RemoveSignal(sigCh)
+
+	obj := conn.Object("org.freedesktop.systemd1", dbus.ObjectPath(systemdManagerPath))
+	var jobPath dbus.ObjectPath
+	if err := obj.CallWithContext(ctx, systemdManagerIFace+"."+method, 0, unit, mode).Store(&jobPath); err != nil {
+		return err
+	}
+	if jobPath == "" {
+		return nil
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s %s timed out waiting for systemd job: %w", method, unit, ctx.Err())
+		case sig := <-sigCh:
+			if sig == nil || sig.Name != systemdManagerIFace+".JobRemoved" || len(sig.Body) < 4 {
+				continue
+			}
+			removedPath, ok := sig.Body[1].(dbus.ObjectPath)
+			if !ok || removedPath != jobPath {
+				continue
+			}
+			result, _ := sig.Body[3].(string)
+			if result != "" && result != "done" && result != "skipped" {
+				return fmt.Errorf("systemd %s %s failed (job result: %s)", method, unit, result)
+			}
+			return nil
+		}
+	}
+}
+
 // busUnitState returns (loaded, activeState) for a unit via D-Bus.
 func busUnitState(ctx context.Context, unit string) (loaded bool, st SystemdUnitState) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -210,7 +288,7 @@ func (d *Deployer) systemctlUser(ctx context.Context, args ...string) (string, e
 	defer userBusMu.Unlock()
 	switch args[0] {
 	case "daemon-reload", "daemon-reexec":
-		return "", busManagerCall(ctx, "Reload")
+		return "", busReloadAndWait(ctx)
 	case "reset-failed":
 		if len(args) >= 2 {
 			for _, u := range args[1:] {
@@ -226,7 +304,7 @@ func (d *Deployer) systemctlUser(ctx context.Context, args ...string) (string, e
 			return "", fmt.Errorf("systemctl start: missing unit")
 		}
 		for _, u := range args[1:] {
-			if err := busManagerCall(ctx, "StartUnit", u, "replace"); err != nil {
+			if err := busUnitJob(ctx, "StartUnit", u, "replace"); err != nil {
 				return "", err
 			}
 		}
@@ -236,7 +314,7 @@ func (d *Deployer) systemctlUser(ctx context.Context, args ...string) (string, e
 			return "", fmt.Errorf("systemctl stop: missing unit")
 		}
 		for _, u := range args[1:] {
-			if err := busManagerCall(ctx, "StopUnit", u, "replace"); err != nil {
+			if err := busUnitJob(ctx, "StopUnit", u, "replace"); err != nil {
 				return "", err
 			}
 		}
@@ -246,7 +324,7 @@ func (d *Deployer) systemctlUser(ctx context.Context, args ...string) (string, e
 			return "", fmt.Errorf("systemctl restart: missing unit")
 		}
 		for _, u := range args[1:] {
-			if err := busManagerCall(ctx, "RestartUnit", u, "replace"); err != nil {
+			if err := busUnitJob(ctx, "RestartUnit", u, "replace"); err != nil {
 				return "", err
 			}
 		}

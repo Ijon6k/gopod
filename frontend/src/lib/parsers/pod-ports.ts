@@ -323,7 +323,7 @@ export function serializePodK8sYaml(
 			.replace(/[^a-z0-9-]+/g, '-')
 			.replace(/^-+|-+$/g, '') || 'pod-service';
 
-	let containerBlocks = '';
+	let containerBlocks: string;
 	if (members && members.length > 0) {
 		const blocks = members.map((m) => {
 			// Find host port bindings mapped to this member container's port

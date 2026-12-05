@@ -10,7 +10,16 @@ import (
 	"gopod/internal/auth"
 )
 
+const maxActiveStatsStreams int32 = 16
+
 func (h *Handler) handleStream(w http.ResponseWriter, r *http.Request) {
+	if h.activeStreams.Add(1) > maxActiveStatsStreams {
+		h.activeStreams.Add(-1)
+		http.Error(w, "Too many active telemetry streams", http.StatusTooManyRequests)
+		return
+	}
+	defer h.activeStreams.Add(-1)
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)

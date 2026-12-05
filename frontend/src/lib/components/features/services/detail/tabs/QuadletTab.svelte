@@ -52,7 +52,12 @@
 	function toBundle(map: Record<string, string>): string {
 		const entries = Object.entries(map);
 		if (entries.length <= 1) return entries[0]?.[1] ?? '';
-		return entries.map(([fname, content]) => `# File: ${fname}\n${content.trim()}`).join('\n---\n');
+		return entries
+			.map(([fname, content]) => {
+				const body = content.replace(/^#\s*File:.*\r?\n/i, '').trim();
+				return `# File: ${fname}\n${body}`;
+			})
+			.join('\n---\n');
 	}
 
 	async function loadPreview() {
@@ -228,14 +233,38 @@
 
 		try {
 			await dataStore.updateService(service);
-			await dataStore.deployService(service.id, 'promote-quadlet');
+			const dep = await dataStore.deployService(service.id, 'promote-quadlet');
 			toast.add({
-				title: 'Promoted to Systemd Quadlet',
-				description: `Workload ${service.name} is now supervised by the systemd user session.`,
-				variant: 'success'
+				title: 'Quadlet promotion started',
+				description: `Deploying and activating systemd Quadlet units for ${service.name}…`,
+				variant: 'info'
 			});
 			isPromotionReviewOpen = false;
 			loadedFor = '';
+			if (dep?.id) {
+				const deadline = Date.now() + 30000;
+				while (Date.now() < deadline) {
+					await new Promise((r) => setTimeout(r, 1500));
+					const cur = await api.services.getDeployment(dep.id).catch(() => null);
+					if (!cur || cur.status === 'building' || cur.status === 'deploying') continue;
+					await Promise.allSettled([dataStore.fetchInitialData(0), dataStore.refreshRuntime()]);
+					if (cur.status === 'success') {
+						toast.add({
+							title: 'Promoted to Systemd Quadlet',
+							description: `Workload ${service.name} is active under Quadlet supervision.`,
+							variant: 'success'
+						});
+					} else {
+						toast.add(
+							errorToastOptions(
+								'Promotion Deployment Failed',
+								`Status: ${cur.status}. Check deployment logs for details.`
+							)
+						);
+					}
+					break;
+				}
+			}
 		} catch (err: any) {
 			service.type = originalType;
 			service.runtimeTarget = originalTarget;

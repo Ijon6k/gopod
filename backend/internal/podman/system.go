@@ -88,8 +88,35 @@ func readHostMemInfo() (*HostMemoryInfo, error) {
 	return info, nil
 }
 
-// GetSystemInfo retrieves system & podman info.
+// GetSystemInfo retrieves system & podman info (cached for a 2s TTL so
+// concurrent dashboards/SSE streams collapse to one host probe per window).
 func (c *Client) GetSystemInfo(ctx context.Context) (*SystemInfo, error) {
+	ttl := c.sysInfoTTL
+	if ttl <= 0 {
+		ttl = 2 * time.Second
+	}
+
+	c.sysInfoMu.Lock()
+	defer c.sysInfoMu.Unlock()
+
+	if c.sysInfoCache != nil && time.Since(c.sysInfoCachedAt) < ttl {
+		cp := *c.sysInfoCache
+		return &cp, nil
+	}
+
+	info, err := c.getSystemInfoUncached(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if info != nil {
+		cp := *info
+		c.sysInfoCache = &cp
+		c.sysInfoCachedAt = time.Now()
+	}
+	return info, nil
+}
+
+func (c *Client) getSystemInfoUncached(ctx context.Context) (*SystemInfo, error) {
 	if c.httpClient != nil {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://d/"+c.libpodVersion()+"/libpod/info", nil)
 		if err == nil {

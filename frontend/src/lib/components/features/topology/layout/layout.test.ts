@@ -275,7 +275,74 @@ describe('computeTopologyStructureKey', () => {
 			...base,
 			services: [{ ...base.services[0], hostPort: 8080 }]
 		});
+		const k4 = computeTopologyStructureKey({
+			...base,
+			services: [{ ...base.services[0], runtimeTarget: 'quadlet', hostIp: '127.0.0.1' }]
+		});
+		const k5 = computeTopologyStructureKey({
+			...base,
+			domains: [{ ...base.domains[0], pathPrefix: '/api', containerPort: 3000 }]
+		});
 		expect(k1).not.toBe(k2);
 		expect(k1).not.toBe(k3);
+		expect(k1).not.toBe(k4);
+		expect(k1).not.toBe(k5);
+	});
+
+	it('keeps public WAN 0.0.0.0 port exposure visible even when a domain exists', () => {
+		const projects: any[] = [{ id: 'p1', name: 'my-app', status: 'running', cpu: 0, memory: 0 }];
+		const services: any[] = [
+			{
+				id: 's-both',
+				projectId: 'p1',
+				name: 'web',
+				type: 'application',
+				status: 'running',
+				port: 3000,
+				hostPort: 3000,
+				hostIp: '0.0.0.0'
+			}
+		];
+		const domains: any[] = [
+			{
+				id: 'd1',
+				projectId: 'p1',
+				serviceId: 's-both',
+				hostname: 'web.example.com',
+				tls: true,
+				status: 'active',
+				containerPort: 3000
+			}
+		];
+
+		const gGlobal = computeGlobalLayout({ projects, services, domains, server: baseServer });
+		expect(gGlobal.edges.some((e) => e.id === 'edge-caddy-svc-s-both')).toBeTrue();
+		expect(gGlobal.edges.some((e) => e.id === 'edge-wan-svc-s-both')).toBeTrue();
+
+		const gProj = computeProjectFocusLayout({
+			projectId: 'p1',
+			projects,
+			services,
+			containers: [
+				{
+					id: 'c1',
+					name: 's-both',
+					projectId: 'p1',
+					serviceId: 's-both',
+					image: 'nginx',
+					status: 'running',
+					cpu: 0,
+					memory: 0,
+					ports: '0.0.0.0:3000:3000/tcp',
+					labels: { 'io.gopod.project': 'p1', 'io.gopod.service': 's-both' }
+				}
+			],
+			pods: [],
+			domains,
+			volumes: [],
+			networks: [],
+			server: baseServer
+		});
+		expect(gProj.nodes.some((n) => n.type === 'port' && n.title === '0.0.0.0:3000')).toBeTrue();
 	});
 });

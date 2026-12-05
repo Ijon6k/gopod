@@ -38,9 +38,18 @@
 
 	// Query param support (e.g., /topology?project=aerochat)
 	let initialProject = page.url.searchParams.get('project');
+	let userSelectedView = $state(false);
 	let viewMode = $state(
 		initialProject && projects.some((p) => p.id === initialProject) ? initialProject : 'global'
 	);
+
+	// Sync ?project=<id> after hard refresh once projects store finishes loading asynchronously
+	$effect(() => {
+		if (!initialProject || userSelectedView) return;
+		if (viewMode !== initialProject && projects.some((p) => p.id === initialProject)) {
+			viewMode = initialProject;
+		}
+	});
 
 	let selectedItem: SelectedItem = $state(null);
 	let zoomPercent = $state(100);
@@ -79,6 +88,7 @@
 	let currentProject = $derived(projects.find((p) => p.id === viewMode));
 
 	function setViewMode(mode: string) {
+		userSelectedView = true;
 		viewMode = mode;
 		selectedItem = null;
 		if (mode === 'global') {

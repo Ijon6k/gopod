@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gopod/internal/auth"
@@ -21,6 +22,7 @@ type Handler struct {
 	// single-use and short-lived, so a flood of requests would otherwise just
 	// churn ticket state (memory + CPU) and bloat audit logs.
 	ticketLimiter *ipWindowLimiter
+	activeStreams atomic.Int32
 }
 
 // NewHandler creates a new runtime domain handler.

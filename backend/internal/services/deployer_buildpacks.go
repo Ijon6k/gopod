@@ -365,6 +365,8 @@ func (d *Deployer) ensureBuildKitHost(ctx context.Context, streamLine func(strin
 
 	runCmd := exec.CommandContext(ctx, "podman", "run", "-d",
 		"--name", buildkitContainerName,
+		"--memory", "512m",
+		"--cpus", "1.5",
 		"--restart", "unless-stopped",
 		"--security-opt", "seccomp=unconfined",
 		"--security-opt", "apparmor=unconfined",

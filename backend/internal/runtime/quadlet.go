@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
+
+	"github.com/godbus/dbus/v5"
 
 	"gopod/internal/podman"
 )
@@ -26,6 +29,76 @@ type QuadletUnit struct {
 	Path     string `json:"path"`     // full file path on disk
 	Status   string `json:"status"`   // "active", "inactive", "failed", "unmanaged"
 	Content  string `json:"content"`  // raw unit configuration
+}
+
+func systemdServiceUnitName(fileOrName, base string) string {
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(fileOrName)), ".pod") {
+		return fmt.Sprintf("%s-pod.service", base)
+	}
+	return fmt.Sprintf("%s.service", base)
+}
+
+func runtimeUserBusPath() string {
+	if p := strings.TrimSpace(os.Getenv("GOPOD_USER_BUS")); p != "" {
+		return p
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); xdg != "" {
+		return filepath.Join(xdg, "bus")
+	}
+	return fmt.Sprintf("/run/user/%d/bus", os.Getuid())
+}
+
+func runtimeBusReachable() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = ctx
+	conn, err := dbus.Connect(fmt.Sprintf("unix:path=%s", runtimeUserBusPath()))
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+func runtimeBusCall(ctx context.Context, method string, args ...interface{}) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	conn, err := dbus.Connect(fmt.Sprintf("unix:path=%s", runtimeUserBusPath()))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	obj := conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1")
+	return obj.CallWithContext(ctx, "org.freedesktop.systemd1.Manager."+method, 0, args...).Err
+}
+
+func runtimeBusUnitStatus(ctx context.Context, unit string) string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn, err := dbus.Connect(fmt.Sprintf("unix:path=%s", runtimeUserBusPath()))
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	obj := conn.Object("org.freedesktop.systemd1", "/org/freedesktop/systemd1")
+	var unitPath dbus.ObjectPath
+	if err := obj.CallWithContext(ctx, "org.freedesktop.systemd1.Manager.GetUnit", 0, unit).Store(&unitPath); err != nil || unitPath == "" {
+		return "inactive"
+	}
+	uObj := conn.Object("org.freedesktop.systemd1", unitPath)
+	prop, err := uObj.GetProperty("org.freedesktop.systemd1.Unit.ActiveState")
+	if err != nil {
+		return "inactive"
+	}
+	state, _ := prop.Value().(string)
+	switch state {
+	case "active":
+		return "active"
+	case "failed", "activating":
+		return state
+	default:
+		return "inactive"
+	}
 }
 
 // quadletSearchDirs returns directories scanned for Quadlet files.
@@ -48,17 +121,18 @@ func (s *Service) ListQuadlets(ctx context.Context) ([]QuadletUnit, error) {
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		hasSystemctl = true
 	}
+	hasUserBus := !hasSystemctl && runtimeBusReachable()
 
 	seen := make(map[string]bool)
 	var units []QuadletUnit
 	secretKeys := s.secretEnvKeys()
 
-	// Fetch the container list once (only when the systemctl fallback is
-	// actually needed): per-file calls were an O(N) round-trip + decode cost
-	// on every dashboard refresh.
+	// Fetch the container/pod lists once (only when the systemd fallback is needed).
 	var podmanContainers []podman.ContainerItem
-	if !hasSystemctl && s.client != nil {
+	var podmanPods []podman.PodItem
+	if !hasSystemctl && !hasUserBus && s.client != nil {
 		podmanContainers, _ = s.client.GetContainers(ctx)
+		podmanPods, _ = s.client.GetPods(ctx)
 	}
 
 	for _, dir := range quadletSearchDirs() {
@@ -97,7 +171,7 @@ func (s *Service) ListQuadlets(ctx context.Context) ([]QuadletUnit, error) {
 
 			fullPath := filepath.Join(dir, fileName)
 			baseName := strings.TrimSuffix(fileName, ext)
-			serviceUnit := fmt.Sprintf("%s.service", baseName)
+			serviceUnit := systemdServiceUnitName(fileName, baseName)
 
 			contentBytes, _ := os.ReadFile(fullPath)
 			content := maskEnvironmentValues(string(contentBytes), secretKeys)
@@ -113,10 +187,23 @@ func (s *Service) ListQuadlets(ctx context.Context) ([]QuadletUnit, error) {
 					status = "failed"
 				} else if st == "activating" {
 					status = "activating"
-				} else if st == "inactive" {
-					status = "inactive"
 				} else {
 					status = "inactive"
+				}
+			} else if hasUserBus {
+				if st := runtimeBusUnitStatus(ctx, serviceUnit); st != "" {
+					status = st
+				}
+			} else if unitType == "pod" && podmanPods != nil {
+				for _, p := range podmanPods {
+					if p.Name == baseName || p.Name == "pod_"+baseName {
+						if strings.EqualFold(p.Status, "running") {
+							status = "active"
+						} else {
+							status = "inactive"
+						}
+						break
+					}
 				}
 			} else if podmanContainers != nil {
 				// Fallback: consult the cached container list (fetched once
@@ -180,13 +267,13 @@ func validateQuadletName(name string) (string, error) {
 	return base, nil
 }
 
-// StartQuadlet starts a quadlet unit via systemctl or podman container.
+// StartQuadlet starts a quadlet unit via systemctl, D-Bus user bus, or podman.
 func (s *Service) StartQuadlet(ctx context.Context, name string) error {
 	base, err := validateQuadletName(name)
 	if err != nil {
 		return err
 	}
-	serviceUnit := fmt.Sprintf("%s.service", base)
+	serviceUnit := systemdServiceUnitName(name, base)
 
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		cmd := exec.CommandContext(ctx, "systemctl", "--user", "start", serviceUnit)
@@ -195,21 +282,29 @@ func (s *Service) StartQuadlet(ctx context.Context, name string) error {
 		}
 		return nil
 	}
+	if runtimeBusReachable() {
+		return runtimeBusCall(ctx, "StartUnit", serviceUnit, "replace")
+	}
 
-	// Fallback to Podman start if container exists
 	if s.client != nil {
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(name)), ".pod") {
+			if err := s.client.StartPod(ctx, base); err == nil {
+				return nil
+			}
+			return s.client.StartPod(ctx, "pod_"+base)
+		}
 		return s.client.StartContainer(ctx, base)
 	}
 	return fmt.Errorf("systemctl not available on host to control %s", serviceUnit)
 }
 
-// StopQuadlet stops a quadlet unit via systemctl and podman.
+// StopQuadlet stops a quadlet unit via systemctl, D-Bus user bus, and podman.
 func (s *Service) StopQuadlet(ctx context.Context, name string) error {
 	base, err := validateQuadletName(name)
 	if err != nil {
 		return err
 	}
-	serviceUnit := fmt.Sprintf("%s.service", base)
+	serviceUnit := systemdServiceUnitName(name, base)
 
 	var stopErr error
 	if _, err := exec.LookPath("systemctl"); err == nil {
@@ -217,24 +312,30 @@ func (s *Service) StopQuadlet(ctx context.Context, name string) error {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			stopErr = fmt.Errorf("systemctl stop error: %s (%w)", strings.TrimSpace(string(out)), err)
 		}
+	} else if runtimeBusReachable() {
+		stopErr = runtimeBusCall(ctx, "StopUnit", serviceUnit, "replace")
 	}
 
-	// Also ensure Podman container is stopped
 	if s.client != nil {
-		_ = s.client.StopContainer(ctx, base)
-		_ = s.client.StopContainer(ctx, fmt.Sprintf("systemd-%s", base))
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(name)), ".pod") {
+			_ = s.client.StopPod(ctx, base)
+			_ = s.client.StopPod(ctx, "pod_"+base)
+		} else {
+			_ = s.client.StopContainer(ctx, base)
+			_ = s.client.StopContainer(ctx, fmt.Sprintf("systemd-%s", base))
+		}
 	}
 
 	return stopErr
 }
 
-// RestartQuadlet restarts a quadlet unit via systemctl.
+// RestartQuadlet restarts a quadlet unit via systemctl, D-Bus user bus, or podman.
 func (s *Service) RestartQuadlet(ctx context.Context, name string) error {
 	base, err := validateQuadletName(name)
 	if err != nil {
 		return err
 	}
-	serviceUnit := fmt.Sprintf("%s.service", base)
+	serviceUnit := systemdServiceUnitName(name, base)
 
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		cmd := exec.CommandContext(ctx, "systemctl", "--user", "restart", serviceUnit)
@@ -243,15 +344,24 @@ func (s *Service) RestartQuadlet(ctx context.Context, name string) error {
 		}
 		return nil
 	}
+	if runtimeBusReachable() {
+		return runtimeBusCall(ctx, "RestartUnit", serviceUnit, "replace")
+	}
 
 	if s.client != nil {
+		if strings.HasSuffix(strings.ToLower(strings.TrimSpace(name)), ".pod") {
+			if err := s.client.RestartPod(ctx, base); err == nil {
+				return nil
+			}
+			return s.client.RestartPod(ctx, "pod_"+base)
+		}
 		_ = s.client.StopContainer(ctx, base)
 		return s.client.StartContainer(ctx, base)
 	}
 	return fmt.Errorf("systemctl not available on host to control %s", serviceUnit)
 }
 
-// ReloadQuadlets executes systemctl --user daemon-reload.
+// ReloadQuadlets executes systemctl --user daemon-reload (or D-Bus Reload).
 func (s *Service) ReloadQuadlets(ctx context.Context) error {
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		cmd := exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload")
@@ -259,6 +369,9 @@ func (s *Service) ReloadQuadlets(ctx context.Context) error {
 			return fmt.Errorf("daemon-reload error: %s (%w)", strings.TrimSpace(string(out)), err)
 		}
 		return nil
+	}
+	if runtimeBusReachable() {
+		return runtimeBusCall(ctx, "Reload")
 	}
 	return fmt.Errorf("systemctl not available (containerized runtime: unit files are mounted to host ~/.config/containers/systemd/)")
 }

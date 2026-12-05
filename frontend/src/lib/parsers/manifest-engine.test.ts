@@ -38,9 +38,9 @@ spec:
           COUNT=1
           while true; do
             cat <<EOF > /usr/share/nginx/html/index.html
-            <html><body>Test \$COUNT</body></html>
+            <html><body>Test $COUNT</body></html>
             EOF
-            COUNT=\$((COUNT + 1))
+            COUNT=$((COUNT + 1))
             sleep 2
           done
       volumeMounts:

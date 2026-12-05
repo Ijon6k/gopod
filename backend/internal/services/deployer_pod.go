@@ -570,6 +570,7 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 	ports := extractPodPorts(s)
 	desiredSet := portBindingSet(ports)
 	logLine(fmt.Sprintf("🔍 Desired pod ports for '%s': %v", podName, ports))
+	recreated := false
 
 	if d.podmanClient != nil {
 		_ = d.podmanClient.EnsureNetwork(ctx, "gopod-net")
@@ -657,6 +658,7 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 		}
 
 		if err != nil || existing == nil || needsRecreate {
+			recreated = true
 			if existing != nil && needsRecreate {
 				logLine(fmt.Sprintf("🔄 Port bindings changed, recreating Podman Pod '%s' with ports %v...", podName, ports))
 				_ = d.podmanClient.DeletePod(ctx, podName, true)
@@ -739,6 +741,7 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 		ContainerName: podName,
 		CommitMessage: fmt.Sprintf("Pod active: %s", podName),
 		Version:       "pod",
+		PodRecreated:  recreated,
 	}, nil
 }
 

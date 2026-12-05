@@ -92,11 +92,18 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		}
 	}
 
-	// 5. Write unit files to disk
+	// 5. Write unit files to disk in deterministic order
 	var primaryServiceName string
 	var podMemberServices []string
 
-	for fname, uContent := range files {
+	fileNames := make([]string, 0, len(files))
+	for fname := range files {
+		fileNames = append(fileNames, fname)
+	}
+	sort.Strings(fileNames)
+
+	for _, fname := range fileNames {
+		uContent := files[fname]
 		// Local data backup. Unit files embed real env values, so they stay
 		// owner-only; chmod also fixes files written by older builds.
 		backupPath := filepath.Join(quadletDir, fname)
@@ -134,40 +141,47 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		fmt.Sprintf("Quadlet units written for service '%s': %d file(s), primary %s", s.Name, len(files), primaryServiceName),
 		map[string]any{"service": s.Name, "files": len(files), "primary": primaryServiceName, "dir": systemdQuadletDir})
 
-	// 6. Pull image first with streaming progress
-	mainImage := s.Image
-	for _, uContent := range files {
-		p := ParseQuadlet(uContent)
-		if p.Image != "" {
-			mainImage = p.Image
-			break
+	// 6. Pull all unique container images across units first with streaming progress
+	var mainImages []string
+	seenImgs := map[string]bool{}
+	for _, fname := range fileNames {
+		p := ParseQuadlet(files[fname])
+		if p.Image != "" && !seenImgs[p.Image] {
+			seenImgs[p.Image] = true
+			mainImages = append(mainImages, p.Image)
 		}
 	}
-	if mainImage == "" {
-		mainImage = "docker.io/library/nginx:alpine"
+	if len(mainImages) == 0 {
+		fallbackImg := strings.TrimSpace(s.Image)
+		if fallbackImg == "" {
+			fallbackImg = "docker.io/library/nginx:alpine"
+		}
+		mainImages = append(mainImages, fallbackImg)
 	}
+	mainImage := mainImages[0]
 
-	// Smart Image Cache Check: avoid redundant remote pulls when image exists locally
-	hasImage := false
-	if d.podmanClient != nil {
-		chkCmd := exec.CommandContext(ctx, "podman", "image", "exists", mainImage)
-		d.setupCmdEnv(chkCmd)
-		if err := chkCmd.Run(); err == nil {
-			hasImage = true
-		}
+	reg := d.resolveRegistry(ctx, s)
+	if reg != nil {
+		logLine(fmt.Sprintf("🔑 Authenticating with registry '%s' (%s)...", reg.Name, reg.Username))
 	}
-
-	shouldPull := !hasImage || trigger == "pull" || trigger == "force-pull" || trigger == "update"
-	if shouldPull {
-		logLine(fmt.Sprintf("📦 Pulling container image '%s'...", mainImage))
-		reg := d.resolveRegistry(ctx, s)
-		if reg != nil {
-			logLine(fmt.Sprintf("🔑 Authenticating with registry '%s' (%s)...", reg.Name, reg.Username))
+	for _, img := range mainImages {
+		hasImage := false
+		if d.podmanClient != nil {
+			chkCmd := exec.CommandContext(ctx, "podman", "image", "exists", img)
+			d.setupCmdEnv(chkCmd)
+			if err := chkCmd.Run(); err == nil {
+				hasImage = true
+			}
 		}
-		// Pull failures are non-fatal: a locally cached image can still run.
-		_ = d.pullImage(ctx, mainImage, reg, logLine)
-	} else {
-		logLine(fmt.Sprintf("⚡ Container image '%s' is cached locally. Reusing existing image.", mainImage))
+
+		shouldPull := !hasImage || trigger == "pull" || trigger == "force-pull" || trigger == "update"
+		if shouldPull {
+			logLine(fmt.Sprintf("📦 Pulling container image '%s'...", img))
+			// Pull failures are non-fatal: a locally cached image can still run.
+			_ = d.pullImage(ctx, img, reg, logLine)
+		} else {
+			logLine(fmt.Sprintf("⚡ Container image '%s' is cached locally. Reusing existing image.", img))
+		}
 	}
 
 	// 7. Reload systemd daemon and activate service (native binary or

@@ -65,6 +65,13 @@ type Client struct {
 	versionMu  sync.Mutex
 	negotiated string
 	lastFailed time.Time
+
+	// Short TTL cache for GetSystemInfo so concurrent SSE streams & polling
+	// collapse to at most one Podman info probe per TTL window.
+	sysInfoMu       sync.Mutex
+	sysInfoCache    *SystemInfo
+	sysInfoCachedAt time.Time
+	sysInfoTTL      time.Duration
 }
 
 // NewClient creates a new Podman client discovering available sockets.

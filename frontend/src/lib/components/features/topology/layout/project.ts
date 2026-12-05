@@ -246,11 +246,14 @@ export function computeProjectFocusLayout({
 
 		for (const parsed of parseContainerPorts(c.ports)) {
 			const key = `${parsed.hostIp}:${parsed.hostPort}`;
-			const isDomainPort = projDomains.some(
-				(d) =>
-					d.serviceId === containerOwnerId &&
-					(d.containerPort === parsed.containerPort || d.containerPort === parsed.hostPort)
-			);
+			const isLoopback = parsed.hostIp === '127.0.0.1' || parsed.hostIp === '::1';
+			const isDomainPort =
+				isLoopback &&
+				projDomains.some(
+					(d) =>
+						d.serviceId === containerOwnerId &&
+						(d.containerPort === parsed.containerPort || d.containerPort === parsed.hostPort)
+				);
 
 			if (!seenPortKeys.has(key) && !isDomainPort && parsed.hostPort > 0) {
 				seenPortKeys.add(key);
@@ -272,7 +275,8 @@ export function computeProjectFocusLayout({
 			if (directPorts.some((p) => p.serviceId === svc.id)) return;
 			const hostIp = svc.hostIp?.trim() || '0.0.0.0';
 			const key = `${hostIp}:${svc.hostPort}`;
-			const isDomainPort = projDomains.some((d) => d.serviceId === svc.id);
+			const isLoopback = hostIp === '127.0.0.1' || hostIp === '::1';
+			const isDomainPort = isLoopback && projDomains.some((d) => d.serviceId === svc.id);
 			if (!seenPortKeys.has(key) && !isDomainPort) {
 				seenPortKeys.add(key);
 				const targetId = serviceToFirstContainerMap.get(svc.id);

@@ -120,7 +120,7 @@ func (s *Service) StartUpdate(ctx context.Context, requestedTag, channel string,
 			}
 			s.writeStatus(failSt)
 			if s.notifier != nil {
-				s.notifier.NotifyAsync("deploy_failed", "GOPOD Update Failed",
+				s.notifier.NotifyAsync("deploy.failed", "GOPOD Update Failed",
 					fmt.Sprintf("Update to %s failed: %s", cleanTag, execErr.Error()),
 					map[string]string{"target": fullImage, "mode": string(self.Mode)})
 			}
@@ -293,10 +293,7 @@ while [ "$i" -lt 25 ]; do
 done
 
 if [ "$healthy" != "1" ]; then
-  state=$(podman inspect --format '{{.State.Running}}' "$OLD_NAME" 2>/dev/null || echo "false")
-  if [ "$state" != "true" ]; then
-    cleanup_fail
-  fi
+  cleanup_fail
 fi
 
 podman rm -f "$BACKUP_NAME" >/dev/null 2>&1 || true

@@ -46,6 +46,7 @@ type DeployResult struct {
 	CommitMessage string
 	Image         string
 	Version       string
+	PodRecreated  bool
 }
 
 // Deployer manages container lifecycle, rolling updates, compose stacks, and source builds.

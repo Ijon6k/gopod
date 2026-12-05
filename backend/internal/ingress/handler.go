@@ -102,6 +102,36 @@ func (h *Handler) ensureDomainAccess(w http.ResponseWriter, r *http.Request, id 
 	return existing, true
 }
 
+func (h *Handler) ensureTargetContainerAccess(w http.ResponseWriter, r *http.Request, serviceID, targetContainer string) bool {
+	if h.middleware == nil || h.middleware.IsAdmin(r) {
+		return true
+	}
+	target := strings.TrimSpace(targetContainer)
+	if target == "" {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimPrefix(target, "/"))
+	switch lower {
+	case "gopod", "gopod-caddy", "gopod-buildkit", "gopod-dev", "gopod-caddy-dev", "pod_gopod",
+		"127.0.0.1", "localhost", "::1", "[::1]":
+		httputil.WriteError(w, http.StatusForbidden, "Target container requires administrator privileges")
+		return false
+	}
+	if target == strings.TrimSpace(serviceID) {
+		return true
+	}
+	if h.service == nil {
+		httputil.WriteError(w, http.StatusForbidden, "Access to target container denied")
+		return false
+	}
+	meta, err := h.service.ResolveServiceMeta(r.Context(), target)
+	if err != nil || meta == nil || !h.middleware.CanAccessService(r, meta.ProjectID, meta.ID) {
+		httputil.WriteError(w, http.StatusForbidden, "Access to target container denied")
+		return false
+	}
+	return true
+}
+
 func (h *Handler) handleListDomains(w http.ResponseWriter, r *http.Request) {
 	projectID := r.URL.Query().Get("projectId")
 	if projectID != "" && h.middleware != nil && !h.middleware.CanAccessProject(r, projectID) {
@@ -141,6 +171,9 @@ func (h *Handler) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusForbidden, "Access to project or service denied")
 		return
 	}
+	if !h.ensureTargetContainerAccess(w, r, p.ServiceID, p.TargetContainer) {
+		return
+	}
 
 	created, err := h.service.CreateDomain(r.Context(), p.toDomain())
 	if err != nil {
@@ -170,6 +203,9 @@ func (h *Handler) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.middleware != nil && !h.middleware.CanAccessService(r, d.ProjectID, d.ServiceID) {
 		httputil.WriteError(w, http.StatusForbidden, "Access to service denied")
+		return
+	}
+	if !h.ensureTargetContainerAccess(w, r, d.ServiceID, d.TargetContainer) {
 		return
 	}
 

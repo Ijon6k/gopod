@@ -43,7 +43,19 @@ func resolveBuildContextDir(tmpDir, buildPath string) (string, error) {
 	if err != nil || !info.IsDir() {
 		return "", fmt.Errorf("build root directory %q does not exist in repository", buildPath)
 	}
-	return target, nil
+	resolvedBase, err := filepath.EvalSymlinks(baseAbs)
+	if err != nil {
+		return "", fmt.Errorf("resolve build directory: %w", err)
+	}
+	resolvedTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return "", fmt.Errorf("build root directory %q could not be resolved", buildPath)
+	}
+	resolvedRel, err := filepath.Rel(resolvedBase, resolvedTarget)
+	if err != nil || resolvedRel == ".." || strings.HasPrefix(resolvedRel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("invalid build root path %q: symlink escapes repository root", buildPath)
+	}
+	return resolvedTarget, nil
 }
 
 // buildImageForService builds an OCI image into Podman's local store according
@@ -326,10 +338,10 @@ func (d *Deployer) ensureBuildKitHost(ctx context.Context, streamLine func(strin
 		absData = dataDir
 	}
 	sockDir := filepath.Join(absData, "buildkit")
-	if err := os.MkdirAll(sockDir, 0777); err != nil {
+	if err := os.MkdirAll(sockDir, 0700); err != nil {
 		return "", fmt.Errorf("create buildkit socket dir: %w", err)
 	}
-	_ = os.Chmod(sockDir, 0777)
+	_ = os.Chmod(sockDir, 0700)
 	sockPath := filepath.Join(sockDir, "buildkitd.sock")
 	addr := "unix://" + sockPath
 
@@ -461,23 +473,50 @@ func resolvePublishDir(buildCtx, raw string) (string, error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("invalid publish directory %q: escapes build context", raw)
 	}
+	resolvedCtx, err := filepath.EvalSymlinks(buildCtx)
+	if err != nil {
+		return "", fmt.Errorf("resolve build context: %w", err)
+	}
 	if info, err := os.Stat(target); err == nil && info.IsDir() {
-		return target, nil
+		resolvedTarget, err := filepath.EvalSymlinks(target)
+		if err != nil {
+			return "", fmt.Errorf("invalid publish directory %q: could not resolve path", raw)
+		}
+		resolvedRel, err := filepath.Rel(resolvedCtx, resolvedTarget)
+		if err != nil || resolvedRel == ".." || strings.HasPrefix(resolvedRel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("invalid publish directory %q: symlink escapes build context", raw)
+		}
+		return resolvedTarget, nil
 	}
 	// If default "dist" doesn't exist in a plain HTML repo, fall back cleanly to buildCtx
 	// when index.html is present at root.
 	if clean == "dist" {
-		if _, err := os.Stat(filepath.Join(buildCtx, "index.html")); err == nil {
-			return buildCtx, nil
+		indexPath := filepath.Join(buildCtx, "index.html")
+		if _, err := os.Stat(indexPath); err == nil {
+			resolvedIndex, rErr := filepath.EvalSymlinks(indexPath)
+			if rErr == nil {
+				idxRel, relErr := filepath.Rel(resolvedCtx, resolvedIndex)
+				if relErr == nil && idxRel != ".." && !strings.HasPrefix(idxRel, ".."+string(filepath.Separator)) {
+					return resolvedCtx, nil
+				}
+			}
 		}
 	}
 	return "", fmt.Errorf("publish directory %q not found in repository", raw)
 }
 
 func copyDirContents(src, dst string) error {
+	resolvedSrc, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return fmt.Errorf("resolve static publish source: %w", err)
+	}
 	return filepath.WalkDir(src, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			relSym, _ := filepath.Rel(src, path)
+			return fmt.Errorf("symlink %q is not permitted in static publish directory", relSym)
 		}
 		rel, err := filepath.Rel(src, path)
 		if err != nil {
@@ -488,6 +527,14 @@ func copyDirContents(src, dst string) error {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		resolvedPath, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return err
+		}
+		resolvedRel, err := filepath.Rel(resolvedSrc, resolvedPath)
+		if err != nil || resolvedRel == ".." || strings.HasPrefix(resolvedRel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("path %q escapes static publish source directory", rel)
 		}
 		target := filepath.Join(dst, rel)
 		if entry.IsDir() {
@@ -500,4 +547,3 @@ func copyDirContents(src, dst string) error {
 		return os.WriteFile(target, data, 0644)
 	})
 }
-

@@ -9,6 +9,7 @@ import (
 
 type terminalTicket struct {
 	containerID string
+	isAdmin     bool
 	expiresAt   time.Time
 }
 
@@ -29,8 +30,14 @@ func NewTerminalTicketManager(ttl time.Duration) *TerminalTicketManager {
 	return tm
 }
 
-// IssueTicket issues a short-lived single-use ticket for the specified container.
+// IssueTicket issues a short-lived single-use ticket for a non-admin caller.
 func (m *TerminalTicketManager) IssueTicket(containerID string) (string, error) {
+	return m.IssueTicketWithRole(containerID, false)
+}
+
+// IssueTicketWithRole issues a short-lived single-use ticket recording whether
+// the requester holds admin privileges.
+func (m *TerminalTicketManager) IssueTicketWithRole(containerID string, isAdmin bool) (string, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
@@ -41,6 +48,7 @@ func (m *TerminalTicketManager) IssueTicket(containerID string) (string, error) 
 	defer m.mu.Unlock()
 	m.tickets[ticket] = terminalTicket{
 		containerID: containerID,
+		isAdmin:     isAdmin,
 		expiresAt:   time.Now().Add(m.ttl),
 	}
 	return ticket, nil
@@ -48,19 +56,26 @@ func (m *TerminalTicketManager) IssueTicket(containerID string) (string, error) 
 
 // ValidateAndConsume validates the ticket and removes it immediately (single-use).
 func (m *TerminalTicketManager) ValidateAndConsume(ticket, containerID string) bool {
+	ok, _ := m.ValidateAndConsumeWithRole(ticket, containerID)
+	return ok
+}
+
+// ValidateAndConsumeWithRole validates the ticket, removes it immediately, and
+// returns whether it was valid along with the issuer's admin flag.
+func (m *TerminalTicketManager) ValidateAndConsumeWithRole(ticket, containerID string) (bool, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	t, exists := m.tickets[ticket]
 	if !exists {
-		return false
+		return false, false
 	}
 	delete(m.tickets, ticket) // single-use: consumed immediately
 
 	if time.Now().After(t.expiresAt) {
-		return false
+		return false, false
 	}
-	return t.containerID == containerID || containerID == ""
+	return t.containerID == containerID || containerID == "", t.isAdmin
 }
 
 func (m *TerminalTicketManager) cleanupLoop() {

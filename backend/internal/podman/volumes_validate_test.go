@@ -73,4 +73,17 @@ func TestValidateVolumeSource(t *testing.T) {
 	if err := ValidateVolumeSource("/var/www/html"); err != nil {
 		t.Errorf("ordinary path /var/www/html unexpectedly rejected: %v", err)
 	}
+	// Control-plane data & Quadlet paths must be rejected.
+	for _, blocked := range []string{
+		"/app/data",
+		"/app/data/gopod.db",
+		"/home/user/.local/share/gopod",
+		"/home/user/.local/share/gopod/keys",
+		"/home/user/.config/containers/systemd",
+		"/home/user/.config/gopod/caddy",
+	} {
+		if err := ValidateVolumeSource(blocked); err == nil {
+			t.Errorf("control-plane path %q unexpectedly accepted", blocked)
+		}
+	}
 }

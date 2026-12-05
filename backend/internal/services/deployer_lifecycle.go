@@ -27,7 +27,6 @@ func (d *Deployer) StartService(ctx context.Context, s Service) error {
 			for _, cand := range cands {
 				if out, err := d.systemctlUser(ctx, "start", cand); err == nil {
 					started = true
-					break
 				} else {
 					log.Printf("[DEBUG] systemctl start %s: %s (%v)", cand, strings.TrimSpace(out), err)
 				}
@@ -127,21 +126,27 @@ func (d *Deployer) StopService(ctx context.Context, s Service) error {
 			}
 		}
 		if d.podmanClient != nil {
-			if parsed.Pod != "" {
-				_ = d.podmanClient.StopPod(ctx, parsed.Pod)
-				_ = d.podmanClient.StopPod(ctx, fmt.Sprintf("pod_%s", parsed.Pod))
+			canonicalPod := PodNameForService(s)
+			pods, _ := d.podmanClient.GetPods(ctx)
+			for _, p := range pods {
+				if podOwnedBy(p, s) || p.Name == canonicalPod {
+					_ = d.podmanClient.StopPod(ctx, p.Name)
+					continue
+				}
+				if parsed.Pod != "" && (p.Name == strings.TrimSuffix(parsed.Pod, ".pod") || p.Name == PodNameFor(parsed.Pod)) && podLegacyCandidateOwned(p, s) {
+					_ = d.podmanClient.StopPod(ctx, p.Name)
+				}
 			}
-			_ = d.podmanClient.StopPod(ctx, s.ID)
-			_ = d.podmanClient.StopPod(ctx, s.Name)
-			_ = d.podmanClient.StopPod(ctx, unitName)
-			_ = d.podmanClient.StopPod(ctx, fmt.Sprintf("pod_%s", unitName))
+			if s.Type == "pod" || s.RuntimeTarget == "pod" || parsed.Pod != "" {
+				_ = d.podmanClient.StopPod(ctx, canonicalPod)
+			}
 
-			if parsed.ContainerName != "" {
-				_ = d.podmanClient.StopContainer(ctx, parsed.ContainerName)
+			containers, _ := d.podmanClient.GetContainers(ctx)
+			for _, c := range containers {
+				if containerOwnedBy(c, s) {
+					_ = d.podmanClient.StopContainer(ctx, c.ID)
+				}
 			}
-			_ = d.podmanClient.StopContainer(ctx, s.ID)
-			_ = d.podmanClient.StopContainer(ctx, unitName)
-			_ = d.podmanClient.StopContainer(ctx, fmt.Sprintf("systemd-%s", unitName))
 		}
 		return nil
 	}
@@ -191,14 +196,18 @@ func (d *Deployer) StopService(ctx context.Context, s Service) error {
 
 // RestartService restarts running containers or units for the service workload.
 func (d *Deployer) RestartService(ctx context.Context, s Service) error {
-	if s.Type == "quadlet" || s.RuntimeTarget == "quadlet" || (s.Type != "compose" && strings.TrimSpace(s.QuadletConfig) != "") {
+	if s.Type == "quadlet" || s.RuntimeTarget == "quadlet" || (s.Type != "compose" && strings.TrimSpace(s.QuadletConfig) != "" && strings.TrimSpace(s.ComposeYaml) == "") {
 		unitName := QuadletUnitName(s)
 		cands := getQuadletCandidateUnitNames(s, unitName)
 		if d.hasUserManager() {
+			restarted := false
 			for _, cand := range cands {
 				if _, err := d.systemctlUser(ctx, "restart", cand); err == nil {
-					return nil
+					restarted = true
 				}
+			}
+			if restarted {
+				return nil
 			}
 		}
 	}

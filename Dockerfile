@@ -12,7 +12,7 @@ COPY frontend ./
 RUN bun run build
 
 # Stage 2: Build Golang Single Binary
-FROM docker.io/library/golang:alpine AS backend-builder
+FROM docker.io/library/golang:1.27-alpine AS backend-builder
 WORKDIR /app/backend
 
 RUN apk add --no-cache git

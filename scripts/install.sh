@@ -1642,6 +1642,13 @@ task_generate_manifests() {
     # Compose manifest is only generated for the container deployment shape;
     # quadlet modes manage state through systemd units instead.
     if [ "$RUN_MODE" = "container" ]; then
+    local COMPOSE_BUS_ENV=""
+    local COMPOSE_BUS_VOL=""
+    if [ "$USER_UID" -ne 0 ] && [ -S "/run/user/${USER_UID}/bus" ]; then
+        COMPOSE_BUS_ENV="      - GOPOD_USER_BUS=/run/host-run/bus"
+        COMPOSE_BUS_VOL="      - \"/run/user/${USER_UID}/bus:/run/host-run/bus\""
+    fi
+
     # Generate Podman Compose manifest (dual networks: control plane isolated
     # from tenant gopod-net; Caddy bridges both).
     cat <<EOF > "${GOPOD_CONFIG}/compose.yml"
@@ -1656,15 +1663,19 @@ services:
       - CONTAINER_HOST=unix:///run/podman/podman.sock
       - DOCKER_HOST=unix:///run/podman/podman.sock
       - GOPOD_DB_PATH=/app/data/gopod.db
+      - HOST_DATA_DIR=${GOPOD_DATA}/data
       - CADDY_ADMIN_URL=unix:///run/gopod-caddy/admin.sock
       - TRUSTED_PROXIES=127.0.0.1/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
-    volumes:
+${COMPOSE_BUS_ENV:+${COMPOSE_BUS_ENV}
+}    volumes:
       - "${DETECTED_SOCKET}:/run/podman/podman.sock:z"
       - "${GOPOD_DATA}/data:/app/data:Z"
       - "${GOPOD_DATA}/logs:/var/log/caddy:z"
       - "${GOPOD_DATA}/caddy-admin:/run/gopod-caddy:z"
       - "${GOPOD_CONFIG}/caddy:/root/.config/gopod/caddy:z"
-    networks:
+      - "${QUADLET_DIR}:/root/.config/containers/systemd:z"
+${COMPOSE_BUS_VOL:+${COMPOSE_BUS_VOL}
+}    networks:
       - gopod-internal
     security_opt:
       - label=disable
@@ -1793,8 +1804,10 @@ AutoUpdate=registry
 Environment=PORT=8085
 Environment=PODMAN_SOCKET=/run/podman/podman.sock
 Environment=GOPOD_DB_PATH=/app/data/gopod.db
+Environment=HOST_DATA_DIR=${GOPOD_DATA}/data
 Environment=CADDY_ADMIN_URL=unix:///run/gopod-caddy/admin.sock
 Environment=TRUSTED_PROXIES=127.0.0.1/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+SecurityLabelDisable=true
 EOF
 
     if [ "$RUN_MODE" = "quadlet-pod" ]; then
@@ -1890,6 +1903,10 @@ start_compose() {
     else
         podman network create gopod-internal 2>/dev/null || true
         podman network create gopod-net 2>/dev/null || true
+        local BUS_ARGS=()
+        if [ "$USER_UID" -ne 0 ] && [ -S "/run/user/${USER_UID}/bus" ]; then
+            BUS_ARGS+=(-e "GOPOD_USER_BUS=/run/host-run/bus" -v "/run/user/${USER_UID}/bus:/run/host-run/bus")
+        fi
         # Bare-metal fallback: two independent containers sharing internal bridge network
         # and socket bind-mount. Port 8085 is NOT published to host (Caddy ingress only).
         podman run -d --name gopod \
@@ -1898,6 +1915,7 @@ start_compose() {
             -e PORT=8085 \
             -e PODMAN_SOCKET=/run/podman/podman.sock \
             -e GOPOD_DB_PATH=/app/data/gopod.db \
+            -e HOST_DATA_DIR="${GOPOD_DATA}/data" \
             -e CADDY_ADMIN_URL=unix:///run/gopod-caddy/admin.sock \
             -e TRUSTED_PROXIES=127.0.0.1/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 \
             -v "${DETECTED_SOCKET}:/run/podman/podman.sock:z" \
@@ -1905,6 +1923,8 @@ start_compose() {
             -v "${GOPOD_DATA}/logs:/var/log/caddy:z" \
             -v "${GOPOD_DATA}/caddy-admin:/run/gopod-caddy:z" \
             -v "${GOPOD_CONFIG}/caddy:/root/.config/gopod/caddy:z" \
+            -v "${QUADLET_DIR}:/root/.config/containers/systemd:z" \
+            "${BUS_ARGS[@]}" \
             --security-opt label=disable \
             "${GOPOD_IMAGE}"
 

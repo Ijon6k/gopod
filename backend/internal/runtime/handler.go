@@ -115,11 +115,28 @@ func (h *Handler) handleSystem(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, info)
 }
 
+func isControlPlaneName(name string) bool {
+	clean := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(name), "/"))
+	switch clean {
+	case "gopod", "gopod-caddy", "gopod-buildkit", "gopod-dev", "gopod-caddy-dev", "pod_gopod":
+		return true
+	default:
+		return false
+	}
+}
+
 func (h *Handler) canAccessContainerLabels(r *http.Request, labels map[string]string) bool {
 	if h.middleware == nil {
 		return true
 	}
 	if h.middleware.HasPermission(r, auth.PermissionAccessRuntime) {
+		return true
+	}
+	return h.canAccessContainerLabelsScoped(r, labels)
+}
+
+func (h *Handler) canAccessContainerLabelsScoped(r *http.Request, labels map[string]string) bool {
+	if h.middleware == nil || h.middleware.IsAdmin(r) {
 		return true
 	}
 	if len(labels) == 0 {
@@ -131,6 +148,90 @@ func (h *Handler) canAccessContainerLabels(r *http.Request, labels map[string]st
 		return false
 	}
 	return h.middleware.CanAccessService(r, projID, svcID)
+}
+
+func (h *Handler) ensureContainerMutationAccess(w http.ResponseWriter, r *http.Request, id string, allowServiceID bool) bool {
+	if h.middleware == nil || h.middleware.IsAdmin(r) {
+		return true
+	}
+	if isControlPlaneName(id) {
+		httputil.WriteError(w, http.StatusForbidden, "Control-plane container access requires administrator privileges")
+		return false
+	}
+	if h.service == nil || h.service.Client() == nil {
+		httputil.WriteError(w, http.StatusForbidden, "Access to container denied")
+		return false
+	}
+	if containers, err := h.service.GetContainers(r.Context()); err == nil {
+		for _, c := range containers {
+			matched := c.ID == id || (len(id) >= 12 && (strings.HasPrefix(c.ID, id) || strings.HasPrefix(id, c.ID)))
+			for _, n := range c.Names {
+				cleanName := strings.TrimPrefix(n, "/")
+				if n == id || cleanName == id {
+					matched = true
+				}
+			}
+			if !matched {
+				continue
+			}
+			for _, n := range c.Names {
+				if isControlPlaneName(n) {
+					httputil.WriteError(w, http.StatusForbidden, "Control-plane container access requires administrator privileges")
+					return false
+				}
+			}
+			if !h.canAccessContainerLabelsScoped(r, c.Labels) {
+				httputil.WriteError(w, http.StatusForbidden, "Access to container denied")
+				return false
+			}
+			return true
+		}
+	}
+	st, err := h.service.InspectContainerState(r.Context(), id)
+	if err == nil && st != nil {
+		if !h.canAccessContainerLabelsScoped(r, st.Labels) {
+			httputil.WriteError(w, http.StatusForbidden, "Access to container denied")
+			return false
+		}
+		return true
+	}
+	if allowServiceID && h.service != nil {
+		if projID, ok := h.service.ResolveServiceProject(r.Context(), id); ok && h.middleware.CanAccessService(r, projID, id) {
+			return true
+		}
+	}
+	httputil.WriteError(w, http.StatusForbidden, "Access to container denied")
+	return false
+}
+
+func (h *Handler) ensurePodMutationAccess(w http.ResponseWriter, r *http.Request, id string) bool {
+	if h.middleware == nil || h.middleware.IsAdmin(r) {
+		return true
+	}
+	if isControlPlaneName(id) {
+		httputil.WriteError(w, http.StatusForbidden, "Control-plane pod access requires administrator privileges")
+		return false
+	}
+	if h.service == nil || h.service.Client() == nil {
+		httputil.WriteError(w, http.StatusForbidden, "Access to pod denied")
+		return false
+	}
+	pods, err := h.service.GetPods(r.Context())
+	if err != nil {
+		httputil.WriteError(w, http.StatusForbidden, "Access to pod denied")
+		return false
+	}
+	for _, p := range pods {
+		if p.ID == id || p.Name == id || (len(id) >= 12 && (strings.HasPrefix(p.ID, id) || strings.HasPrefix(id, p.ID))) {
+			if isControlPlaneName(p.Name) || !h.canAccessContainerLabelsScoped(r, p.Labels) {
+				httputil.WriteError(w, http.StatusForbidden, "Access to pod denied")
+				return false
+			}
+			return true
+		}
+	}
+	httputil.WriteError(w, http.StatusForbidden, "Access to pod denied")
+	return false
 }
 
 func (h *Handler) filterStatsForCaller(r *http.Request, stats []podman.ContainerStat) []podman.ContainerStat {
@@ -189,6 +290,9 @@ func (h *Handler) handleContainers(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleContainerStart(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !h.ensureContainerMutationAccess(w, r, id, false) {
+		return
+	}
 	if err := h.service.StartContainer(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -198,6 +302,9 @@ func (h *Handler) handleContainerStart(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleContainerStop(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !h.ensureContainerMutationAccess(w, r, id, false) {
+		return
+	}
 	if err := h.service.StopContainer(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -207,6 +314,9 @@ func (h *Handler) handleContainerStop(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleContainerRestart(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !h.ensureContainerMutationAccess(w, r, id, false) {
+		return
+	}
 	if err := h.service.RestartContainer(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -216,6 +326,9 @@ func (h *Handler) handleContainerRestart(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) handleContainerDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !h.ensureContainerMutationAccess(w, r, id, false) {
+		return
+	}
 	force := r.URL.Query().Get("force") == "true"
 	if err := h.service.DeleteContainer(r.Context(), id, force); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
@@ -240,6 +353,10 @@ const maxContainerLogTail = 10000
 
 func (h *Handler) handleContainerLogs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if h.middleware != nil && !h.middleware.IsAdmin(r) && isControlPlaneName(id) {
+		httputil.WriteError(w, http.StatusForbidden, "Access to control-plane container logs denied")
+		return
+	}
 	if h.middleware != nil && !h.middleware.HasPermission(r, auth.PermissionAccessRuntime) {
 		st, inspectErr := h.service.InspectContainerState(r.Context(), id)
 		if inspectErr != nil {
@@ -316,6 +433,9 @@ func (h *Handler) handleCreatePod(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handlePodStart(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !h.ensurePodMutationAccess(w, r, id) {
+		return
+	}
 	if err := h.service.StartPod(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -325,6 +445,9 @@ func (h *Handler) handlePodStart(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handlePodStop(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !h.ensurePodMutationAccess(w, r, id) {
+		return
+	}
 	if err := h.service.StopPod(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -334,6 +457,9 @@ func (h *Handler) handlePodStop(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handlePodRestart(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !h.ensurePodMutationAccess(w, r, id) {
+		return
+	}
 	if err := h.service.RestartPod(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -343,6 +469,9 @@ func (h *Handler) handlePodRestart(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handlePodDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !h.ensurePodMutationAccess(w, r, id) {
+		return
+	}
 	force := r.URL.Query().Get("force") == "true"
 	if err := h.service.DeletePod(r.Context(), id, force); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())

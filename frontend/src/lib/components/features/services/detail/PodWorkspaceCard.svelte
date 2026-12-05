@@ -209,7 +209,7 @@
 	// revalidates against the server instead of living forever in one tab.
 	$effect(() => {
 		if (!manualChangePending || driftDetected) return;
-		successSig;
+		void successSig;
 		let cancelled = false;
 		(async () => {
 			try {

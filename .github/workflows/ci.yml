@@ -107,15 +107,10 @@ jobs:
         run: bun run build
         working-directory: frontend
 
-  # Informational for now: the repo carries pre-existing formatting drift
-  # (gofmt in backend/internal/podman/types.go, prettier in ~42 frontend
-  # files). Once those are swept, remove continue-on-error to make this
-  # job a hard gate.
   lint:
-    name: Lint (informational)
+    name: Lint & format
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

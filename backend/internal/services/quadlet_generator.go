@@ -48,7 +48,8 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 		allSvcs := ExtractAllComposeServices(s.ComposeYaml)
 		if len(allSvcs) > 1 {
 			var chunks []string
-			podName := fmt.Sprintf("pod_%s", cleanName)
+			podName := PodNameForService(s)
+			svcPrefix := SanitizeQuadletSlug(s.ID)
 			var podPublishes strings.Builder
 			for _, svc := range allSvcs {
 				for _, p := range svc.Ports {
@@ -72,7 +73,15 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				podName, cleanName, podName, podLabels.String(), podPublishes.String())
 			chunks = append(chunks, podUnit)
 
-			// 2. Member containers
+			sanitizeComposeLine := func(v string) string {
+				v = strings.ReplaceAll(v, "\r", "")
+				v = strings.ReplaceAll(v, "\n", "")
+				v = strings.ReplaceAll(v, "\x00", "")
+				return strings.TrimSpace(v)
+			}
+
+			// 2. Member containers (namespaced by service ID so two projects
+			// promoting compose stacks with common names like web/db never collide)
 			for _, svc := range allSvcs {
 				cImg := svc.Image
 				if cImg == "" {
@@ -80,10 +89,14 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				}
 				var cExtras strings.Builder
 				if svc.Exec != "" {
-					cExtras.WriteString(fmt.Sprintf("Exec=%s\n", svc.Exec))
+					if execVal := sanitizeComposeLine(svc.Exec); execVal != "" {
+						cExtras.WriteString(fmt.Sprintf("Exec=%s\n", execVal))
+					}
 				}
 				for _, env := range svc.Environment {
-					cExtras.WriteString(fmt.Sprintf("Environment=%s\n", env))
+					if envVal := sanitizeComposeLine(env); envVal != "" {
+						cExtras.WriteString(fmt.Sprintf("Environment=%s\n", envVal))
+					}
 				}
 				for _, vol := range svc.Volumes {
 					if !strings.Contains(vol, ":") {
@@ -100,9 +113,16 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				if rPolicy == "" {
 					rPolicy = "always"
 				}
+				memberSlug := SanitizeQuadletSlug(svc.ContainerName)
+				if svcPrefix != "" && memberSlug != "" && !strings.HasPrefix(memberSlug, svcPrefix+"-") {
+					memberSlug = svcPrefix + "-" + memberSlug
+				}
+				if memberSlug == "" {
+					memberSlug = svc.ContainerName
+				}
 
 				mUnit := fmt.Sprintf("# File: %s.container\n[Unit]\nDescription=GoPod Pod Member %s\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Container]\nContainerName=%s\nImage=%s\nPod=%s.pod\nLabel=io.gopod.service=%s\nLabel=io.gopod.project=%s\n%s[Service]\nRestart=%s\nTimeoutStartSec=300\n\n[Install]\nWantedBy=default.target\n",
-					svc.ContainerName, svc.ContainerName, svc.ContainerName, cImg, podName, s.ID, s.ProjectID, cExtras.String(), rPolicy)
+					memberSlug, svc.ContainerName, memberSlug, cImg, podName, s.ID, s.ProjectID, cExtras.String(), rPolicy)
 				chunks = append(chunks, mUnit)
 			}
 			return strings.Join(chunks, "\n---\n")

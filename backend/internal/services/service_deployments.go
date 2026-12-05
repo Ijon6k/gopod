@@ -329,6 +329,9 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 		}
 		if result.Image != "" {
 			depRecord.Image = result.Image
+			if isGitSource(*svc) || svc.SourceType == "drop" {
+				svc.Image = result.Image
+			}
 		}
 	}
 
@@ -373,8 +376,11 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 	}
 	_ = s.repo.Update(ctx, *svc)
 
-	// When a Pod is recreated or deployed, automatically redeploy any attached member services into the pod
-	if status == "success" && (svc.Type == "pod" || (svc.RuntimeTarget == "pod" && svc.Image == "" && svc.GitRepo == "")) && s.repo != nil {
+	// When a Pod was created/recreated (new netns) or explicitly forced, automatically
+	// redeploy attached member services into the pod under their own deploy locks.
+	shouldRecoverMembers := (result != nil && result.PodRecreated) ||
+		depRecord.Trigger == "fresh" || depRecord.Trigger == "fresh_volumes" || depRecord.Trigger == "pod-sync"
+	if status == "success" && shouldRecoverMembers && (svc.Type == "pod" || (svc.RuntimeTarget == "pod" && svc.Image == "" && svc.GitRepo == "")) && s.repo != nil {
 		allSvcs, err := s.repo.List(ctx, svc.ProjectID)
 		if err == nil {
 			expectedPod := PodNameForService(*svc)
@@ -414,23 +420,37 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 				}
 			}
 			for _, m := range members {
-				{
-					memberDepID := fmt.Sprintf("member-sync-%d", time.Now().UnixNano())
-					log.Printf("[Deploy] Auto-redeploying pod member service '%s' into %s...", m.Name, expectedPod)
-					if _, err := s.deployer.DeployService(ctx, m, memberDepID, "pod-sync"); err != nil {
-						log.Printf("[Deploy] Error redeploying member '%s': %v", m.Name, err)
-						if s.logManager != nil {
-							s.logManager.LogLine(depRecord.ID, fmt.Sprintf("⚠️ Member auto-recovery: '%s' redeploy failed: %v", m.Name, err))
-						}
-						activity.EmitEngineEvent(ctx, "warn", "service", m.ID, m.ProjectID, "engine", "pod.member_recovery_failed",
-							fmt.Sprintf("Member '%s' recovery into pod '%s' failed: %v", m.Name, expectedPod, err), map[string]any{"member": m.Name, "pod": expectedPod, "image": m.Image})
-					} else {
-						if s.logManager != nil {
-							s.logManager.LogLine(depRecord.ID, fmt.Sprintf("✅ Member auto-recovery: '%s' redeployed into pod '%s'.", m.Name, expectedPod))
-						}
-						activity.EmitEngineEvent(ctx, "info", "service", m.ID, m.ProjectID, "engine", "pod.member_recovery",
-							fmt.Sprintf("Member '%s' redeployed into pod '%s' (image %s)", m.Name, expectedPod, m.Image), map[string]any{"member": m.Name, "pod": expectedPod, "image": m.Image})
+				memberDepID := fmt.Sprintf("member-sync-%d", time.Now().UnixNano())
+				if holder := s.tryAcquireDeploy(m.ID, memberDepID); holder != "" {
+					if s.logManager != nil {
+						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("⏭️ Member auto-recovery skipped for '%s': deploy %s in progress.", m.Name, holder))
 					}
+					continue
+				}
+				log.Printf("[Deploy] Auto-redeploying pod member service '%s' into %s...", m.Name, expectedPod)
+				_, err := s.deployer.DeployService(ctx, m, memberDepID, "pod-sync")
+				s.releaseDeploy(m.ID, memberDepID)
+				if err != nil {
+					m.Status = "failed"
+					_ = s.repo.Update(ctx, m)
+					log.Printf("[Deploy] Error redeploying member '%s': %v", m.Name, err)
+					if s.logManager != nil {
+						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("⚠️ Member auto-recovery: '%s' redeploy failed: %v", m.Name, err))
+					}
+					activity.EmitEngineEvent(ctx, "warn", "service", m.ID, m.ProjectID, "engine", "pod.member_recovery_failed",
+						fmt.Sprintf("Member '%s' recovery into pod '%s' failed: %v", m.Name, expectedPod, err), map[string]any{"member": m.Name, "pod": expectedPod, "image": m.Image})
+				} else {
+					if realSt := s.deployer.GetRuntimeStatus(ctx, m); realSt != "" {
+						m.Status = realSt
+					} else {
+						m.Status = "running"
+					}
+					_ = s.repo.Update(ctx, m)
+					if s.logManager != nil {
+						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("✅ Member auto-recovery: '%s' redeployed into pod '%s'.", m.Name, expectedPod))
+					}
+					activity.EmitEngineEvent(ctx, "info", "service", m.ID, m.ProjectID, "engine", "pod.member_recovery",
+						fmt.Sprintf("Member '%s' redeployed into pod '%s' (image %s)", m.Name, expectedPod, m.Image), map[string]any{"member": m.Name, "pod": expectedPod, "image": m.Image})
 				}
 			}
 		}
@@ -621,8 +641,13 @@ func (s *WorkloadService) CancelServiceDeployment(ctx context.Context, serviceID
 	}
 	_ = s.repo.Update(ctx, *svc)
 
-	// Release deploy lock defensively so subsequent attempts cannot be stuck
-	s.releaseDeploy(serviceID, "")
+	// Release any active deploy lock held by this service so subsequent attempts cannot stay stuck.
+	if holder, ok := s.deployLocks.Load(serviceID); ok {
+		if holderID, ok := holder.(string); ok && holderID != "" {
+			s.releaseDeploy(serviceID, holderID)
+		}
+	}
+	s.activeServiceDeps.Delete(serviceID)
 
 	if s.audit != nil {
 		_ = s.audit.Record(ctx, "service.cancel_deployment", "operator", svc.Name, "deployment", "127.0.0.1", "cancelled")

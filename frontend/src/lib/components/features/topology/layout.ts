@@ -41,7 +41,10 @@ export function computeTopologyStructureKey({
 }: Omit<LayoutInput, 'networks'>): string {
 	const s1 = projects.map((p) => `${p.id}:${p.name}:${p.status}`).join(';');
 	const s2 = services
-		.map((s) => `${s.id}:${s.type}:${s.status}:${s.name}:${s.port || ''}:${s.hostPort || ''}`)
+		.map(
+			(s) =>
+				`${s.id}:${s.type}:${s.status}:${s.name}:${s.port || ''}:${s.hostPort || ''}:${s.hostIp || ''}:${s.runtimeTarget || ''}:${s.podId || ''}:${s.inPod ? 1 : 0}:${s.quadletConfig ? 1 : 0}`
+		)
 		.join(';');
 	const s3 = containers
 		.map(
@@ -51,7 +54,10 @@ export function computeTopologyStructureKey({
 		.join(';');
 	const s4 = pods.map((p) => `${p.id}:${p.status}:${(p.containers || []).join(',')}`).join(';');
 	const s5 = domains
-		.map((d) => `${d.id}:${d.hostname || ''}:${d.serviceId}:${d.tls ? 1 : 0}:${d.status}`)
+		.map(
+			(d) =>
+				`${d.id}:${d.hostname || ''}:${d.pathPrefix || '/'}:${d.containerPort || d.proxyPort || ''}:${d.targetContainer || ''}:${d.serviceId}:${d.tls ? 1 : 0}:${d.status}`
+		)
 		.join(';');
 	const s6 = volumes.map((v) => `${v.id}:${v.name}:${v.serviceId || ''}`).join(';');
 	return `${viewMode}|${server.status}|${s1}|${s2}|${s3}|${s4}|${s5}|${s6}`;

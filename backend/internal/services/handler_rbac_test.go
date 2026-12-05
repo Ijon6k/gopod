@@ -157,4 +157,3 @@ func TestServiceAndDeploymentIDORProtection(t *testing.T) {
 		t.Fatalf("ProjectID was hijacked to %q, must stay proj-a", storedA1.ProjectID)
 	}
 }
-

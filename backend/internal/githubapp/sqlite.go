@@ -182,4 +182,3 @@ func (r *SQLiteRepository) Delete(ctx context.Context, id string) error {
 	_, err := r.db.ExecContext(ctx, "DELETE FROM github_apps WHERE id = ?", id)
 	return err
 }
-

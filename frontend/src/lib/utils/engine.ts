@@ -12,10 +12,7 @@ export function engineLabel(server: Pick<Server, 'engine'> | null | undefined): 
 }
 
 export function engineVersionLabel(
-	server:
-		| Partial<Pick<Server, 'engineVersion' | 'podmanVersion'>>
-		| null
-		| undefined
+	server: Partial<Pick<Server, 'engineVersion' | 'podmanVersion'>> | null | undefined
 ): string {
 	return server?.engineVersion || server?.podmanVersion || '';
 }

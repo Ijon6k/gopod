@@ -47,8 +47,12 @@
 	);
 
 	// Real join from the runtime store — nothing invented, nothing hidden.
-	let unhealthyNames = $derived(containers.filter((c) => c.health === 'unhealthy').map((c) => c.name));
-	let restartingNames = $derived(containers.filter((c) => c.health === 'restarting').map((c) => c.name));
+	let unhealthyNames = $derived(
+		containers.filter((c) => c.health === 'unhealthy').map((c) => c.name)
+	);
+	let restartingNames = $derived(
+		containers.filter((c) => c.health === 'restarting').map((c) => c.name)
+	);
 
 	// Only the tranche ResourceUsage draws; a plain object is rebuilt only when
 	// one of the three underlying histories actually changed.
@@ -86,8 +90,11 @@
 					{server.containersRunning} containers running
 				{/if}
 				{#if inFlight > 0}
-					{#if typeof server.containersRunning === 'number'} · {/if}
-					{inFlight} {inFlight === 1 ? 'deployment' : 'deployments'} in flight
+					{#if typeof server.containersRunning === 'number'}
+						·
+					{/if}
+					{inFlight}
+					{inFlight === 1 ? 'deployment' : 'deployments'} in flight
 				{/if}
 			</span>
 		{/snippet}

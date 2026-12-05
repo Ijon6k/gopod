@@ -180,4 +180,3 @@ func (h *Handler) handleUpdatePanelSettings(w http.ResponseWriter, r *http.Reque
 	}
 	httputil.WriteJSON(w, http.StatusOK, saved)
 }
-

@@ -135,7 +135,9 @@
 								</DropdownMenu.Item>
 								{#if crumbs.project}
 									<DropdownMenu.Item onclick={() => (isCreateServiceOpen = true)}>
-										<span class="flex items-center gap-1.5 text-xs font-medium text-[var(--accent)]">
+										<span
+											class="flex items-center gap-1.5 text-xs font-medium text-[var(--accent)]"
+										>
 											<Plus size={12} /> New service
 										</span>
 									</DropdownMenu.Item>
@@ -195,7 +197,7 @@
 			onclick={() => (openCommandPalette = true)}
 			title="Search GOPOD ({isMac ? '⌘K' : 'Ctrl K'})"
 			aria-label="Search GOPOD"
-			class="group hover:border-kumo-focus flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-kumo-line bg-kumo-control text-xs text-kumo-subtle shadow-xs transition-colors hover:bg-kumo-base hover:text-kumo-default sm:h-7.5 sm:w-[170px] sm:justify-between sm:px-2.5 md:w-[210px]"
+			class="group flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-kumo-line bg-kumo-control text-xs text-kumo-subtle shadow-xs transition-colors hover:border-kumo-focus hover:bg-kumo-base hover:text-kumo-default sm:h-7.5 sm:w-[170px] sm:justify-between sm:px-2.5 md:w-[210px]"
 		>
 			<div class="flex items-center gap-2 truncate">
 				<MagnifyingGlass

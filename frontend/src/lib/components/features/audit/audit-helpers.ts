@@ -68,7 +68,11 @@ export function levelVariant(level: string): 'info' | 'warning' | 'error' | 'neu
 }
 
 /** Entity cell text for an activity row ('Service: name' / raw entity fallback). */
-export function entityTarget(item: ActivityItem, services: Service[], projects: Project[]): string | null {
+export function entityTarget(
+	item: ActivityItem,
+	services: Service[],
+	projects: Project[]
+): string | null {
 	if (item.serviceId) return `Service: ${resolveServiceName(item.serviceId, services)}`;
 	if (item.projectId) return `Project: ${resolveProjectName(item.projectId, projects)}`;
 	if (item.entity) return item.entityId ? `${item.entity}: ${shortId(item.entityId)}` : item.entity;

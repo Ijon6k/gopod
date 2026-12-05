@@ -139,17 +139,19 @@
 				{#each podState.network as net}
 					<code
 						class="rounded bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--accent)]"
-						>Network={net}</code
 					>
+						Network={net}
+					</code>
 				{:else}
-					<span class="text-[11px] text-[var(--text-tertiary)]">Default (no Network directive)</span
-					>
+					<span class="text-[11px] text-[var(--text-tertiary)]">
+						Default (no Network directive)
+					</span>
 				{/each}
 			</div>
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="pod-stoptimeout"
-					>Stop timeout (seconds)</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="pod-stoptimeout">
+					Stop timeout (seconds)
+				</label>
 				<Input
 					id="pod-stoptimeout"
 					bind:value={podState.stopTimeout}
@@ -160,16 +162,17 @@
 
 			<div class="flex flex-col gap-2 md:col-span-2">
 				<div class="flex items-center justify-between">
-					<span class="text-xs font-medium text-[var(--text-secondary)]"
-						>Published ports (PublishPort)</span
-					>
+					<span class="text-xs font-medium text-[var(--text-secondary)]">
+						Published ports (PublishPort)
+					</span>
 					<Button
 						variant="secondary"
 						size="xs"
 						onclick={() =>
 							(podState = { ...podState, publishPorts: [...podState.publishPorts, ''] })}
-						>+ Port</Button
 					>
+						+ Port
+					</Button>
 				</div>
 				{#each podState.publishPorts as port, i}
 					<div class="flex items-center gap-2">
@@ -185,8 +188,10 @@
 								(podState = {
 									...podState,
 									publishPorts: podState.publishPorts.filter((_, j) => j !== i)
-								})}>Remove</Button
+								})}
 						>
+							Remove
+						</Button>
 					</div>
 				{:else}
 					<span class="text-[11px] text-[var(--text-tertiary)]">No published ports.</span>
@@ -195,14 +200,15 @@
 
 			{#if podState.labels.length > 0}
 				<div class="flex flex-col gap-1.5 md:col-span-2">
-					<span class="text-xs font-medium text-[var(--text-secondary)]"
-						>Labels (managed by GOPOD)</span
-					>
+					<span class="text-xs font-medium text-[var(--text-secondary)]">
+						Labels (managed by GOPOD)
+					</span>
 					{#each podState.labels as label}
 						<code
 							class="rounded bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--text-secondary)]"
-							>Label={label.key}={label.value}</code
 						>
+							Label={label.key}={label.value}
+						</code>
 					{/each}
 				</div>
 			{/if}
@@ -213,23 +219,26 @@
 				<span class="text-xs font-medium text-[var(--text-secondary)]">Image</span>
 				<code
 					class="truncate rounded bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--accent)]"
-					>{containerState.image || '—'}</code
 				>
+					{containerState.image || '—'}
+				</code>
 			</div>
 			<div class="flex flex-col gap-1.5">
 				<span class="text-xs font-medium text-[var(--text-secondary)]">Container name</span>
 				<code
 					class="truncate rounded bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--text-secondary)]"
-					>{containerState.containerName || '—'}</code
 				>
+					{containerState.containerName || '—'}
+				</code>
 			</div>
 			{#if containerState.pod}
 				<div class="flex flex-col gap-1.5">
 					<span class="text-xs font-medium text-[var(--text-secondary)]">Joined pod</span>
 					<code
 						class="truncate rounded bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--text-secondary)]"
-						>Pod={containerState.pod}</code
 					>
+						Pod={containerState.pod}
+					</code>
 				</div>
 			{/if}
 
@@ -309,9 +318,9 @@
 			</div>
 
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="cap-add"
-					>capabilities added (CAN_ADD, OTHER)</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="cap-add">
+					capabilities added (CAN_ADD, OTHER)
+				</label>
 				<Input
 					id="cap-add"
 					bind:value={containerState.capAdd}
@@ -320,9 +329,9 @@
 				/>
 			</div>
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="cap-drop"
-					>capabilities dropped (CAN_DROP, OTHER)</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="cap-drop">
+					capabilities dropped (CAN_DROP, OTHER)
+				</label>
 				<Input
 					id="cap-drop"
 					bind:value={containerState.capDrop}
@@ -331,9 +340,9 @@
 				/>
 			</div>
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="add-device"
-					>devices (added to container)</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="add-device">
+					devices (added to container)
+				</label>
 				<Input
 					id="add-device"
 					bind:value={containerState.addDevice}
@@ -342,9 +351,9 @@
 				/>
 			</div>
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="userns"
-					>User namespace (UserNS)</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="userns">
+					User namespace (UserNS)
+				</label>
 				<Input
 					id="userns"
 					bind:value={containerState.userNs}
@@ -354,9 +363,9 @@
 			</div>
 
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="health-cmd"
-					>health check command (HealthCmd)</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="health-cmd">
+					health check command (HealthCmd)
+				</label>
 				<Input
 					id="health-cmd"
 					bind:value={containerState.healthCmd}
@@ -366,9 +375,9 @@
 			</div>
 			<div class="flex items-end gap-4">
 				<div class="flex flex-col gap-1.5">
-					<label class="text-xs font-medium text-[var(--text-secondary)]" for="health-interval"
-						>Health interval</label
-					>
+					<label class="text-xs font-medium text-[var(--text-secondary)]" for="health-interval">
+						Health interval
+					</label>
 					<Input
 						id="health-interval"
 						bind:value={containerState.healthInterval}
@@ -377,9 +386,9 @@
 					/>
 				</div>
 				<div class="flex flex-col gap-1.5">
-					<label class="text-xs font-medium text-[var(--text-secondary)]" for="health-onfailure"
-						>Health on-failure</label
-					>
+					<label class="text-xs font-medium text-[var(--text-secondary)]" for="health-onfailure">
+						Health on-failure
+					</label>
 					<Input
 						id="health-onfailure"
 						bind:value={containerState.healthOnFailure}
@@ -390,9 +399,9 @@
 			</div>
 
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="pids-limit"
-					>PidsLimit</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="pids-limit">
+					PidsLimit
+				</label>
 				<Input
 					id="pids-limit"
 					bind:value={containerState.pidsLimit}
@@ -401,9 +410,9 @@
 				/>
 			</div>
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="cpu-limit"
-					>CPU limit (PodmanArgs=--cpus)</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="cpu-limit">
+					CPU limit (PodmanArgs=--cpus)
+				</label>
 				<Input
 					id="cpu-limit"
 					bind:value={containerState.cpuLimit}
@@ -412,9 +421,9 @@
 				/>
 			</div>
 			<div class="flex flex-col gap-1.5">
-				<label class="text-xs font-medium text-[var(--text-secondary)]" for="mem-limit"
-					>Memory limit (PodmanArgs=--memory)</label
-				>
+				<label class="text-xs font-medium text-[var(--text-secondary)]" for="mem-limit">
+					Memory limit (PodmanArgs=--memory)
+				</label>
 				<Input
 					id="mem-limit"
 					bind:value={containerState.memoryLimit}
@@ -441,21 +450,22 @@
 
 			{#if containerState.labels.length > 0}
 				<div class="flex flex-col gap-1.5 md:col-span-2">
-					<span class="text-xs font-medium text-[var(--text-secondary)]"
-						>Labels (managed by GOPOD)</span
-					>
+					<span class="text-xs font-medium text-[var(--text-secondary)]">
+						Labels (managed by GOPOD)
+					</span>
 					{#each containerState.labels as label}
 						<code
 							class="rounded bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--text-secondary)]"
-							>Label={label.key}={label.value}</code
 						>
+							Label={label.key}={label.value}
+						</code>
 					{/each}
 				</div>
 			{/if}
 		</div>
 	{:else}
 		<div class="flex items-start gap-2 px-5 py-4">
-			<WarningCircle size={16} class="mt-0.5 shrink-0 text-kumo-warning" />
+			<WarningCircle size={16} class="text-kumo-warning mt-0.5 shrink-0" />
 			<pre
 				class="m-0 flex-1 overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">{unit.content}</pre>
 		</div>

@@ -127,37 +127,37 @@
 
 		<!-- Compute & Network Group -->
 		{#if authStore.can('canAccessRuntime') || authStore.can('canManageDomains') || authStore.can('canViewMonitoring')}
-		<KumoSidebar.Group>
-			<KumoSidebar.GroupLabel>Compute & Network</KumoSidebar.GroupLabel>
-			<KumoSidebar.Menu>
-				{#if authStore.can('canAccessRuntime')}
-				<!-- Engine runtime: flat entry, tabs live inside the page -->
-				<KumoSidebar.MenuItem>
-					<KumoSidebar.MenuButton
-						href="/runtime/containers"
-						active={isActive('/runtime')}
-						icon={Stack}
-						tooltip={engineName}
-					>
-						{engineName}
-					</KumoSidebar.MenuButton>
-				</KumoSidebar.MenuItem>
-				{/if}
-				{#if authStore.can('canManageDomains') || authStore.can('canViewMonitoring')}
-				<!-- Networking: flat entry, tabs live inside the page -->
-				<KumoSidebar.MenuItem>
-					<KumoSidebar.MenuButton
-						href="/networking/domains"
-						active={isActive('/networking')}
-						icon={Globe}
-						tooltip="Networking"
-					>
-						Networking
-					</KumoSidebar.MenuButton>
-				</KumoSidebar.MenuItem>
-				{/if}
-			</KumoSidebar.Menu>
-		</KumoSidebar.Group>
+			<KumoSidebar.Group>
+				<KumoSidebar.GroupLabel>Compute & Network</KumoSidebar.GroupLabel>
+				<KumoSidebar.Menu>
+					{#if authStore.can('canAccessRuntime')}
+						<!-- Engine runtime: flat entry, tabs live inside the page -->
+						<KumoSidebar.MenuItem>
+							<KumoSidebar.MenuButton
+								href="/runtime/containers"
+								active={isActive('/runtime')}
+								icon={Stack}
+								tooltip={engineName}
+							>
+								{engineName}
+							</KumoSidebar.MenuButton>
+						</KumoSidebar.MenuItem>
+					{/if}
+					{#if authStore.can('canManageDomains') || authStore.can('canViewMonitoring')}
+						<!-- Networking: flat entry, tabs live inside the page -->
+						<KumoSidebar.MenuItem>
+							<KumoSidebar.MenuButton
+								href="/networking/domains"
+								active={isActive('/networking')}
+								icon={Globe}
+								tooltip="Networking"
+							>
+								Networking
+							</KumoSidebar.MenuButton>
+						</KumoSidebar.MenuItem>
+					{/if}
+				</KumoSidebar.Menu>
+			</KumoSidebar.Group>
 		{/if}
 
 		<!-- Operations Group -->
@@ -175,16 +175,16 @@
 					</KumoSidebar.MenuButton>
 				</KumoSidebar.MenuItem>
 				{#if authStore.can('canViewMonitoring')}
-				<KumoSidebar.MenuItem>
-					<KumoSidebar.MenuButton
-						href="/monitoring"
-						active={isActive('/monitoring')}
-						icon={ChartBar}
-						tooltip="Monitoring"
-					>
-						Monitoring
-					</KumoSidebar.MenuButton>
-				</KumoSidebar.MenuItem>
+					<KumoSidebar.MenuItem>
+						<KumoSidebar.MenuButton
+							href="/monitoring"
+							active={isActive('/monitoring')}
+							icon={ChartBar}
+							tooltip="Monitoring"
+						>
+							Monitoring
+						</KumoSidebar.MenuButton>
+					</KumoSidebar.MenuItem>
 				{/if}
 				<KumoSidebar.MenuItem>
 					<KumoSidebar.MenuButton

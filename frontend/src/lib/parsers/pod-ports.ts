@@ -111,12 +111,7 @@ export function parseDetailedPorts(yaml: string): PortBindingItem[] {
 			if (trimmed.startsWith('-')) {
 				const parsed = parsePortToken(trimmed.replace(/^-\s*/, ''));
 				if (parsed) {
-					const id = portBindingId(
-						parsed.hostPort,
-						parsed.podPort,
-						parsed.protocol,
-						parsed.hostIp
-					);
+					const id = portBindingId(parsed.hostPort, parsed.podPort, parsed.protocol, parsed.hostIp);
 					if (!seen.has(id)) {
 						seen.add(id);
 						items.push({ id, ...parsed });
@@ -385,7 +380,14 @@ export function parseK8sPodPorts(yaml: string): PortBindingItem[] {
 			const hostPort = hpMatch ? parseInt(hpMatch[1], 10) : podPort;
 			const protocol: 'tcp' | 'udp' =
 				protoMatch && protoMatch[1].toLowerCase() === 'udp' ? 'udp' : 'tcp';
-			if (!hostPort || !podPort || hostPort < 1 || hostPort > 65535 || podPort < 1 || podPort > 65535) {
+			if (
+				!hostPort ||
+				!podPort ||
+				hostPort < 1 ||
+				hostPort > 65535 ||
+				podPort < 1 ||
+				podPort > 65535
+			) {
 				continue;
 			}
 			const id = portBindingId(hostPort, podPort, protocol, DEFAULT_PORT_HOST_IP);

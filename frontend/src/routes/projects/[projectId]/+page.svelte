@@ -169,12 +169,15 @@
 			{#if services.length > 0}
 				<Banner variant="alert" size="sm" class="shadow-xs">
 					{#snippet icon()}
-						<WarningCircle size={18} weight="fill" class="shrink-0 text-kumo-warning" />
+						<WarningCircle size={18} weight="fill" class="text-kumo-warning shrink-0" />
 					{/snippet}
 					<div class="flex flex-col gap-1 text-xs">
-						<strong class="font-semibold text-kumo-warning">Active services detected ({services.length})</strong>
+						<strong class="text-kumo-warning font-semibold">
+							Active services detected ({services.length})
+						</strong>
 						<span class="text-kumo-warning/90 leading-relaxed">
-							Safety policy: You have active services in this project. Please terminate and delete all services before deleting the project.
+							Safety policy: You have active services in this project. Please terminate and delete
+							all services before deleting the project.
 						</span>
 					</div>
 				</Banner>

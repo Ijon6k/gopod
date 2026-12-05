@@ -362,4 +362,3 @@ func (s *Service) captureMetricTick(ctx context.Context, sampler *metricsSampler
 		log.Printf("[metrics] failed recording telemetry samples: %v", err)
 	}
 }
-

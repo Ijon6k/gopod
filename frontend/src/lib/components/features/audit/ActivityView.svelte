@@ -18,7 +18,14 @@
 	import { api, ApiError } from '$lib/api';
 	import { ArrowClockwise } from 'phosphor-svelte';
 	import type { ActivityItem, Project, Service } from '$lib/types';
-	import { activityStatusVariant, entityTarget, hasEntityLink, isNotFound, openEntity, timeAgo } from './audit-helpers';
+	import {
+		activityStatusVariant,
+		entityTarget,
+		hasEntityLink,
+		isNotFound,
+		openEntity,
+		timeAgo
+	} from './audit-helpers';
 
 	interface Props {
 		projects: Project[];
@@ -43,7 +50,9 @@
 	let pageSize = $state(10);
 
 	let filteredServices = $derived(
-		selectedProjectId === 'all' ? services : services.filter((s) => s.projectId === selectedProjectId)
+		selectedProjectId === 'all'
+			? services
+			: services.filter((s) => s.projectId === selectedProjectId)
 	);
 
 	async function fetchActivity() {
@@ -124,7 +133,10 @@
 						resetPage();
 					}
 				}}
-				options={[{ label: 'All projects', value: 'all' }, ...projects.map((p) => ({ label: p.name, value: p.id }))]}
+				options={[
+					{ label: 'All projects', value: 'all' },
+					...projects.map((p) => ({ label: p.name, value: p.id }))
+				]}
 				size="sm"
 			/>
 		</div>
@@ -188,7 +200,9 @@
 	<LayerCard class="overflow-hidden p-0">
 		<div class="w-full overflow-x-auto md:overflow-x-visible">
 			<Table class="w-full text-left">
-				<TableHeader class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]">
+				<TableHeader
+					class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
+				>
 					<TableRow>
 						<TableHead
 							class="px-3.5 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] normal-case"
@@ -225,7 +239,10 @@
 				<TableBody class="divide-y divide-[var(--border-subtle)]">
 					{#if loading && items.length === 0}
 						<TableRow>
-							<TableCell colspan={6} class="py-12 text-center text-[13px] text-[var(--text-tertiary)]">
+							<TableCell
+								colspan={6}
+								class="py-12 text-center text-[13px] text-[var(--text-tertiary)]"
+							>
 								Loading operator activity...
 							</TableCell>
 						</TableRow>
@@ -233,7 +250,9 @@
 						<TableRow>
 							<TableCell colspan={6} class="py-12 text-center">
 								<div class="mx-auto flex max-w-md flex-col items-center gap-2 text-center">
-									<p class="m-0 text-[13px] font-medium text-[var(--text-primary)]">No activity found</p>
+									<p class="m-0 text-[13px] font-medium text-[var(--text-primary)]">
+										No activity found
+									</p>
 									<p class="m-0 text-xs leading-relaxed text-[var(--text-tertiary)]">
 										No operator actions match the current filters. Try clearing the action search or
 										selecting a different project, service, or status.
@@ -248,7 +267,9 @@
 									? 'bg-[var(--bg-table-row-alt)] hover:bg-[var(--bg-table-row-hover)]'
 									: 'bg-[var(--bg-table-row)] hover:bg-[var(--bg-table-row-hover)]'}
 							>
-								<TableCell class="px-3.5 py-3 text-[13px] whitespace-nowrap text-[var(--text-primary)]">
+								<TableCell
+									class="px-3.5 py-3 text-[13px] whitespace-nowrap text-[var(--text-primary)]"
+								>
 									{item.actor || '-'}
 								</TableCell>
 								<TableCell class="min-w-[220px] px-3 py-3">
@@ -283,7 +304,9 @@
 										{item.status || 'info'}
 									</Badge>
 								</TableCell>
-								<TableCell class="px-3 py-3 text-[13px] whitespace-nowrap text-[var(--text-tertiary)]">
+								<TableCell
+									class="px-3 py-3 text-[13px] whitespace-nowrap text-[var(--text-tertiary)]"
+								>
 									{timeAgo(item.ts)}
 								</TableCell>
 								<TableCell

@@ -285,23 +285,21 @@
 				<div
 					class="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs"
 				>
-					<span class="text-[11px] font-medium text-[var(--text-tertiary)]"
-						>Bundled archive assets</span
-					>
+					<span class="text-[11px] font-medium text-[var(--text-tertiary)]">
+						Bundled archive assets
+					</span>
 					<div class="grid grid-cols-2 gap-2 text-[11px] text-[var(--text-secondary)]">
 						<div class="flex items-center gap-1.5">
 							<Database size={13} class="text-[var(--accent)]" />
-							<span
-								>SQLite database (<code class="font-mono text-[var(--text-primary)]">gopod.db</code
-								>)</span
-							>
+							<span>
+								SQLite database (<code class="font-mono text-[var(--text-primary)]">gopod.db</code>)
+							</span>
 						</div>
 						<div class="flex items-center gap-1.5">
 							<Key size={13} class="text-[var(--accent)]" />
-							<span
-								>Master key (<code class="font-mono text-[var(--text-primary)]">master.key</code
-								>)</span
-							>
+							<span>
+								Master key (<code class="font-mono text-[var(--text-primary)]">master.key</code>)
+							</span>
 						</div>
 						<div class="flex items-center gap-1.5">
 							<Sliders size={13} class="text-[var(--accent)]" />
@@ -309,10 +307,9 @@
 						</div>
 						<div class="flex items-center gap-1.5">
 							<CheckCircle size={13} class="text-[var(--status-green)]" />
-							<span
-								>Disaster manifest (<code class="font-mono text-[var(--text-primary)]">json</code
-								>)</span
-							>
+							<span>
+								Disaster manifest (<code class="font-mono text-[var(--text-primary)]">json</code>)
+							</span>
 						</div>
 					</div>
 				</div>

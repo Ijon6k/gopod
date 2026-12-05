@@ -228,7 +228,7 @@
 
 			<div class="flex items-center gap-2">
 				{#if saveStatus === 'saved'}
-					<span class="flex items-center gap-1 text-xs text-kumo-success">
+					<span class="text-kumo-success flex items-center gap-1 text-xs">
 						<Check size={14} weight="bold" /> Saved
 					</span>
 				{/if}

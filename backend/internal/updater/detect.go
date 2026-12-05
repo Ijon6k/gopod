@@ -352,4 +352,3 @@ func (s *Service) writeStatus(st UpdateStatus) {
 		_ = os.WriteFile(s.statusFilePath(), b, 0600)
 	}
 }
-

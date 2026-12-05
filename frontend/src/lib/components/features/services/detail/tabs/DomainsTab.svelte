@@ -123,10 +123,15 @@
 			<Globe size={16} class="shrink-0 text-[var(--accent)]" />
 			<span>
 				{#if server.ipIsPublic}
-					Point your domain's <strong>A record</strong> at your DNS provider (Cloudflare, Namecheap, etc.)
-					to <span class="font-medium text-[var(--text-primary)] tabular-nums">{serverIp}</span>.
+					Point your domain's <strong>A record</strong> at your DNS provider (Cloudflare, Namecheap,
+					etc.) to
+					<span class="font-medium text-[var(--text-primary)] tabular-nums">{serverIp}</span>.
 				{:else}
-					Running inside container networking (<span class="font-medium text-[var(--text-primary)] tabular-nums">{serverIp}</span>). Point external A records to your host VPS public IP.
+					Running inside container networking (<span
+						class="font-medium text-[var(--text-primary)] tabular-nums"
+					>
+						{serverIp}
+					</span>). Point external A records to your host VPS public IP.
 				{/if}
 			</span>
 		</div>
@@ -317,20 +322,23 @@
 										{#if d.cors}
 											<span
 												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--text-secondary)]"
-												>CORS</span
 											>
+												CORS
+											</span>
 										{/if}
 										{#if d.basicAuth && d.hasBasicAuth}
 											<span
 												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--status-amber)]"
-												>Auth</span
 											>
+												Auth
+											</span>
 										{/if}
 										{#if d.hsts}
 											<span
 												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--text-tertiary)]"
-												>HSTS</span
 											>
+												HSTS
+											</span>
 										{/if}
 										{#if !d.cors && !(d.basicAuth && d.hasBasicAuth) && !d.hsts}
 											<span class="text-[11px] text-[var(--text-muted)]">—</span>

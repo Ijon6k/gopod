@@ -373,7 +373,7 @@
 							<button
 								type="button"
 								onclick={() => onOpenCredentialModal('ssh')}
-								class="self-start cursor-pointer border-0 bg-transparent p-0 text-xs text-[var(--accent)] hover:underline"
+								class="cursor-pointer self-start border-0 bg-transparent p-0 text-xs text-[var(--accent)] hover:underline"
 							>
 								+ Add SSH key
 							</button>
@@ -401,7 +401,7 @@
 							<button
 								type="button"
 								onclick={() => onOpenCredentialModal('git')}
-								class="self-start cursor-pointer border-0 bg-transparent p-0 text-xs text-[var(--accent)] hover:underline"
+								class="cursor-pointer self-start border-0 bg-transparent p-0 text-xs text-[var(--accent)] hover:underline"
 							>
 								+ Add access token
 							</button>
@@ -483,7 +483,9 @@
 					</div>
 					<label class="flex cursor-pointer items-center justify-between gap-3 pt-1 select-none">
 						<div class="flex flex-col gap-0.5">
-							<span class="text-[13px] font-medium text-kumo-default">Single-page app fallback</span>
+							<span class="text-[13px] font-medium text-kumo-default">
+								Single-page app fallback
+							</span>
 							<span class="text-xs text-kumo-subtle">
 								Route unmatched paths to <code>index.html</code> (React, SvelteKit SPA, Vue).
 							</span>
@@ -538,7 +540,7 @@
 						<button
 							type="button"
 							onclick={() => onOpenCredentialModal('registry')}
-							class="self-start cursor-pointer border-0 bg-transparent p-0 text-xs text-[var(--accent)] hover:underline"
+							class="cursor-pointer self-start border-0 bg-transparent p-0 text-xs text-[var(--accent)] hover:underline"
 						>
 							+ Add registry
 						</button>
@@ -570,7 +572,7 @@
 					</span>
 				{:else if extractedCount !== null || service.sourceType === 'drop'}
 					<div
-						class="flex size-8 items-center justify-center rounded-full bg-kumo-success/20 text-kumo-success"
+						class="bg-kumo-success/20 text-kumo-success flex size-8 items-center justify-center rounded-full"
 					>
 						<Check size={16} weight="bold" />
 					</div>
@@ -578,8 +580,8 @@
 						{dropFileName ? `Uploaded: ${dropFileName}` : 'Static archive ready'}
 					</span>
 					<span class="text-xs text-kumo-subtle">
-						{extractedCount !== null ? `${extractedCount} files extracted` : 'Served via Nginx'} —
-						click or drop another .zip to replace
+						{extractedCount !== null ? `${extractedCount} files extracted` : 'Served via Nginx'} — click
+						or drop another .zip to replace
 					</span>
 				{:else}
 					<UploadSimple size={24} class="text-kumo-subtle" />

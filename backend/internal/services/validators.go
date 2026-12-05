@@ -147,7 +147,7 @@ func ValidateGitURL(repoURL string) error {
 		return fmt.Errorf("invalid git repository URL %q", raw)
 	}
 	hostPart := raw[:colonIdx]
-		if strings.Contains(hostPart, "/") || strings.Contains(hostPart, "\\") {
+	if strings.Contains(hostPart, "/") || strings.Contains(hostPart, "\\") {
 		return fmt.Errorf("invalid git repository URL host %q", hostPart)
 	}
 	return nil

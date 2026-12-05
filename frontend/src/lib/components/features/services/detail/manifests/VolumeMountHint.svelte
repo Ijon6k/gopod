@@ -26,7 +26,8 @@
 					<div class="flex min-w-0 items-center gap-2">
 						<Warning size={14} class="shrink-0 text-[var(--status-red)]" />
 						<span class="truncate font-medium">
-							Restricted host mount ({hints.restrictedPaths[0]}). System paths and container sockets are blocked.
+							Restricted host mount ({hints.restrictedPaths[0]}). System paths and container sockets
+							are blocked.
 						</span>
 					</div>
 					{@render detailsToggle()}
@@ -83,12 +84,17 @@
 	>
 		<Info size={13} />
 		<span>{detailsOpen ? 'Hide' : 'See more'}</span>
-		<CaretDown size={11} class="transition-transform duration-150 {detailsOpen ? 'rotate-180' : ''}" />
+		<CaretDown
+			size={11}
+			class="transition-transform duration-150 {detailsOpen ? 'rotate-180' : ''}"
+		/>
 	</button>
 {/snippet}
 
 {#snippet guidelinesBody()}
-	<div class="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+	<div
+		class="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2 text-xs leading-relaxed text-[var(--text-secondary)]"
+	>
 		<div class="font-semibold text-[var(--text-primary)]">Volume mount guidelines</div>
 		<p class="m-0">
 			<strong class="font-medium text-[var(--text-primary)]">Automatic storage:</strong>
@@ -96,11 +102,13 @@
 		</p>
 		<p class="m-0">
 			<strong class="font-medium text-[var(--text-primary)]">Host directories:</strong>
-			Absolute paths like /mnt/media, /srv/apps, /opt/data, /data, or /home/&lt;user&gt; must already exist on the host—Podman will not auto-create them.
+			Absolute paths like /mnt/media, /srv/apps, /opt/data, /data, or /home/&lt;user&gt; must already
+			exist on the host—Podman will not auto-create them.
 		</p>
 		<p class="m-0">
 			<strong class="font-medium text-[var(--text-primary)]">Restricted paths:</strong>
-			System directories (/, /etc, /proc, /sys, /dev, /root) and runtime sockets (docker.sock, podman.sock) are blocked for host security.
+			System directories (/, /etc, /proc, /sys, /dev, /root) and runtime sockets (docker.sock, podman.sock)
+			are blocked for host security.
 		</p>
 	</div>
 {/snippet}

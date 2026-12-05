@@ -107,4 +107,3 @@ func TestMetricsSamplerRateResetGuard(t *testing.T) {
 		t.Fatalf("counter reset must clamp to 0, got rx=%v tx=%v", rx, tx)
 	}
 }
-

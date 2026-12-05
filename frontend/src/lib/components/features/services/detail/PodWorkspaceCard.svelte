@@ -324,13 +324,13 @@
 	{#if hasPendingChanges}
 		<Banner variant="alert" class="shadow-xs">
 			{#snippet icon()}
-				<WarningCircle size={20} weight="fill" class="shrink-0 text-kumo-warning" />
+				<WarningCircle size={20} weight="fill" class="text-kumo-warning shrink-0" />
 			{/snippet}
 			<div class="flex flex-col gap-1">
-				<strong class="text-sm font-semibold text-kumo-warning">
+				<strong class="text-kumo-warning text-sm font-semibold">
 					Pending configuration changes - Pod recreation required
 				</strong>
-				<p class="m-0 text-xs leading-relaxed text-kumo-warning/90">
+				<p class="text-kumo-warning/90 m-0 text-xs leading-relaxed">
 					Host port bindings were updated in the service manifest. In Podman rootless architecture,
 					port forwarding is bound to the pod infra container and cannot be modified dynamically
 					while running. Applying will recreate the pod and restart all member containers.
@@ -366,15 +366,16 @@
 			<Info size={18} weight="fill" class="shrink-0 text-[var(--accent)]" />
 		{/snippet}
 		<div class="text-xs">
-			<span class="font-semibold text-[var(--color-kumo-default)]"
-				>Localhost network namespace:</span
-			>
+			<span class="font-semibold text-[var(--color-kumo-default)]">
+				Localhost network namespace:
+			</span>
 			<span class="text-[var(--color-kumo-subtle)]">
 				Member containers inside this pod communicate directly with one another on
 				<code
 					class="rounded bg-[var(--bg-table-row-alt)] px-1.5 py-0.5 font-mono text-[0.9em] text-[var(--accent)]"
-					>localhost:&lt;port&gt;</code
-				>. Host ports are exposed exclusively at the Pod level.
+				>
+					localhost:&lt;port&gt;
+				</code>. Host ports are exposed exclusively at the Pod level.
 			</span>
 		</div>
 	</Banner>

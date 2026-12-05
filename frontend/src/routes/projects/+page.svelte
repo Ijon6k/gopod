@@ -123,8 +123,5 @@
 </div>
 
 {#if isCreateModalOpen}
-	<CreateProjectModal
-		bind:open={isCreateModalOpen}
-		onclose={() => (isCreateModalOpen = false)}
-	/>
+	<CreateProjectModal bind:open={isCreateModalOpen} onclose={() => (isCreateModalOpen = false)} />
 {/if}

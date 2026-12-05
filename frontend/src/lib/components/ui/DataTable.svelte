@@ -157,9 +157,7 @@
 								</TableCell>
 							{/each}
 							{#if actions}
-								<TableCell
-									sticky="right"
-									class="bg-(--kumo-table-row-bg) px-4 py-3.5 align-middle"
+								<TableCell sticky="right" class="bg-(--kumo-table-row-bg) px-4 py-3.5 align-middle"
 								></TableCell>
 							{/if}
 						</TableRow>

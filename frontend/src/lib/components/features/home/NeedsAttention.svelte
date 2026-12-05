@@ -23,7 +23,9 @@
 
 	/** Attachment list that names at most three and elides the rest. */
 	function names(names: string[]): string {
-		return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} + ${names.length - 3} more`;
+		return names.length <= 3
+			? names.join(', ')
+			: `${names.slice(0, 3).join(', ')} + ${names.length - 3} more`;
 	}
 
 	function failedLabel(): string {
@@ -40,7 +42,10 @@
 			// Live-derives so a long-open dashboard does not freeze the "when"
 			// on the value stamped at fetch time.
 			const when = d.startedAt ? formatTimeAgo(d.startedAt) : d.timeAgo || '';
-			return [when, d.version || d.commitHash?.slice(0, 7)].filter(Boolean).join(' · ') || 'Open it for build logs';
+			return (
+				[when, d.version || d.commitHash?.slice(0, 7)].filter(Boolean).join(' · ') ||
+				'Open it for build logs'
+			);
 		}
 		return names(failed.map((d) => d.serviceName || d.projectName || d.serviceId));
 	}
@@ -58,54 +63,60 @@
 </script>
 
 {#if totalIssues > 0}
-<section class={cn('flex flex-col gap-2', className)} aria-labelledby="needs-attention-title">
-	<div class="mb-1 flex items-center justify-between gap-4">
-		<h2 id="needs-attention-title" class="m-0 text-base font-semibold text-[var(--text-primary)]">
-			Needs attention
-		</h2>
-		<span class="text-[13px] whitespace-nowrap text-[var(--text-tertiary)]">
-			{totalIssues}
-			{pluralize(totalIssues, 'issue')}
-		</span>
-	</div>
+	<section class={cn('flex flex-col gap-2', className)} aria-labelledby="needs-attention-title">
+		<div class="mb-1 flex items-center justify-between gap-4">
+			<h2 id="needs-attention-title" class="m-0 text-base font-semibold text-[var(--text-primary)]">
+				Needs attention
+			</h2>
+			<span class="text-[13px] whitespace-nowrap text-[var(--text-tertiary)]">
+				{totalIssues}
+				{pluralize(totalIssues, 'issue')}
+			</span>
+		</div>
 
-	{#if visibleFailed.length > 0}
-		<Banner variant="error" title={failedLabel()} description={failedDetail()}>
-			{#snippet action()}
-				<div class="flex items-center gap-2">
-					<BannerAction size="sm" onclick={failedAction}>View deployment</BannerAction>
-					<BannerAction size="sm" variant="secondary" onclick={() => (dismissedFailedSig = failedSig)}>
-						Dismiss
+		{#if visibleFailed.length > 0}
+			<Banner variant="error" title={failedLabel()} description={failedDetail()}>
+				{#snippet action()}
+					<div class="flex items-center gap-2">
+						<BannerAction size="sm" onclick={failedAction}>View deployment</BannerAction>
+						<BannerAction
+							size="sm"
+							variant="secondary"
+							onclick={() => (dismissedFailedSig = failedSig)}
+						>
+							Dismiss
+						</BannerAction>
+					</div>
+				{/snippet}
+			</Banner>
+		{/if}
+
+		{#if unhealthy.length > 0}
+			<Banner
+				variant="error"
+				title="{pluralize(unhealthy.length, 'container', 'containers')} unhealthy"
+				description={names(unhealthy)}
+			>
+				{#snippet action()}
+					<BannerAction size="sm" onclick={() => goto('/runtime/containers')}>
+						Inspect containers
 					</BannerAction>
-				</div>
-			{/snippet}
-		</Banner>
-	{/if}
+				{/snippet}
+			</Banner>
+		{/if}
 
-	{#if unhealthy.length > 0}
-		<Banner
-			variant="error"
-			title="{pluralize(unhealthy.length, 'container', 'containers')} unhealthy"
-			description={names(unhealthy)}
-		>
-			{#snippet action()}
-				<BannerAction size="sm" onclick={() => goto('/runtime/containers')}>Inspect containers</BannerAction>
-			{/snippet}
-		</Banner>
-	{/if}
-
-	{#if restarting.length > 0}
-		<Banner
-			variant="alert"
-			title="{pluralize(restarting.length, 'container', 'containers')} restarting"
-			description={names(restarting)}
-		>
-			{#snippet action()}
-				<BannerAction size="sm" variant="secondary" onclick={() => goto('/runtime/containers')}>
-					Inspect containers
-				</BannerAction>
-			{/snippet}
-		</Banner>
-	{/if}
-</section>
+		{#if restarting.length > 0}
+			<Banner
+				variant="alert"
+				title="{pluralize(restarting.length, 'container', 'containers')} restarting"
+				description={names(restarting)}
+			>
+				{#snippet action()}
+					<BannerAction size="sm" variant="secondary" onclick={() => goto('/runtime/containers')}>
+						Inspect containers
+					</BannerAction>
+				{/snippet}
+			</Banner>
+		{/if}
+	</section>
 {/if}

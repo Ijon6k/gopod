@@ -250,22 +250,23 @@
 					class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
 				>
 					<TableRow>
-						<TableHead class="px-3.5 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]"
-							>Channel</TableHead
-						>
-						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]"
-							>Provider</TableHead
-						>
-						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]"
-							>Events</TableHead
-						>
-						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]"
-							>Enabled</TableHead
-						>
+						<TableHead class="px-3.5 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]">
+							Channel
+						</TableHead>
+						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]">
+							Provider
+						</TableHead>
+						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]">
+							Events
+						</TableHead>
+						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]">
+							Enabled
+						</TableHead>
 						<TableHead
 							class="px-3.5 py-2.5 text-right text-xs font-semibold text-[var(--text-tertiary)]"
-							>Actions</TableHead
 						>
+							Actions
+						</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody class="divide-y divide-[var(--border-subtle)]">

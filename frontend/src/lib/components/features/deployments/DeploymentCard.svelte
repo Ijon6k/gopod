@@ -284,12 +284,12 @@
 			size="sm"
 			shape="square"
 			onclick={() => onDelete(deployment)}
-			class="border border-kumo-line bg-kumo-elevated shadow-xs hover:bg-kumo-fill hover:text-kumo-danger"
+			class="hover:text-kumo-danger border border-kumo-line bg-kumo-elevated shadow-xs hover:bg-kumo-fill"
 			aria-label="Delete deployment"
 		>
 			<Trash
 				size={14}
-				class="text-kumo-subtle transition-colors group-hover:text-kumo-danger hover:text-kumo-danger"
+				class="group-hover:text-kumo-danger hover:text-kumo-danger text-kumo-subtle transition-colors"
 			/>
 		</Button>
 	</div>

@@ -169,4 +169,3 @@ func (h *Handler) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	httputil.WriteJSON(w, status, res)
 }
-

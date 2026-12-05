@@ -409,17 +409,19 @@
 				>
 					<TableRow>
 						<TableHead class="px-4 py-2.5 text-xs font-semibold normal-case">Host Port</TableHead>
-						<TableHead class="px-4 py-2.5 text-xs font-semibold normal-case">Bind Address</TableHead
-						>
-						<TableHead class="px-4 py-2.5 text-xs font-semibold normal-case"
-							>Target Pod Port</TableHead
-						>
+						<TableHead class="px-4 py-2.5 text-xs font-semibold normal-case">
+							Bind Address
+						</TableHead>
+						<TableHead class="px-4 py-2.5 text-xs font-semibold normal-case">
+							Target Pod Port
+						</TableHead>
 						<TableHead class="px-4 py-2.5 text-xs font-semibold normal-case">Protocol</TableHead>
-						<TableHead class="px-4 py-2.5 text-xs font-semibold normal-case">Routing Path</TableHead
-						>
-						<TableHead class="px-4 py-2.5 text-right text-xs font-semibold normal-case"
-							>Actions</TableHead
-						>
+						<TableHead class="px-4 py-2.5 text-xs font-semibold normal-case">
+							Routing Path
+						</TableHead>
+						<TableHead class="px-4 py-2.5 text-right text-xs font-semibold normal-case">
+							Actions
+						</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody class="divide-y divide-[var(--border)]">

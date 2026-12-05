@@ -149,9 +149,9 @@
 	<!-- Retention Setting Drawer Trigger -->
 	<div class="flex shrink-0 items-center gap-2">
 		<span class="text-xs text-[var(--text-tertiary)]">
-			Retention: <strong class="font-medium text-[var(--text-secondary)]"
-				>{retentionDays} days</strong
-			>
+			Retention: <strong class="font-medium text-[var(--text-secondary)]">
+				{retentionDays} days
+			</strong>
 		</span>
 		<button
 			type="button"
@@ -171,14 +171,15 @@
 		class="flex flex-col items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] p-4 text-xs sm:flex-row"
 	>
 		<div class="flex flex-col gap-1">
-			<span class="font-medium text-[var(--text-primary)]"
-				>Caddy access log rotation & retention</span
-			>
+			<span class="font-medium text-[var(--text-primary)]">
+				Caddy access log rotation & retention
+			</span>
 			<span class="text-xs text-[var(--text-tertiary)]">
 				Caddy writes JSON telemetry into <code
 					class="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[var(--text-primary)]"
-					>/var/log/caddy/access.log</code
-				>. Automatically rotated via roll_size 20MiB.
+				>
+					/var/log/caddy/access.log
+				</code>. Automatically rotated via roll_size 20MiB.
 			</span>
 		</div>
 		<div class="flex items-center gap-2">

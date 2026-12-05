@@ -105,4 +105,3 @@ func (d *Deployer) rollbackFailedReplacement(ctx context.Context, plan container
 		_ = d.podmanClient.DeleteContainer(cleanCtx, plan.runName, true)
 	}
 }
-

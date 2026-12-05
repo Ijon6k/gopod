@@ -139,8 +139,10 @@
 										? 'font-semibold text-[var(--text-primary)]'
 										: ''} {span.dim
 										? 'opacity-70'
-										: ''} selection:bg-[var(--accent)] selection:text-white">{span.text}</span
+										: ''} selection:bg-[var(--accent)] selection:text-white"
 								>
+									{span.text}
+								</span>
 							{/each}
 						{/if}
 					</div>

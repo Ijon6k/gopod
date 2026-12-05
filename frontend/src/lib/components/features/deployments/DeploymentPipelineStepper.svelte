@@ -23,7 +23,7 @@
 			<div class="flex shrink-0 items-center justify-center">
 				{#if step.status === 'success'}
 					<span
-						class="flex size-5 items-center justify-center rounded-full bg-kumo-success/15 text-kumo-success"
+						class="bg-kumo-success/15 text-kumo-success flex size-5 items-center justify-center rounded-full"
 						title="Step completed"
 					>
 						<CheckCircle size={15} weight="fill" />
@@ -37,7 +37,7 @@
 					</span>
 				{:else if step.status === 'failed'}
 					<span
-						class="flex size-5 items-center justify-center rounded-full bg-kumo-danger/15 text-kumo-danger"
+						class="bg-kumo-danger/15 text-kumo-danger flex size-5 items-center justify-center rounded-full"
 						title="Step failed"
 					>
 						<XCircle size={15} weight="fill" />

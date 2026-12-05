@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'bun:test';
 import { isPodMember, findPodMembers } from './pod-membership';
 
-const freshPod = { id: 'p1-kanban-0ea220', name: 'kanban', podId: '', type: 'pod', projectId: 'p1' };
+const freshPod = {
+	id: 'p1-kanban-0ea220',
+	name: 'kanban',
+	podId: '',
+	type: 'pod',
+	projectId: 'p1'
+};
 const deployedPod = {
 	id: 'p1-core-b2fb14',
 	name: 'core',
@@ -48,10 +54,16 @@ describe('pod membership matching', () => {
 			isPodMember(deployedPod, standalone('m3', 'y', { podId: 'pod_p1-core-b2fb14', type: 'pod' }))
 		).toBeFalse();
 		expect(
-			isPodMember(deployedPod, standalone('m4', 'z', { podId: 'pod_p1-core-b2fb14', type: 'compose' }))
+			isPodMember(
+				deployedPod,
+				standalone('m4', 'z', { podId: 'pod_p1-core-b2fb14', type: 'compose' })
+			)
 		).toBeFalse();
 		expect(
-			isPodMember(deployedPod, standalone('m5', 'w', { podId: 'pod_p1-core-b2fb14', projectId: 'p2' }))
+			isPodMember(
+				deployedPod,
+				standalone('m5', 'w', { podId: 'pod_p1-core-b2fb14', projectId: 'p2' })
+			)
 		).toBeFalse();
 		expect(isPodMember(deployedPod, standalone('m6', 'v', { podId: '   ' }))).toBeFalse();
 	});

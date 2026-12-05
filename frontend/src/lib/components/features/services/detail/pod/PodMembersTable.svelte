@@ -288,11 +288,11 @@
 									{#if csList.length > 0}
 										<div class="flex flex-col gap-0.5">
 											{#each csList as cs}
-												<span
-													>{cs.name}: localhost:{cs.ports.length > 0
+												<span>
+													{cs.name}: localhost:{cs.ports.length > 0
 														? cs.ports.join(', localhost:')
-														: member.port || 80}</span
-												>
+														: member.port || 80}
+												</span>
 											{/each}
 										</div>
 									{:else}

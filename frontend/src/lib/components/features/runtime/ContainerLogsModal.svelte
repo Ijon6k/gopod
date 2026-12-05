@@ -124,12 +124,7 @@
 				<div
 					class="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] p-0.5"
 				>
-					{#each [
-						{ value: 'ALL', label: 'All' },
-						{ value: 'INFO', label: 'Info' },
-						{ value: 'WARN', label: 'Warn' },
-						{ value: 'ERROR', label: 'Error' }
-					] as lvl}
+					{#each [{ value: 'ALL', label: 'All' }, { value: 'INFO', label: 'Info' }, { value: 'WARN', label: 'Warn' }, { value: 'ERROR', label: 'Error' }] as lvl}
 						<button
 							type="button"
 							onclick={() => (selectedLevel = lvl.value as any)}
@@ -219,7 +214,9 @@
 		/>
 
 		<div class="flex items-center justify-between text-xs text-[var(--text-tertiary)]">
-			<span class="tabular-nums">{filteredEntries.length} of {parsedEntries.length} lines shown</span>
+			<span class="tabular-nums">
+				{filteredEntries.length} of {parsedEntries.length} lines shown
+			</span>
 			<Button variant="secondary" onclick={onclose}>Close</Button>
 		</div>
 	</div>

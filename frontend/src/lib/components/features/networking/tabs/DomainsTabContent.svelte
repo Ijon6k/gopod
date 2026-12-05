@@ -133,7 +133,10 @@
 						Create an <strong class="text-[var(--text-secondary)]">A record</strong> in your DNS registrar
 						pointing to this server IP (or proxy through Cloudflare). Caddy provisions Let's Encrypt automatically.
 					{:else}
-						Auto-detected a private container/interface IP. Point public DNS A records to your host VPS public IP (or set <span class="font-medium text-[var(--text-secondary)]">PUBLIC_IP</span>).
+						Auto-detected a private container/interface IP. Point public DNS A records to your host
+						VPS public IP (or set <span class="font-medium text-[var(--text-secondary)]">
+							PUBLIC_IP
+						</span>).
 					{/if}
 				</span>
 			</div>

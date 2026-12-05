@@ -94,9 +94,10 @@
 				class="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
 			>
 				<Package size={14} class="text-[var(--accent)]" />
-				<span
-					>Podman Pod · {podMemberCount} {podMemberCount === 1 ? 'Container' : 'Containers'}</span
-				>
+				<span>
+					Podman Pod · {podMemberCount}
+					{podMemberCount === 1 ? 'Container' : 'Containers'}
+				</span>
 			</div>
 		{/if}
 
@@ -141,12 +142,12 @@
 	>
 		<Checkbox bind:checked={deleteVolumes} id="delete-volumes" class="mt-0.5" />
 		<label for="delete-volumes" class="flex cursor-pointer flex-col gap-0.5">
-			<span class="text-xs font-medium text-[var(--text-primary)]"
-				>Purge persistent storage & volumes</span
-			>
-			<span class="text-[11px] text-[var(--text-tertiary)]"
-				>Delete named storage volumes and local databases attached to this service</span
-			>
+			<span class="text-xs font-medium text-[var(--text-primary)]">
+				Purge persistent storage & volumes
+			</span>
+			<span class="text-[11px] text-[var(--text-tertiary)]">
+				Delete named storage volumes and local databases attached to this service
+			</span>
 		</label>
 	</div>
 </ConfirmDialog>

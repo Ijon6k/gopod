@@ -33,9 +33,9 @@
 	bind:open
 >
 	{#snippet headerActions()}
-		<span class="max-w-[240px] truncate font-mono text-[11px] text-[var(--text-tertiary)]"
-			>{summary}</span
-		>
+		<span class="max-w-[240px] truncate font-mono text-[11px] text-[var(--text-tertiary)]">
+			{summary}
+		</span>
 	{/snippet}
 
 	{#if lingerInfo && !lingerInfo.linger}

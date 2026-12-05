@@ -286,7 +286,9 @@
 				{#if logSource === 'container'}
 					<div class="flex min-w-0 items-center gap-1.5">
 						<span class="hidden text-xs text-[var(--text-tertiary)] sm:inline">Container</span>
-						<div class="w-[180px] max-w-[220px] min-w-0 sm:w-[220px] [&_button]:w-full [&_button]:truncate">
+						<div
+							class="w-[180px] max-w-[220px] min-w-0 sm:w-[220px] [&_button]:w-full [&_button]:truncate"
+						>
 							<Select
 								value={selectedContainer}
 								onValueChange={(val: any) => {
@@ -368,12 +370,7 @@
 				<div
 					class="inline-flex shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] p-0.5"
 				>
-					{#each [
-						{ value: 'ALL', label: 'All' },
-						{ value: 'INFO', label: 'Info' },
-						{ value: 'WARN', label: 'Warn' },
-						{ value: 'ERROR', label: 'Error' }
-					] as lvl}
+					{#each [{ value: 'ALL', label: 'All' }, { value: 'INFO', label: 'Info' }, { value: 'WARN', label: 'Warn' }, { value: 'ERROR', label: 'Error' }] as lvl}
 						<button
 							type="button"
 							onclick={() => (selectedLevel = lvl.value as any)}

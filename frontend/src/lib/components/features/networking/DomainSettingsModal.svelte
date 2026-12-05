@@ -36,8 +36,7 @@
 	// Basic auth is only meaningful with a username and a password. On edit, an
 	// already stored hash allows leaving the password blank (empty = keep).
 	let basicAuthIncomplete = $derived(
-		basicAuth &&
-			(!basicAuthUser.trim() || (!domain?.hasBasicAuth && !basicAuthPass.trim()))
+		basicAuth && (!basicAuthUser.trim() || (!domain?.hasBasicAuth && !basicAuthPass.trim()))
 	);
 	let detectedTargets = $derived.by(() => {
 		if (!selectedService) return [];
@@ -289,9 +288,7 @@
 
 	<!-- 3. TLS & Ingress Options -->
 	<div class="flex flex-col gap-2">
-		<span class="text-xs font-medium text-[var(--text-primary)]">
-			TLS &amp; routing options
-		</span>
+		<span class="text-xs font-medium text-[var(--text-primary)]"> TLS &amp; routing options </span>
 
 		<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
 			<div
@@ -323,11 +320,7 @@
 		</Field>
 
 		<div class="flex items-center pt-5">
-			<Switch
-				bind:checked={stripPathPrefix}
-				size="sm"
-				label="Strip path prefix before upstream"
-			/>
+			<Switch bind:checked={stripPathPrefix} size="sm" label="Strip path prefix before upstream" />
 		</div>
 	</div>
 

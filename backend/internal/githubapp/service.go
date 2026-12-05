@@ -123,12 +123,12 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 	s.stateMu.Unlock()
 
 	manifest := map[string]any{
-		"name":         name,
-		"url":          baseOrigin,
-		"redirect_url": fmt.Sprintf("%s/api/github-app/callback?state=%s", baseOrigin, state),
-		"setup_url":    fmt.Sprintf("%s/api/github-app/install-callback", baseOrigin),
+		"name":            name,
+		"url":             baseOrigin,
+		"redirect_url":    fmt.Sprintf("%s/api/github-app/callback?state=%s", baseOrigin, state),
+		"setup_url":       fmt.Sprintf("%s/api/github-app/install-callback", baseOrigin),
 		"setup_on_update": true,
-		"public":       false,
+		"public":          false,
 		"hook_attributes": map[string]any{
 			"url":    baseOrigin + "/api/webhooks/github-app",
 			"active": true,
@@ -288,11 +288,11 @@ func VerifySignature(secret, sigHeader string, body []byte) error {
 }
 
 type githubAppWebhookPayload struct {
-	Action string `json:"action"`
-	Ref    string `json:"ref"`
-	Before string `json:"before"`
-	After  string `json:"after"`
-	Deleted bool  `json:"deleted"`
+	Action       string `json:"action"`
+	Ref          string `json:"ref"`
+	Before       string `json:"before"`
+	After        string `json:"after"`
+	Deleted      bool   `json:"deleted"`
 	Installation struct {
 		ID      int64 `json:"id"`
 		Account struct {
@@ -533,4 +533,3 @@ func matchesWatchPaths(watchPathsRaw string, changed []string) bool {
 	}
 	return false
 }
-

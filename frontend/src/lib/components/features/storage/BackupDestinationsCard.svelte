@@ -264,24 +264,29 @@
 						<TableRow>
 							<TableHead
 								class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Name</TableHead
 							>
+								Name
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Endpoint</TableHead
 							>
+								Endpoint
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Bucket</TableHead
 							>
+								Bucket
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Prefix</TableHead
 							>
+								Prefix
+							</TableHead>
 							<TableHead
 								class="px-3.5 py-2.5 text-right text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Actions</TableHead
 							>
+								Actions
+							</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody class="divide-y divide-[var(--border-subtle)]">
@@ -448,7 +453,9 @@
 
 <ConfirmDialog
 	open={deletingDestinationId !== null}
-	title={deletingDestinationId ? `Delete destination "${destinationName(deletingDestinationId)}"?` : 'Delete destination?'}
+	title={deletingDestinationId
+		? `Delete destination "${destinationName(deletingDestinationId)}"?`
+		: 'Delete destination?'}
 	description="Schedules referencing this destination will continue producing local-only snapshots."
 	variant="danger"
 	confirmText="Delete"

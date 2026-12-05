@@ -134,4 +134,3 @@ services:
 		t.Fatalf("named and absolute host mounts must remain untouched, got:\n%s", out)
 	}
 }
-

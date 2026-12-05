@@ -41,4 +41,3 @@ type UpsertChannelRequest struct {
 	Events     []string `json:"events"`
 	Enabled    *bool    `json:"enabled"`
 }
-

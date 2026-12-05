@@ -95,4 +95,3 @@ func TestCheckDomainDNS(t *testing.T) {
 		}
 	})
 }
-

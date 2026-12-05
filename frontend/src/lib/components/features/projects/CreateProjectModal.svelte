@@ -83,8 +83,16 @@
 				</Banner>
 			{/if}
 
-			<form onsubmit={handleSubmit} class="flex flex-col gap-5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-5">
-				<Field label="Project name" description="A descriptive name to identify your project." required error={error || undefined}>
+			<form
+				onsubmit={handleSubmit}
+				class="flex flex-col gap-5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-5"
+			>
+				<Field
+					label="Project name"
+					description="A descriptive name to identify your project."
+					required
+					error={error || undefined}
+				>
 					<Input
 						id="inline-project-name"
 						bind:value={name}
@@ -93,7 +101,10 @@
 					/>
 				</Field>
 
-				<Field label="Description (Optional)" description="A short summary of the workloads running in this project.">
+				<Field
+					label="Description (Optional)"
+					description="A short summary of the workloads running in this project."
+				>
 					<Input
 						id="inline-project-desc"
 						bind:value={description}
@@ -102,14 +113,11 @@
 					/>
 				</Field>
 
-				<div class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
+				<div
+					class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3"
+				>
 					<Button variant="ghost" size="sm" onclick={handleCancel}>Cancel</Button>
-					<Button
-						variant="primary"
-						size="sm"
-						type="submit"
-						disabled={!isFormValid || isSubmitting}
-					>
+					<Button variant="primary" size="sm" type="submit" disabled={!isFormValid || isSubmitting}>
 						Create Project <ArrowRight size={13} />
 					</Button>
 				</div>
@@ -134,7 +142,12 @@
 			{/if}
 
 			<form onsubmit={handleSubmit} class="flex flex-col gap-4">
-				<Field label="Project name" description="A descriptive name to identify your project." required error={error || undefined}>
+				<Field
+					label="Project name"
+					description="A descriptive name to identify your project."
+					required
+					error={error || undefined}
+				>
 					<Input
 						id="modal-project-name"
 						bind:value={name}
@@ -143,7 +156,10 @@
 					/>
 				</Field>
 
-				<Field label="Description (Optional)" description="A short summary of the workloads in this project.">
+				<Field
+					label="Description (Optional)"
+					description="A short summary of the workloads in this project."
+				>
 					<Input
 						id="modal-project-desc"
 						bind:value={description}

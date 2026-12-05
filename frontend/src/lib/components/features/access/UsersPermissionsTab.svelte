@@ -198,9 +198,7 @@
 		return 'custom';
 	});
 
-	let enabledProjectCount = $derived(
-		Object.values(formScopes).filter((sc) => sc.enabled).length
-	);
+	let enabledProjectCount = $derived(Object.values(formScopes).filter((sc) => sc.enabled).length);
 
 	let passwordError = $derived(
 		formPassword.length > 0 && formPassword.length < 8
@@ -211,7 +209,9 @@
 	let isFormValid = $derived(
 		formName.trim().length > 0 &&
 			(editingUser !== null || formEmail.trim().length > 0) &&
-			(editingUser !== null ? formPassword.length === 0 || formPassword.length >= 8 : formPassword.length >= 8)
+			(editingUser !== null
+				? formPassword.length === 0 || formPassword.length >= 8
+				: formPassword.length >= 8)
 	);
 
 	async function loadUsers() {
@@ -416,7 +416,7 @@
 				placeholder="Search users by name or email..."
 				class="w-full max-w-xs"
 			/>
-			<span class="whitespace-nowrap text-[13px] text-[var(--text-tertiary)] tabular-nums">
+			<span class="text-[13px] whitespace-nowrap text-[var(--text-tertiary)] tabular-nums">
 				{filteredUsers.length}
 				{filteredUsers.length === 1 ? 'account' : 'accounts'}
 			</span>
@@ -564,8 +564,8 @@
 		>
 			<ShieldCheck size={16} class="mt-0.5 shrink-0 text-[var(--status-green)]" />
 			<span class="leading-relaxed">
-				Administrators have unrestricted access to all 12 capabilities, every project workspace,
-				and the host Podman runtime.
+				Administrators have unrestricted access to all 12 capabilities, every project workspace, and
+				the host Podman runtime.
 			</span>
 		</div>
 	{:else}
@@ -724,12 +724,7 @@
 
 	{#snippet footer()}
 		<Button variant="secondary" size="sm" onclick={() => (showUserModal = false)}>Cancel</Button>
-		<Button
-			variant="primary"
-			size="sm"
-			onclick={handleSubmit}
-			disabled={isSaving || !isFormValid}
-		>
+		<Button variant="primary" size="sm" onclick={handleSubmit} disabled={isSaving || !isFormValid}>
 			{isSaving ? 'Saving...' : editingUser ? 'Save changes' : 'Create user'}
 		</Button>
 	{/snippet}

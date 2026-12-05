@@ -299,7 +299,9 @@
 			cleanHost.includes('127.0.0.1') ||
 			cleanHost === 'localhost';
 		const effectiveTarget = isCustomTarget ? customTargetName.trim() : targetContainer.trim();
-		let nextDnsStatus: Domain['dnsStatus'] = isLocal ? 'valid' : editingDomain?.dnsStatus || 'pending';
+		let nextDnsStatus: Domain['dnsStatus'] = isLocal
+			? 'valid'
+			: editingDomain?.dnsStatus || 'pending';
 		if (!isLocal && dnsCheckResult && dnsCheckResult.hostname === cleanHost) {
 			if (dnsCheckResult.valid) nextDnsStatus = 'valid';
 			else if (dnsCheckResult.status === 'mismatch') nextDnsStatus = 'mismatch';
@@ -558,21 +560,32 @@
 	</div>
 
 	<!-- Caddy Ingress Upstream Preview -->
-	<div class="rounded-md border border-[var(--color-kumo-line)] bg-[var(--color-kumo-elevated)] p-3 text-xs">
+	<div
+		class="rounded-md border border-[var(--color-kumo-line)] bg-[var(--color-kumo-elevated)] p-3 text-xs"
+	>
 		<div class="flex items-center gap-2 text-[var(--color-kumo-subtle)]">
 			<Globe size={14} class="text-[var(--accent)]" />
-			<span class="font-semibold text-[var(--color-kumo-default)]">Caddy Ingress Route Preview:</span>
+			<span class="font-semibold text-[var(--color-kumo-default)]">
+				Caddy Ingress Route Preview:
+			</span>
 		</div>
 		<div class="mt-1.5 font-mono text-[11px] text-[var(--color-kumo-default)]">
 			{domainName.trim() || 'your-domain.com'}{pathPrefix !== '/' ? pathPrefix : ''} ➔
 			{#if service.type === 'pod'}
-				<span class="text-[var(--accent)] font-semibold">pod_{service.name.replace(/^pod_/, '')}:{targetPort || '3000'}</span>
-				<span class="text-[var(--color-kumo-subtle)] font-sans ml-1">
+				<span class="font-semibold text-[var(--accent)]">
+					pod_{service.name.replace(/^pod_/, '')}:{targetPort || '3000'}
+				</span>
+				<span class="ml-1 font-sans text-[var(--color-kumo-subtle)]">
 					(internal Netavark bridge route to member container)
 				</span>
 			{:else}
-				<span class="text-[var(--accent)] font-semibold">{isCustomTarget ? customTargetName : targetContainer || service.name}:{targetPort || '3000'}</span>
-				<span class="text-[var(--color-kumo-subtle)] font-sans ml-1">(direct container upstream)</span>
+				<span class="font-semibold text-[var(--accent)]">
+					{isCustomTarget ? customTargetName : targetContainer || service.name}:{targetPort ||
+						'3000'}
+				</span>
+				<span class="ml-1 font-sans text-[var(--color-kumo-subtle)]">
+					(direct container upstream)
+				</span>
 			{/if}
 		</div>
 	</div>
@@ -582,7 +595,9 @@
 		<Button
 			variant="primary"
 			size="sm"
-			disabled={!domainName.trim() || (isCustomTarget && !customTargetName.trim()) || basicAuthIncomplete}
+			disabled={!domainName.trim() ||
+				(isCustomTarget && !customTargetName.trim()) ||
+				basicAuthIncomplete}
 			onclick={handleSave}
 		>
 			{editingDomain ? 'Update Route' : 'Save Domain Route'}

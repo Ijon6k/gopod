@@ -151,4 +151,3 @@ export function inspectComposeVolumeHints(yamlStr: string): VolumeHintsSummary {
 export function inspectVolumeRowHints(rows: VolumeRow[]): VolumeHintsSummary {
 	return summarizeSources(rows.map((r) => r.source).filter(Boolean));
 }
-

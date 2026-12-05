@@ -54,16 +54,15 @@
 			<div
 				class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]"
 			>
-				<span
-					>Current: <strong class="text-[var(--text-primary)]">{currentCpu.toFixed(1)}%</strong
-					></span
-				>
+				<span>
+					Current: <strong class="text-[var(--text-primary)]">{currentCpu.toFixed(1)}%</strong>
+				</span>
 				<span>•</span>
-				<span
-					>Max (session): <strong class="text-[var(--text-secondary)]"
-						>{Math.max(...cpuHistory.map((p) => p.value), currentCpu).toFixed(1)}%</strong
-					></span
-				>
+				<span>
+					Max (session): <strong class="text-[var(--text-secondary)]">
+						{Math.max(...cpuHistory.map((p) => p.value), currentCpu).toFixed(1)}%
+					</strong>
+				</span>
 			</div>
 		</div>
 
@@ -105,16 +104,15 @@
 			<div
 				class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]"
 			>
-				<span
-					>Current: <strong class="text-[var(--text-primary)]">{formatMemory(currentMem)}</strong
-					></span
-				>
+				<span>
+					Current: <strong class="text-[var(--text-primary)]">{formatMemory(currentMem)}</strong>
+				</span>
 				<span>•</span>
-				<span
-					>Max (session): <strong class="text-[var(--text-secondary)]"
-						>{formatMemory(Math.max(...memoryHistory.map((p) => p.value), currentMem))}</strong
-					></span
-				>
+				<span>
+					Max (session): <strong class="text-[var(--text-secondary)]">
+						{formatMemory(Math.max(...memoryHistory.map((p) => p.value), currentMem))}
+					</strong>
+				</span>
 			</div>
 		</div>
 
@@ -151,9 +149,9 @@
 	>
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<div class="flex items-center gap-2">
-				<span class="text-xs font-semibold text-[var(--text-primary)]"
-					>Network Throughput (B/s)</span
-				>
+				<span class="text-xs font-semibold text-[var(--text-primary)]">
+					Network Throughput (B/s)
+				</span>
 			</div>
 			<div
 				class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]"

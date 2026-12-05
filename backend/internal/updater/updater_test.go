@@ -218,4 +218,3 @@ func TestEvaluatePodmanCompatibilityAndHandlerAuth(t *testing.T) {
 		t.Fatalf("untrusted Origin on POST /api/system/update got %d, want 403", rrCSRF.Code)
 	}
 }
-

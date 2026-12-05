@@ -124,4 +124,3 @@ type UpdateCheckResponse struct {
 	Podman          PodmanCompatibility `json:"podman"`
 	LastStatus      UpdateStatus        `json:"lastStatus"`
 }
-

@@ -6,10 +6,10 @@ export function isGopodManaged(labels?: Record<string, string> | null): boolean 
 	if (!labels) return false;
 	return Boolean(
 		labels['io.gopod.name'] ||
-			labels['io.gopod.service'] ||
-			labels['io.gopod.project'] ||
-			labels['com.docker.compose.project'] ||
-			labels['io.podman.compose.project']
+		labels['io.gopod.service'] ||
+		labels['io.gopod.project'] ||
+		labels['com.docker.compose.project'] ||
+		labels['io.podman.compose.project']
 	);
 }
 

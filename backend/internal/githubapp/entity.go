@@ -52,4 +52,3 @@ type ManifestSetup struct {
 	Manifest  string `json:"manifest"`
 	State     string `json:"state"`
 }
-

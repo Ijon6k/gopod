@@ -660,7 +660,9 @@ export class DataStore {
 			authStore.can('canAccessRuntime') ? this.fetchRuntimeData() : Promise.resolve(),
 			authStore.isAdmin ? this.credentialsStore.fetchCredentials() : Promise.resolve(),
 			this.storageStore.fetchStorageData(),
-			authStore.can('canViewMonitoring') ? this.telemetryStore.fetchTrafficLogs() : Promise.resolve(),
+			authStore.can('canViewMonitoring')
+				? this.telemetryStore.fetchTrafficLogs()
+				: Promise.resolve(),
 			this.fetchLiveStats()
 		]);
 		this.lastFetchedAt.initial = Date.now();

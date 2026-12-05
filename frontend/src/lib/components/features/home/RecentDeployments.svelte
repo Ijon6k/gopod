@@ -28,9 +28,7 @@
 		return Number.isNaN(parsed) ? -1 : parsed;
 	}
 	let latest = $derived.by(() => {
-		let sorted = [...deployments].sort(
-			(a, b) => timeKey(b) - timeKey(a)
-		);
+		let sorted = [...deployments].sort((a, b) => timeKey(b) - timeKey(a));
 		const seen = new Set<string>();
 		const out: Deployment[] = [];
 		for (const d of sorted) {

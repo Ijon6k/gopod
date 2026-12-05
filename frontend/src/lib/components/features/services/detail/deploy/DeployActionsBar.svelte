@@ -140,7 +140,7 @@
 						isStarting ||
 						service.status === 'deploying' ||
 						service.status === 'starting'}
-					class="hover:bg-kumo-success-tint gap-1.5 text-kumo-success shadow-xs hover:ring-kumo-success/30"
+					class="hover:bg-kumo-success-tint text-kumo-success hover:ring-kumo-success/30 gap-1.5 shadow-xs"
 				>
 					{#if isStarting || service.status === 'starting'}
 						<ArrowClockwise size={13} class="animate-spin" />
@@ -253,7 +253,7 @@
 						isStarting ||
 						service.status === 'deploying' ||
 						service.status === 'starting'}
-					class="hover:bg-kumo-success-tint gap-1.5 text-kumo-success shadow-xs hover:ring-kumo-success/30"
+					class="hover:bg-kumo-success-tint text-kumo-success hover:ring-kumo-success/30 gap-1.5 shadow-xs"
 				>
 					{#if isStarting || service.status === 'starting'}
 						<ArrowClockwise size={13} class="animate-spin" />

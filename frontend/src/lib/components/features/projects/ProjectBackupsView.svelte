@@ -257,18 +257,18 @@
 								>
 									<span>Mount:</span>
 									<MountPath value={vol.mount} />
-									<span
-										>· Service: <strong class="text-[var(--text-secondary)]"
-											>{vol.serviceName}</strong
-										></span
-									>
+									<span>
+										· Service: <strong class="text-[var(--text-secondary)]">
+											{vol.serviceName}
+										</strong>
+									</span>
 								</span>
 							</div>
 
 							<div class="flex flex-col items-end">
-								<span class="font-mono text-sm font-semibold text-[var(--text-primary)]"
-									>{vol.size}</span
-								>
+								<span class="font-mono text-sm font-semibold text-[var(--text-primary)]">
+									{vol.size}
+								</span>
 								<span class="text-[10.5px] text-[var(--text-tertiary)]">on disk</span>
 							</div>
 						</div>
@@ -278,9 +278,9 @@
 						>
 							<span class="text-[11px] text-[var(--text-tertiary)]">
 								{#if latestSnap}
-									Last snapshot: <strong class="text-[var(--text-secondary)]"
-										>{latestSnap.timeAgo}</strong
-									>
+									Last snapshot: <strong class="text-[var(--text-secondary)]">
+										{latestSnap.timeAgo}
+									</strong>
 									({latestSnap.size})
 								{:else}
 									No snapshots taken yet
@@ -335,28 +335,34 @@
 						<TableRow>
 							<TableHead
 								class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Target volume</TableHead
 							>
+								Target volume
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Schedule (cron)</TableHead
 							>
+								Schedule (cron)
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Retention</TableHead
 							>
+								Retention
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Last run</TableHead
 							>
+								Last run
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Next run</TableHead
 							>
+								Next run
+							</TableHead>
 							<TableHead
 								class="px-3.5 py-2.5 text-right text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Policy status</TableHead
 							>
+								Policy status
+							</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody class="divide-y divide-[var(--border-subtle)]">
@@ -377,9 +383,9 @@
 									</TableCell>
 									<TableCell class="px-3 py-2.5 whitespace-nowrap">
 										<div class="flex items-center gap-1.5">
-											<span class="font-mono text-xs text-[var(--text-secondary)]"
-												>{sched.cron}</span
-											>
+											<span class="font-mono text-xs text-[var(--text-secondary)]">
+												{sched.cron}
+											</span>
 											<span class="text-[10.5px] text-[var(--text-tertiary)]">({sched.label})</span>
 										</div>
 									</TableCell>
@@ -441,32 +447,39 @@
 						<TableRow>
 							<TableHead
 								class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Archive filename</TableHead
 							>
+								Archive filename
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Volume source</TableHead
 							>
+								Volume source
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Size</TableHead
 							>
+								Size
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Status</TableHead
 							>
+								Status
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Mirror</TableHead
 							>
+								Mirror
+							</TableHead>
 							<TableHead
 								class="px-3 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Created</TableHead
 							>
+								Created
+							</TableHead>
 							<TableHead
 								class="px-3.5 py-2.5 text-right text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
-								>Actions</TableHead
 							>
+								Actions
+							</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody class="divide-y divide-[var(--border-subtle)]">

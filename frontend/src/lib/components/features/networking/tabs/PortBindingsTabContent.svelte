@@ -81,9 +81,9 @@
 							<TableCell class="px-3 py-3 whitespace-nowrap">
 								<div class="flex flex-col">
 									<span class="font-medium text-[var(--text-primary)]">{p.serviceName}</span>
-									<span class="font-mono text-[11px] text-[var(--text-tertiary)]"
-										>{p.containerName} ➔ :{p.containerPort}</span
-									>
+									<span class="font-mono text-[11px] text-[var(--text-tertiary)]">
+										{p.containerName} ➔ :{p.containerPort}
+									</span>
 								</div>
 							</TableCell>
 

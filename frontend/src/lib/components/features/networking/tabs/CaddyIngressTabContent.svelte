@@ -61,9 +61,9 @@
 				<span class="font-mono text-xs text-[var(--text-tertiary)]">rootless socket</span>
 			</div>
 			<span class="text-xs text-[var(--text-tertiary)]">
-				Bound to host ports <span class="font-mono text-[11px] text-[var(--text-secondary)]"
-					>:{caddyHttpPort}</span
-				>
+				Bound to host ports <span class="font-mono text-[11px] text-[var(--text-secondary)]">
+					:{caddyHttpPort}
+				</span>
 				(HTTP) &
 				<span class="font-mono text-[11px] text-[var(--text-secondary)]">:{caddyHttpsPort}</span> (HTTPS)
 			</span>
@@ -80,8 +80,10 @@
 			</div>
 			<span class="text-xs text-[var(--text-tertiary)]">
 				Isolated inside private bridge network <span
-					class="font-mono text-[11px] text-[var(--text-secondary)]">gopod-net</span
+					class="font-mono text-[11px] text-[var(--text-secondary)]"
 				>
+					gopod-net
+				</span>
 			</span>
 		</LayerCard>
 

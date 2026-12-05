@@ -38,9 +38,7 @@ export class RuntimeRowActions {
 	requestedConfirm = $state<RuntimeRequiredConfirm | null>(null);
 	isConfirmBusy = $state(false);
 
-	constructor(
-		private toast: RuntimeActionToast
-	) {}
+	constructor(private toast: RuntimeActionToast) {}
 
 	isBusy(tab: string, rowKey: string | null | undefined): boolean {
 		return Boolean(rowKey && this.busyRows[`${tab}:${rowKey}`]);

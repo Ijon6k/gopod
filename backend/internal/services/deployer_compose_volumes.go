@@ -239,4 +239,3 @@ func resolveHostComposeContent(dataDir, composeDir, composeYAML string) string {
 	}
 	return string(out)
 }
-

@@ -145,8 +145,8 @@ export function updateService(service: Service): Promise<Service> {
 	return dataStore.updateService(service);
 }
 
-	// ── Monitoring live metrics series (direct fine-grained series, no object
-	// allocation per read; each consumer tracks exactly its own series) ──
+// ── Monitoring live metrics series (direct fine-grained series, no object
+// allocation per read; each consumer tracks exactly its own series) ──
 
 export const cpuHistory = createObjectProxy(() => dataStore.cpuHistory);
 export const memoryHistory = createObjectProxy(() => dataStore.memoryHistory);

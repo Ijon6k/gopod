@@ -350,8 +350,9 @@
 		>
 			<div class="flex items-center gap-2">
 				<CheckCircle size={16} class="shrink-0" />
-				<span>Successfully reclaimed <strong>{recentReclaimedText}</strong> of Podman storage.</span
-				>
+				<span>
+					Successfully reclaimed <strong>{recentReclaimedText}</strong> of Podman storage.
+				</span>
 			</div>
 			<button
 				type="button"
@@ -436,28 +437,26 @@
 				</p>
 				{#if gcPreview}
 					<div class="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
-						<span class="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono"
-							>{gcPreview.danglingImages} dangling image{gcPreview.danglingImages === 1
+						<span class="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono">
+							{gcPreview.danglingImages} dangling image{gcPreview.danglingImages === 1 ? '' : 's'}
+						</span>
+						<span class="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono">
+							{gcPreview.stoppedContainers} stopped container{gcPreview.stoppedContainers === 1
 								? ''
-								: 's'}</span
-						>
-						<span class="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono"
-							>{gcPreview.stoppedContainers} stopped container{gcPreview.stoppedContainers === 1
-								? ''
-								: 's'}</span
-						>
-						<span class="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono"
-							>{gcPreview.staleUnitFiles?.length ?? 0} stale unit file{(gcPreview.staleUnitFiles
+								: 's'}
+						</span>
+						<span class="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono">
+							{gcPreview.staleUnitFiles?.length ?? 0} stale unit file{(gcPreview.staleUnitFiles
 								?.length ?? 0) === 1
 								? ''
-								: 's'}</span
-						>
-						<span class="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono"
-							>{gcPreview.orphanVolumes?.length ?? 0} orphan volume{(gcPreview.orphanVolumes
+								: 's'}
+						</span>
+						<span class="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono">
+							{gcPreview.orphanVolumes?.length ?? 0} orphan volume{(gcPreview.orphanVolumes
 								?.length ?? 0) === 1
 								? ''
-								: 's'}</span
-						>
+								: 's'}
+						</span>
 					</div>
 				{/if}
 			</div>

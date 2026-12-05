@@ -60,7 +60,7 @@
 	</div>
 	<div class="mt-auto">
 		<TimeseriesChart
-			echarts={echarts}
+			{echarts}
 			type="line"
 			data={[{ name: seriesName, data: tuples, color: '#4290F0' }]}
 			height={184}

@@ -273,9 +273,9 @@
 			<div class="flex flex-col gap-0.5">
 				<span class="text-xs font-medium text-[var(--text-primary)]">Reload Quadlet units</span>
 				<span class="text-[11px] text-[var(--text-tertiary)]">
-					Executes <code class="font-mono text-[var(--text-primary)]"
-						>systemctl --user daemon-reload</code
-					> to resynchronize systemd Quadlets.
+					Executes <code class="font-mono text-[var(--text-primary)]">
+						systemctl --user daemon-reload
+					</code> to resynchronize systemd Quadlets.
 				</span>
 			</div>
 			<Button

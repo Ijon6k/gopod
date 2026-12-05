@@ -77,4 +77,3 @@ func TestAwaitReplacementReady_FailsUnhealthyOrExited(t *testing.T) {
 		}
 	})
 }
-

@@ -242,6 +242,13 @@ func NewServer(cfg Config) (http.Handler, error) {
 	storageRepo := storage.NewSQLiteRepository(sqlDB)
 	storageService := storage.NewService(storageRepo)
 	storageService.SetSystemSource(sqlDB, dataDir)
+	storageService.SetServiceScopeResolver(func(ctx context.Context, serviceID string) (string, bool) {
+		svc, err := serviceRepo.Get(ctx, serviceID)
+		if err != nil || svc == nil {
+			return "", false
+		}
+		return svc.ProjectID, true
+	})
 	storageService.SetServiceEnvResolver(func(ctx context.Context, serviceID string) (map[string]string, error) {
 		svc, err := serviceRepo.Get(ctx, serviceID)
 		if err != nil || svc == nil {

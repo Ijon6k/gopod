@@ -72,11 +72,20 @@ export function buildContainerPodMap(
 	return map;
 }
 
+export function isPodLikeService(
+	s: Pick<Service, 'type' | 'sourceType' | 'podId' | 'quadletConfig'>
+): boolean {
+	return (
+		s.type === 'pod' ||
+		s.type === 'kubernetes' ||
+		(s.type === 'quadlet' &&
+			(s.sourceType === 'pod' || Boolean(s.podId) || (s.quadletConfig || '').includes('[Pod]')))
+	);
+}
+
 export function runtimePodService(
 	podName: string,
-	projServices: Pick<Service, 'id' | 'name' | 'type' | 'podId'>[]
-): Pick<Service, 'id' | 'name' | 'type' | 'podId'> | undefined {
-	return projServices.find(
-		(s) => (s.type === 'pod' || s.type === 'kubernetes') && podServiceNames(s).includes(podName)
-	);
+	projServices: Pick<Service, 'id' | 'name' | 'type' | 'sourceType' | 'podId' | 'quadletConfig'>[]
+): Pick<Service, 'id' | 'name' | 'type' | 'sourceType' | 'podId' | 'quadletConfig'> | undefined {
+	return projServices.find((s) => isPodLikeService(s) && podServiceNames(s).includes(podName));
 }

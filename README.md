@@ -6,7 +6,7 @@
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Podman 5](https://img.shields.io/badge/Podman-rootless%20%7C%20pods%20%7C%20Quadlet-892CA0)](https://podman.io)
-[![Go 1.26](https://img.shields.io/badge/Backend-Go_1.26-00ADD8)](https://go.dev)
+[![Go 1.27](https://img.shields.io/badge/Backend-Go_1.27-00ADD8)](https://go.dev)
 [![Svelte 5](https://img.shields.io/badge/Frontend-SvelteKit_2_%2B_Svelte_5-FF3E00)](https://svelte.dev)
 [![Caddy 2](https://img.shields.io/badge/Ingress-Caddy_2-005B94)](https://caddyserver.com)
 </div>
@@ -33,11 +33,12 @@ The technical reason GOPOD exists: almost every self-hosted PaaS is built on the
 - **Podman pods** — group related containers into real pods sharing a network namespace and localhost.
 - **Docker Compose stacks** — validated inline compose editor, deploy with Netavark networking on `gopod-net`, or encapsulate the stack inside a Podman pod.
 - **Kube manifests** — `podman kube play` for declarative YAML workloads.
-- **Git-based applications** — build from a Git repo with a Dockerfile, branch autodeploy, signed provider webhooks, and re-deploy of any past build. Optional fresh-volume rollouts.
-- **Managed databases** — templated engine images (Postgres and friends) with sane defaults.
-- **Caddy ingress** — per-service domains with automatic Let's Encrypt TLS, basic auth, WebSocket pass-through, and custom routing/middleware options driven through the Caddy admin API.
-- **Operate, watch, debug** — live CPU/RAM/storage telemetry over SSE, per-workload resource tree, interactive topology graph, streaming build and container logs, browser exec/terminal, shell access, and a full audit log.
-- **Centralized credentials** — reusable Git SSH deploy keys, personal access tokens, and private registry credentials.
+- **Git-based & static applications** — build from a Git repo with Dockerfile, Railpack, Nixpacks, or Static SPA builders, or upload Static Drop (`.zip`) bundles, with GitHub App integration, signed webhooks, rollback snapshots, and optional fresh-volume rollouts.
+- **Managed databases** — templated engine images (Postgres, MySQL, MariaDB, MongoDB, Redis) with native dump/restore.
+- **Storage & disaster recovery** — volume snapshots, scheduled backups, S3 destinations, and encrypted instance self-backups.
+- **Caddy ingress** — per-service domains with automatic Let's Encrypt TLS, custom path prefixes, basic auth, WebSocket pass-through, panel domain lock, and DNS verification driven through the Caddy admin Unix socket.
+- **Operate, watch, debug** — live CPU/RAM/storage telemetry over SSE, 7-day SQLite historical metrics, per-workload resource tree, interactive topology graph, streaming build and container logs, browser exec/terminal, Discord/Telegram notifications, self-updater, and an audit log.
+- **Centralized credentials & RBAC** — reusable Git SSH deploy keys, personal access tokens, private registry credentials, and role-based access control (`/access`) with per-project and per-service scoping.
 - **Small by construction** — one Go binary with embedded SQLite plus two small containers; it idles well under ~100 MB, which is what makes a 1–2 GB VPS realistic.
 
 ## Known limitations
@@ -45,8 +46,7 @@ The technical reason GOPOD exists: almost every self-hosted PaaS is built on the
 Stated plainly, because marketing-driven READMEs are exhausting:
 
 - Compose stack manifests are edited inline — pulling a compose file from a Git repository is not implemented yet. Use _Application_ (Git) services for Git-based builds.
-- Builds run from Dockerfiles only; there is no buildpack autodetect.
-- The dashboard currently assumes a single administrator. There are no teams, roles, or granular permissions.
+- Systemd Quadlet supervision uses the host `systemd --user` manager via rootless Podman; `--allow-root` installations fall back to managing Podman containers directly.
 
 ## Requirements
 
@@ -111,7 +111,7 @@ podman compose up -d --build
 
 After that:
 
-- Dashboard: `http://<host>:8085` (first visit opens the setup wizard, one admin account).
+- Dashboard: `http://<host>:8085` (first visit opens the setup wizard to create the initial admin account; additional users and roles can be configured later in Access Control).
 - Caddy ingress: `:80` / `:443` for your service domains.
 
 ## Development
@@ -129,8 +129,9 @@ cd frontend && bun install && bun run dev  # http://localhost:5173, HMR to :8085
 Quality gates expected on every change:
 
 ```bash
-cd frontend && bun run check && bun run lint   # typecheck + prettier + eslint
-cd backend  && go vet ./... && go test ./...   # includes the integration suite
+cd frontend && bun run check && bun test && bun run lint   # typecheck + unit tests + prettier + eslint
+cd backend  && go vet ./... && go test -race ./...        # race-enabled backend & integration suite
+bash -n scripts/install.sh                                # installer shell syntax check
 ```
 
 Frontend work must follow the [UI standards](AGENTS.md): semantic tokens from `app.css` only, no hardcoded colors, English copy.
@@ -144,7 +145,7 @@ graph TD
 
     subgraph Host["Linux Host (cgroups v2, rootless)"]
         GoBackend -->|Podman REST API| PodmanSocket["/run/user/$UID/podman/podman.sock"]
-        GoBackend -->|Dynamic Routes / Caddyfile| CaddyAPI["http://caddy:2019"]
+        GoBackend -->|Dynamic Routes / Caddyfile| CaddyAPI["/run/gopod-caddy/admin.sock"]
         GoBackend -->|Persistent State| SQLite[(Embedded SQLite)]
 
         PodmanSocket --> PodmanEngine[Podman Engine]
@@ -162,16 +163,19 @@ graph TD
 
 ```
 gopod/
-├── backend/                  # Go 1.26, single binary
+├── backend/                  # Go 1.27, single binary
 │   ├── cmd/server/           # entrypoint
 │   ├── internal/
-│   │   ├── services/         # projects, services, deployments, logs (SQLite)
+│   │   ├── services/         # projects, services, deployments, builders, logs (SQLite)
 │   │   ├── podman/           # libpod REST client (containers, images, volumes, networks)
-│   │   ├── runtime/          # exec/streams, quadlet units
+│   │   ├── runtime/          # exec/streams, metrics, quadlet units
 │   │   ├── ingress/          # Caddy route generation + reconciliation
-│   │   ├── storage/          # volume snapshots & backups
+│   │   ├── storage/          # volume snapshots, DB dumps, S3 & self-backups
 │   │   ├── credentials/      # deploy keys, PATs, registry auth
-│   │   ├── auth/             # sessions, rate limiting
+│   │   ├── githubapp/        # GitHub App manifest & installation tokens
+│   │   ├── notifications/    # Discord & Telegram alert channels
+│   │   ├── updater/          # self-update executor (Quadlet, container, binary)
+│   │   ├── auth/             # sessions, RBAC, rate limiting
 │   │   ├── server/           # router, middleware, static SPA
 │   │   ├── activity/         # engine events
 │   │   └── audit/            # request audit trails

@@ -244,6 +244,10 @@ func (s *WorkloadService) CreateService(ctx context.Context, svc Service) (*Serv
 		}
 	}
 
+	if svc.Type == "pod" && strings.TrimSpace(svc.PodID) == "" {
+		svc.PodID = PodNameForService(svc)
+	}
+
 	svc.CreatedAt = time.Now()
 	// These are read-side flags derived from stored data, never client input.
 	svc.HasWebhook = false

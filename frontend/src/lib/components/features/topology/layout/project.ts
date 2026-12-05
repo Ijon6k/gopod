@@ -4,6 +4,7 @@ import { computeBounds } from './path';
 import { parseContainerPorts, validPort } from './ports';
 import {
 	buildContainerPodMap,
+	isPodLikeService,
 	runtimePodService,
 	ownerServiceId,
 	type PodAssignment
@@ -57,16 +58,34 @@ export function computeProjectFocusLayout({
 
 	const projServices = services.filter((s) => s.projectId === project.id);
 	const projServiceIds = new Set(projServices.map((s) => s.id));
-	const projContainers = containers.filter(
-		(c) =>
-			c.projectId === project.id ||
-			(c.labels &&
-				(c.labels['io.gopod.project'] === project.id ||
-					projServiceIds.has(c.labels['io.gopod.service']) ||
-					projServiceIds.has(c.labels['com.docker.compose.project']) ||
-					projServiceIds.has(c.labels['io.podman.compose.project'])))
-	);
 	const allPods = pods;
+	const containerPodMap = buildContainerPodMap(allPods);
+	const isOwnedByProject = (c: Container) =>
+		c.projectId === project.id ||
+		(c.labels &&
+			(c.labels['io.gopod.project'] === project.id ||
+				projServiceIds.has(c.labels['io.gopod.service']) ||
+				projServiceIds.has(c.labels['com.docker.compose.project']) ||
+				projServiceIds.has(c.labels['io.podman.compose.project'])));
+	// Retain pod -infra pause containers belonging to this project's pods even when
+	// Podman omits project labels on the infra container itself.
+	const projectPodNames = new Set<string>();
+	for (const p of allPods) {
+		if (runtimePodService(p.name, projServices) || p.labels?.['io.gopod.project'] === project.id) {
+			projectPodNames.add(p.name);
+		}
+	}
+	for (const c of containers) {
+		if (isOwnedByProject(c)) {
+			const podName = containerPodMap.get(c.name);
+			if (podName) projectPodNames.add(podName);
+		}
+	}
+	const projContainers = containers.filter((c) => {
+		if (isOwnedByProject(c)) return true;
+		const podName = containerPodMap.get(c.name);
+		return Boolean(podName && projectPodNames.has(podName));
+	});
 	const projDomains = domains.filter((d) => d.projectId === project.id);
 	const projVolumes = volumes.filter((v) => v.projectId === project.id);
 
@@ -120,7 +139,6 @@ export function computeProjectFocusLayout({
 	}
 
 	// ── 1. Assign every container to exactly one owner (no double rendering) ──
-	const containerPodMap = buildContainerPodMap(allPods);
 	const containerAssignment = new Map<string, PodAssignment>();
 	for (const c of projContainers) {
 		const podName = containerPodMap.get(c.name);
@@ -152,7 +170,7 @@ export function computeProjectFocusLayout({
 	};
 	const assignedContainerIds = new Set<string>();
 
-	const podServices = projServices.filter((s) => s.type === 'pod' || s.type === 'kubernetes');
+	const podServices = projServices.filter((s) => isPodLikeService(s));
 	const renderedPodNames = buildPodGroups(ctx, {
 		podServices,
 		allPods,
@@ -252,17 +270,18 @@ export function computeProjectFocusLayout({
 	projServices.forEach((svc) => {
 		if (svc.hostPort && svc.hostPort > 0 && validPort(svc.hostPort)) {
 			if (directPorts.some((p) => p.serviceId === svc.id)) return;
-			const key = `0.0.0.0:${svc.hostPort}`;
+			const hostIp = svc.hostIp?.trim() || '0.0.0.0';
+			const key = `${hostIp}:${svc.hostPort}`;
 			const isDomainPort = projDomains.some((d) => d.serviceId === svc.id);
 			if (!seenPortKeys.has(key) && !isDomainPort) {
 				seenPortKeys.add(key);
 				const targetId = serviceToFirstContainerMap.get(svc.id);
 				if (targetId) {
 					directPorts.push({
-						id: `port-0_0_0_0-${svc.hostPort}`,
+						id: `port-${hostIp.replace(/[^a-zA-Z0-9]/g, '_')}-${svc.hostPort}`,
 						hostPort: svc.hostPort,
 						containerPort: svc.port || svc.hostPort,
-						hostIp: '0.0.0.0',
+						hostIp,
 						targetContainerId: targetId,
 						serviceId: svc.id
 					});
@@ -370,19 +389,25 @@ export function computeProjectFocusLayout({
 	}
 
 	function pushPortNodeAndEdge(dp: DiscoveredPort, portY: number) {
-		const isPublic = dp.hostIp === '0.0.0.0' || dp.hostIp === '';
+		const normalizedIp = dp.hostIp?.trim() || '0.0.0.0';
+		const isPublic = normalizedIp === '0.0.0.0' || normalizedIp === '::';
+		const isLoopback = normalizedIp === '127.0.0.1' || normalizedIp === '::1';
 		const portNode: TopologyNode = {
 			id: dp.id,
 			type: 'port',
-			title: `${isPublic ? '0.0.0.0' : '127.0.0.1'}:${dp.hostPort}`,
-			subtitle: isPublic ? 'Public Host Port' : 'Localhost Loopback',
+			title: `${normalizedIp}:${dp.hostPort}`,
+			subtitle: isPublic
+				? 'Public Host Port'
+				: isLoopback
+					? 'Localhost Loopback'
+					: 'Interface Bind',
 			status: 'active',
 			x: colGatewayX,
 			y: portY,
 			width: gatewayColWidth,
 			height: 58,
 			monoDetail: `→ :${dp.containerPort}`,
-			badge: isPublic ? 'Public WAN' : 'Host Only',
+			badge: isPublic ? 'Public WAN' : isLoopback ? 'Host Only' : 'Host Bind',
 			projectId: project.id,
 			serviceId: dp.serviceId,
 			raw: dp

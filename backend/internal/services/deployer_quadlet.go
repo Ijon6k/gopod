@@ -403,6 +403,9 @@ func (d *Deployer) runQuadletUnitsDirectly(ctx context.Context, s Service, files
 		if parsed.NoNewPrivileges {
 			secOpts = append(secOpts, "no-new-privileges")
 		}
+		if parsed.SecurityLabelDisable {
+			secOpts = append(secOpts, "label=disable")
+		}
 		if s.Advanced != nil {
 			if userNS == "" && s.Advanced.Runtime.UserNamespace != "" && s.Advanced.Runtime.UserNamespace != "default" && s.Advanced.Runtime.UserNamespace != "none" {
 				userNS = s.Advanced.Runtime.UserNamespace
@@ -429,7 +432,9 @@ func (d *Deployer) runQuadletUnitsDirectly(ctx context.Context, s Service, files
 			rawLabel := strings.TrimSpace(s.Advanced.Security.SELinuxLabel)
 			if rawLabel != "" && rawLabel != "container_file_t" {
 				if rawLabel == "disable" || rawLabel == "disabled" || rawLabel == "label=disable" {
-					secOpts = append(secOpts, "label=disable")
+					if !parsed.SecurityLabelDisable {
+						secOpts = append(secOpts, "label=disable")
+					}
 				} else if strings.HasPrefix(rawLabel, "label=") {
 					secOpts = append(secOpts, rawLabel)
 				} else {

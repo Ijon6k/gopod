@@ -14,6 +14,8 @@ import (
 	"gopod/internal/auth"
 	"gopod/pkg/crypto"
 	"gopod/pkg/httputil"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Handler handles service workload HTTP endpoints and CI/CD webhooks.
@@ -88,6 +90,136 @@ func (h *Handler) ensureProjectAccess(w http.ResponseWriter, r *http.Request, pr
 		return false
 	}
 	return true
+}
+
+func (h *Handler) rejectPrivilegedNonAdminWorkload(w http.ResponseWriter, r *http.Request, s Service, existing *Service) bool {
+	if h.middleware == nil || h.middleware.IsAdmin(r) {
+		return false
+	}
+	deny := func(reason string) bool {
+		httputil.WriteError(w, http.StatusForbidden, reason)
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(s.Type), "quadlet") || strings.EqualFold(strings.TrimSpace(s.RuntimeTarget), "quadlet") {
+		return deny("Administrator privileges required to create or run Quadlet services")
+	}
+	if strings.TrimSpace(s.QuadletConfig) != "" {
+		if existing == nil || !strings.EqualFold(strings.TrimSpace(s.Type), "pod") ||
+			strings.TrimSpace(s.QuadletConfig) != strings.TrimSpace(existing.QuadletConfig) {
+			return deny("Administrator privileges required to configure raw Quadlet units")
+		}
+	}
+	if s.Advanced != nil {
+		if s.Advanced.Security.Privileged {
+			return deny("Administrator privileges required for privileged containers")
+		}
+		if len(s.Advanced.Security.CapAdd) > 0 {
+			return deny("Administrator privileges required to add Linux capabilities")
+		}
+		if len(s.Advanced.Runtime.Devices) > 0 {
+			return deny("Administrator privileges required to pass host devices")
+		}
+		if strings.EqualFold(strings.TrimSpace(s.Advanced.Runtime.UserNamespace), "host") {
+			return deny("Administrator privileges required for host user namespace")
+		}
+	}
+	if k8sContainsUnsafeHostAccess(s.K8sYaml) {
+		return deny("Administrator privileges required for Kubernetes hostPath, host network/PID/IPC, or privileged securityContext")
+	}
+	if composeContainsUnsafeDirectives(s.ComposeYaml) {
+		return deny("Administrator privileges required for Compose privileged, host networking/namespaces, capabilities, or devices")
+	}
+	return false
+}
+
+func k8sContainsUnsafeHostAccess(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	dec := yaml.NewDecoder(strings.NewReader(trimmed))
+	for {
+		var doc any
+		if err := dec.Decode(&doc); err != nil {
+			break
+		}
+		if docHasUnsafeK8s(doc) {
+			return true
+		}
+	}
+	return false
+}
+
+func docHasUnsafeK8s(v any) bool {
+	switch node := v.(type) {
+	case map[string]any:
+		for k, val := range node {
+			lk := strings.ToLower(strings.TrimSpace(k))
+			switch lk {
+			case "hostpath":
+				if val != nil {
+					return true
+				}
+			case "privileged", "hostnetwork", "hostpid", "hostipc":
+				if b, ok := val.(bool); ok && b {
+					return true
+				}
+			case "capabilities":
+				if capMap, ok := val.(map[string]any); ok {
+					if addVal, ok := capMap["add"]; ok {
+						if slice, ok := addVal.([]any); ok && len(slice) > 0 {
+							return true
+						}
+					}
+				}
+			}
+			if docHasUnsafeK8s(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range node {
+			if docHasUnsafeK8s(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func composeContainsUnsafeDirectives(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(trimmed), &doc); err != nil {
+		return false
+	}
+	svcsRaw, ok := doc["services"].(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, entry := range svcsRaw {
+		svcMap, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		if priv, ok := svcMap["privileged"].(bool); ok && priv {
+			return true
+		}
+		for _, nsKey := range []string{"network_mode", "pid", "ipc", "userns_mode"} {
+			if mode, ok := svcMap[nsKey].(string); ok && strings.EqualFold(strings.TrimSpace(mode), "host") {
+				return true
+			}
+		}
+		for _, listKey := range []string{"cap_add", "devices"} {
+			if listVal, ok := svcMap[listKey].([]any); ok && len(listVal) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (h *Handler) ensurePermission(w http.ResponseWriter, r *http.Request, perm auth.Permission) bool {
@@ -177,6 +309,9 @@ func (h *Handler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if !h.ensureProjectAccess(w, r, s.ProjectID) {
 		return
 	}
+	if h.rejectPrivilegedNonAdminWorkload(w, r, s, nil) {
+		return
+	}
 
 	created, err := h.service.CreateService(r.Context(), s)
 	if err != nil {
@@ -218,6 +353,9 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	s.ID = id
 	// Pin ProjectID to the existing service so a caller cannot reassign ownership across projects.
 	s.ProjectID = existing.ProjectID
+	if h.rejectPrivilegedNonAdminWorkload(w, r, s, existing) {
+		return
+	}
 
 	if err := h.service.UpdateService(r.Context(), s); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())

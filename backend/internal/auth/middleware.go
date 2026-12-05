@@ -44,6 +44,16 @@ func (m *Middleware) SetAccessChecker(ac *AccessChecker) {
 	m.access = ac
 }
 
+// IsAdmin reports whether the authenticated caller holds the admin role.
+// Fails closed when no user exists in context.
+func (m *Middleware) IsAdmin(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	user, ok := UserFromContext(r.Context())
+	return ok && user.IsAdmin()
+}
+
 // HasPermission reports whether the authenticated caller holds perm.
 // Fails closed when no user exists in context or user is unauthenticated.
 func (m *Middleware) HasPermission(r *http.Request, perm Permission) bool {

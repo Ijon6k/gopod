@@ -3,6 +3,7 @@ package podman
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -56,6 +57,35 @@ func ValidateVolumeSource(source string) error {
 		if clean == prefix || strings.HasPrefix(clean, prefix+"/") ||
 			(abs != "" && (abs == prefix || strings.HasPrefix(abs, prefix+"/"))) {
 			return fmt.Errorf("volume mount to %q is not allowed: it exposes a reserved host path", src)
+		}
+	}
+	// Protect control-plane data, database, master key, and Quadlet unit paths.
+	controlPlaneExact := []string{"/app/data"}
+	for _, envName := range []string{"GOPOD_DATA_DIR", "HOST_DATA_DIR", "QUADLET_DIR"} {
+		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
+			controlPlaneExact = append(controlPlaneExact, filepath.Clean(v))
+		}
+	}
+	if dbPath := strings.TrimSpace(os.Getenv("GOPOD_DB_PATH")); dbPath != "" {
+		controlPlaneExact = append(controlPlaneExact, filepath.Dir(filepath.Clean(dbPath)))
+	}
+	for _, cp := range controlPlaneExact {
+		if cp == "" || cp == "." || cp == "/" {
+			continue
+		}
+		if clean == cp || strings.HasPrefix(clean, cp+"/") ||
+			(abs != "" && (abs == cp || strings.HasPrefix(abs, cp+"/"))) {
+			return fmt.Errorf("volume mount to %q is not allowed: it exposes GOPOD control-plane storage", src)
+		}
+	}
+	for _, sub := range []string{"/.local/share/gopod", "/.config/containers/systemd", "/.config/gopod"} {
+		for _, candidate := range []string{clean, abs} {
+			if candidate == "" {
+				continue
+			}
+			if strings.HasSuffix(candidate, sub) || strings.Contains(candidate, sub+"/") {
+				return fmt.Errorf("volume mount to %q is not allowed: it exposes GOPOD control-plane directory", src)
+			}
 		}
 	}
 	base := strings.ToLower(filepath.Base(clean))

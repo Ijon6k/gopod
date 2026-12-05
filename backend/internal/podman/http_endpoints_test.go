@@ -201,3 +201,36 @@ func TestInspectPodMatchesNameFullIDAndPrefix(t *testing.T) {
 		t.Fatalf("InspectPod with an unknown name must fail")
 	}
 }
+
+func TestGetContainersPreservesHostIP(t *testing.T) {
+	fullID := strings.Repeat("a", 64)
+	state := &fakeDaemonState{
+		libpodVer: fakePodman5,
+		contJSON: `[{
+			"Id":"` + fullID + `",
+			"Names":["/pg-local"],
+			"Image":"postgres:16",
+			"State":"running",
+			"Status":"Up 2 minutes",
+			"Labels":{"io.gopod.service":"svc-db"},
+			"Ports":[
+				{"host_ip":"127.0.0.1","host_port":5432,"container_port":5432,"protocol":"tcp"},
+				{"host_ip":"","host_port":8080,"container_port":80,"protocol":"tcp"}
+			]
+		}]`,
+	}
+	client, _ := newFakeSocketClient(t, state)
+	items, err := client.GetContainers(context.Background())
+	if err != nil {
+		t.Fatalf("GetContainers: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected 1 container, got %d", len(items))
+	}
+	if !strings.Contains(items[0].Ports, "127.0.0.1:5432:5432/tcp") {
+		t.Fatalf("expected loopback host_ip preserved, got Ports=%q", items[0].Ports)
+	}
+	if !strings.Contains(items[0].Ports, "8080:80/tcp") {
+		t.Fatalf("expected default empty host_ip formatting, got Ports=%q", items[0].Ports)
+	}
+}

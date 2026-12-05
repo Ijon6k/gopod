@@ -40,10 +40,11 @@ spec:
 `, manifestName, s.ProjectID, s.ID, s.Name, s.Image)
 	}
 
-	if err := os.WriteFile(kubeFile, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(kubeFile, []byte(content), 0600); err != nil {
 		logLine(fmt.Sprintf("❌ Failed to write Kubernetes manifest file: %v", err))
 		return nil, err
 	}
+	_ = os.Chmod(kubeFile, 0600)
 
 	logLine(fmt.Sprintf("📄 Kubernetes manifest written to %s", kubeFile))
 

@@ -40,11 +40,54 @@ type Service struct {
 
 // NewService constructs a notifications Service backed by SQLite.
 func NewService(db *sql.DB) *Service {
-	return &Service{
+	svc := &Service{
 		db:              db,
-		httpClient:      &http.Client{Timeout: 8 * time.Second},
 		telegramAPIBase: "https://api.telegram.org",
 	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if svc.allowTestLoopback {
+				return dialer.DialContext(ctx, network, addr)
+			}
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			if ip := net.ParseIP(host); ip != nil {
+				if isBlockedWebhookIP(ip) {
+					return nil, fmt.Errorf("webhook IP %q is not permitted", host)
+				}
+				return dialer.DialContext(ctx, network, addr)
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("resolve webhook host %q: %w", host, err)
+			}
+			for _, ipAddr := range ips {
+				if isBlockedWebhookIP(ipAddr.IP) {
+					return nil, fmt.Errorf("webhook host %q resolved to blocked IP %s", host, ipAddr.IP.String())
+				}
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		},
+	}
+	svc.httpClient = &http.Client{
+		Timeout:   8 * time.Second,
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return svc
+}
+
+func isBlockedWebhookIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
 }
 
 func validateWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, error) {
@@ -62,11 +105,11 @@ func validateWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, 
 		return "", errors.New("webhook URL missing hostname")
 	}
 	if !allowLoopback {
-		if host == "localhost" || host == "metadata.google.internal" || strings.HasSuffix(host, ".local") {
+		if host == "localhost" || host == "metadata.google.internal" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
 			return "", fmt.Errorf("webhook host %q is not permitted", host)
 		}
 		if ip := net.ParseIP(host); ip != nil {
-			if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+			if isBlockedWebhookIP(ip) {
 				return "", fmt.Errorf("webhook IP %q is not permitted", host)
 			}
 		}
@@ -482,4 +525,3 @@ func (s *Service) postJSON(ctx context.Context, targetURL string, payload any) e
 	}
 	return nil
 }
-

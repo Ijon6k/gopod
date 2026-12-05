@@ -91,7 +91,7 @@
 				>
 					<span class="text-[var(--text-tertiary)]">Host Port</span>
 					<span class="font-medium text-[var(--text-primary)]">
-						0.0.0.0:{service.hostPort} → :{service.port || service.hostPort}
+						{service.hostIp || '0.0.0.0'}:{service.hostPort} → :{service.port || service.hostPort}
 					</span>
 				</div>
 			{:else if service?.port}

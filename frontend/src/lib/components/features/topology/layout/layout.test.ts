@@ -157,6 +157,88 @@ describe('computeProjectFocusLayout', () => {
 		const storageEdges = graph.edges.filter((e) => e.kind === 'storage');
 		expect(storageEdges).toHaveLength(2);
 	});
+
+	it('retains pod -infra containers, promoted Quadlet pods, and loopback hostIp bindings', () => {
+		const projects: any[] = [{ id: 'p1', name: 'my-app', status: 'running', cpu: 0, memory: 0 }];
+		const services: any[] = [
+			{
+				id: 's-pod-q',
+				projectId: 'p1',
+				name: 'promoted-pod',
+				type: 'quadlet',
+				sourceType: 'pod',
+				status: 'running'
+			},
+			{
+				id: 's-db-local',
+				projectId: 'p1',
+				name: 'pg-local',
+				type: 'database',
+				status: 'running',
+				port: 5432,
+				hostPort: 5432,
+				hostIp: '127.0.0.1'
+			}
+		];
+		const pods: any[] = [
+			{
+				id: 'pod-1',
+				name: 'pod_s-pod-q',
+				status: 'Running',
+				containers: ['abcdef123456-infra', 's-pod-q-web']
+			}
+		];
+		const containers: any[] = [
+			{
+				id: 'infra1',
+				name: 'abcdef123456-infra',
+				projectId: 'system',
+				image: 'k8s.gcr.io/pause:3.5',
+				status: 'running',
+				labels: {}
+			},
+			{
+				id: 'c-web',
+				name: 's-pod-q-web',
+				projectId: 'p1',
+				image: 'nginx:alpine',
+				status: 'running',
+				labels: { 'io.gopod.project': 'p1', 'io.gopod.service': 's-pod-q' }
+			},
+			{
+				id: 'c-db',
+				name: 's-db-local',
+				projectId: 'p1',
+				image: 'postgres:16',
+				status: 'running',
+				ports: '127.0.0.1:5432:5432/tcp',
+				labels: { 'io.gopod.project': 'p1', 'io.gopod.service': 's-db-local' }
+			}
+		];
+
+		const graph = computeProjectFocusLayout({
+			projectId: 'p1',
+			projects,
+			services,
+			containers,
+			pods,
+			domains: [],
+			volumes: [],
+			networks: [],
+			server: baseServer
+		});
+
+		const infraNode = graph.nodes.find((n) => n.id === 'container-infra1');
+		expect(infraNode).toBeDefined();
+		expect(infraNode?.parentId).toBe('group-s-pod-q');
+		expect(infraNode?.badge).toBe('Pod Infra');
+		expect(graph.nodes.find((n) => n.id === 'group-pod-orphan-pod_s-pod-q')).toBeUndefined();
+
+		const portNode = graph.nodes.find((n) => n.serviceId === 's-db-local' && n.type === 'port');
+		expect(portNode).toBeDefined();
+		expect(portNode?.title).toBe('127.0.0.1:5432');
+		expect(portNode?.badge).toBe('Host Only');
+	});
 });
 
 describe('computeTopologyStructureKey', () => {

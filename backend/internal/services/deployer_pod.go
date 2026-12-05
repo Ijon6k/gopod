@@ -785,7 +785,8 @@ func (d *Deployer) writePodQuadletArtifacts(ctx context.Context, s Service, podN
 	_ = os.MkdirAll(quadletDir, 0755)
 	for fname, uContent := range files {
 		dst := filepath.Join(quadletDir, fname)
-		_ = os.WriteFile(dst, []byte(uContent), 0644)
+		_ = os.WriteFile(dst, []byte(uContent), 0600)
+		_ = os.Chmod(dst, 0600)
 		if logLine != nil {
 			logLine(fmt.Sprintf("📄 Quadlet artifact staged: %s", dst))
 		}
@@ -800,7 +801,8 @@ func (d *Deployer) writePodQuadletArtifacts(ctx context.Context, s Service, podN
 		_ = os.MkdirAll(systemdDir, 0755)
 		for fname, uContent := range files {
 			dst := filepath.Join(systemdDir, fname)
-			_ = os.WriteFile(dst, []byte(uContent), 0644)
+			_ = os.WriteFile(dst, []byte(uContent), 0600)
+			_ = os.Chmod(dst, 0600)
 			if logLine != nil {
 				logLine(fmt.Sprintf("📄 Quadlet artifact written: %s", dst))
 			}
@@ -893,22 +895,45 @@ func podMemberQuadletUnit(podName string, m Service) string {
 // keys — the same mapping the single-container generator applies.
 func podMemberExtraDirectives(m Service) string {
 	var b strings.Builder
+	sanitizeLine := func(v string) string {
+		v = strings.ReplaceAll(v, "\r", "")
+		v = strings.ReplaceAll(v, "\n", "")
+		return strings.TrimSpace(v)
+	}
+	escapeQuoted := func(v string) string {
+		v = strings.ReplaceAll(v, `\`, `\\`)
+		v = strings.ReplaceAll(v, "\r", "")
+		v = strings.ReplaceAll(v, "\n", `\n`)
+		v = strings.ReplaceAll(v, `"`, `\"`)
+		return v
+	}
 	for _, env := range m.EnvVars {
-		if env.Key != "" && !strings.HasPrefix(env.Key, "#") {
-			b.WriteString(fmt.Sprintf("Environment=\"%s=%s\"\n", env.Key, env.Value))
+		key := sanitizeLine(env.Key)
+		if key != "" && !strings.HasPrefix(key, "#") && !strings.Contains(key, "=") {
+			b.WriteString(fmt.Sprintf("Environment=\"%s=%s\"\n", key, escapeQuoted(env.Value)))
 		}
 	}
 	if a := m.Advanced; a != nil {
-		if a.Runtime.UserNamespace != "" && a.Runtime.UserNamespace != "default" && a.Runtime.UserNamespace != "none" {
-			b.WriteString(fmt.Sprintf("UserNS=%s\n", a.Runtime.UserNamespace))
+		if userNS := sanitizeLine(a.Runtime.UserNamespace); userNS != "" && userNS != "default" && userNS != "none" {
+			b.WriteString(fmt.Sprintf("UserNS=%s\n", userNS))
 		}
 		for _, v := range a.Storage.Volumes {
 			if v.Source != "" && v.Target != "" {
-				volSource := SanitizeQuadletSlug(v.Source)
-				if v.Options != "" {
-					b.WriteString(fmt.Sprintf("Volume=%s:%s:%s\n", volSource, v.Target, v.Options))
+				rawSrc := strings.TrimSpace(v.Source)
+				var volSource string
+				if strings.HasPrefix(rawSrc, "/") {
+					volSource = sanitizeLine(filepath.Clean(rawSrc))
+				} else if strings.HasPrefix(rawSrc, ".") {
+					volSource = sanitizeLine(rawSrc)
 				} else {
-					b.WriteString(fmt.Sprintf("Volume=%s:%s:Z\n", volSource, v.Target))
+					volSource = SanitizeQuadletSlug(rawSrc)
+				}
+				targetPath := sanitizeLine(v.Target)
+				opts := sanitizeLine(v.Options)
+				if opts != "" {
+					b.WriteString(fmt.Sprintf("Volume=%s:%s:%s\n", volSource, targetPath, opts))
+				} else {
+					b.WriteString(fmt.Sprintf("Volume=%s:%s:Z\n", volSource, targetPath))
 				}
 			}
 		}
@@ -927,7 +952,10 @@ func podMemberExtraDirectives(m Service) string {
 				b.WriteString(fmt.Sprintf("AddDevice=%s\n", dev))
 			}
 		}
-		if a.Security.Privileged || a.Security.SELinuxLabel == "disable" {
+		if a.Security.Privileged {
+			b.WriteString("PodmanArgs=--privileged\n")
+		}
+		if a.Security.SELinuxLabel == "disable" {
 			b.WriteString("SecurityLabelDisable=true\n")
 		} else if a.Security.SELinuxLabel != "" && a.Security.SELinuxLabel != "container_file_t" {
 			b.WriteString(fmt.Sprintf("SecurityLabelType=%s\n", a.Security.SELinuxLabel))

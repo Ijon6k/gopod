@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"gopod/internal/auth"
 	"gopod/pkg/httputil"
@@ -241,6 +242,17 @@ func (h *Handler) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) 
 	if err := httputil.DecodeJSONBody(w, r, &opts, 0); err != nil && !errors.Is(err, io.EOF) {
 		httputil.WriteDecodeError(w, err)
 		return
+	}
+	if targetSvc := strings.TrimSpace(opts.ServiceID); targetSvc != "" && h.middleware != nil && !h.middleware.IsAdmin(r) {
+		if !h.middleware.HasPermission(r, auth.PermissionManageBackups) {
+			httputil.WriteError(w, http.StatusForbidden, "Permission 'canManageBackups' required")
+			return
+		}
+		projID, ok := h.service.ResolveServiceProject(r.Context(), targetSvc)
+		if !ok || !h.middleware.CanAccessService(r, projID, targetSvc) {
+			httputil.WriteError(w, http.StatusForbidden, "Access to target restore service denied")
+			return
+		}
 	}
 	if err := h.service.RestoreSnapshotWithOptions(r.Context(), id, opts); err != nil {
 		switch {

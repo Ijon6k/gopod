@@ -4,9 +4,13 @@ on:
   pull_request:
     branches:
       - dev
+      - main
   push:
     branches:
       - dev
+      - main
+    tags:
+      - 'v*'
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -38,9 +42,9 @@ jobs:
         run: go vet ./...
         working-directory: backend
 
-      # Plain race run on purpose: with go1.26.0, ANY -cover flag makes the go
-      # command reach for the covdata binary when handling packages without
-      # test files, and that binary is no longer shipped in the distribution.
+      # Plain race run on purpose: with newer Go toolchains, ANY -cover flag
+      # makes `go test` reach for the covdata binary when handling packages
+      # without test files.
       # The raw log is tee'd to /tmp; on failure the failing lines are
       # re-emitted as ::error:: annotations (they render on the public job
       # page) plus a digest into the run summary, so the failure context is
@@ -75,7 +79,7 @@ jobs:
           exit 1
 
   frontend:
-    name: Frontend — check · build
+    name: Frontend — check · test · build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -93,6 +97,10 @@ jobs:
 
       - name: Svelte check (type + template diagnostics)
         run: bun run check
+        working-directory: frontend
+
+      - name: Unit tests
+        run: bun test
         working-directory: frontend
 
       - name: Production build
@@ -134,6 +142,9 @@ jobs:
             echo "gofmt drift in: $unformatted"
             exit 1
           fi
+
+      - name: Shell script syntax check
+        run: bash -n scripts/install.sh
 
       - name: Prettier + eslint check
         run: bun run lint

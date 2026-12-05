@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -693,6 +694,18 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 `, caddyLogFile, ctrlUpstream)
 	}
 
+	type resolvedRoute struct {
+		domain        Domain
+		route         domainRoute
+		siteAddr      string
+		isLocal       bool
+		basicAuthUser string
+		basicAuthHash string
+	}
+
+	siteGroups := make(map[string][]resolvedRoute)
+	var siteOrder []string
+
 	for _, d := range domains {
 		route, err := r.buildDomainRoute(d)
 		if err != nil {
@@ -715,32 +728,13 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 			siteAddr = "http://" + cleanHost
 		}
 
-		fmt.Fprintf(&b, "%s {\n", siteAddr)
-		fmt.Fprintf(&b, "    log {\n        output file %s {\n            roll_size 20MiB\n            roll_keep 7\n        }\n        format json\n    }\n", caddyLogFile)
-
-		b.WriteString("    encode zstd gzip\n")
-
-		if d.CORS {
-			b.WriteString("    header Access-Control-Allow-Origin *\n")
-			b.WriteString("    header Access-Control-Allow-Methods \"GET, POST, PUT, DELETE, OPTIONS\"\n")
-		}
-		if d.HSTS && d.TLS && !isLocal {
-			b.WriteString("    header Strict-Transport-Security \"max-age=31536000; includeSubDomains; preload\"\n")
-		}
-		if d.TLS && isLocal {
-			b.WriteString("    tls internal\n")
-		}
+		// Compute and validate BasicAuth BEFORE opening any site block so an
+		// unhashable password skips the domain cleanly without leaving a dangling '{'.
+		var authUser, authHash string
 		if d.BasicAuth && d.BasicAuthUser != "" {
-			// The route-level validation guarantees a metachar-free token;
-			// TrimSpace only normalizes incidental surrounding whitespace.
 			cleanUser := strings.TrimSpace(d.BasicAuthUser)
-
 			passHash := strings.TrimSpace(d.BasicAuthPass)
 			if passHash != "" && !strings.HasPrefix(passHash, "$2") {
-				// security: never write the plaintext password when hashing
-				// fails (e.g. bcrypt's 72-byte length cap on legacy rows) —
-				// but publishing the route unprotected would be worse. The
-				// whole site block is skipped below (fail closed).
 				if h, err := bcrypt.GenerateFromPassword([]byte(passHash), bcrypt.DefaultCost); err == nil {
 					passHash = string(h)
 				} else {
@@ -748,28 +742,104 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 					continue
 				}
 			}
-
 			if cleanUser != "" && passHash != "" {
-				b.WriteString("    basicauth {\n")
-				b.WriteString(fmt.Sprintf("        %s %s\n", cleanUser, passHash))
-				b.WriteString("    }\n")
+				authUser = cleanUser
+				authHash = passHash
 			}
 		}
 
-		upstreamHost := route.Upstream
+		if _, exists := siteGroups[siteAddr]; !exists {
+			siteOrder = append(siteOrder, siteAddr)
+		}
+		siteGroups[siteAddr] = append(siteGroups[siteAddr], resolvedRoute{
+			domain:        d,
+			route:         route,
+			siteAddr:      siteAddr,
+			isLocal:       isLocal,
+			basicAuthUser: authUser,
+			basicAuthHash: authHash,
+		})
+	}
 
-		targetUpstream := fmt.Sprintf("%s:%d", upstreamHost, d.ContainerPort)
+	writeBasicAuth := func(indent, user, hash string) {
+		if user == "" || hash == "" {
+			return
+		}
+		b.WriteString(indent + "basicauth {\n")
+		b.WriteString(fmt.Sprintf("%s    %s %s\n", indent, user, hash))
+		b.WriteString(indent + "}\n")
+	}
 
-		if path := route.Path; path != "/" {
-			stripOrHandle := "handle"
-			if d.StripPathPrefix {
-				stripOrHandle = "handle_path"
+	for _, siteAddr := range siteOrder {
+		group := siteGroups[siteAddr]
+		var enableCORS, enableHSTS, enableLocalTLS bool
+		for _, item := range group {
+			if item.domain.CORS {
+				enableCORS = true
 			}
-			b.WriteString(fmt.Sprintf("    %s %s* {\n", stripOrHandle, path))
-			b.WriteString(fmt.Sprintf("        reverse_proxy %s\n", targetUpstream))
-			b.WriteString("    }\n")
+			if item.domain.HSTS && item.domain.TLS && !item.isLocal {
+				enableHSTS = true
+			}
+			if item.domain.TLS && item.isLocal {
+				enableLocalTLS = true
+			}
+		}
+
+		fmt.Fprintf(&b, "%s {\n", siteAddr)
+		fmt.Fprintf(&b, "    log {\n        output file %s {\n            roll_size 20MiB\n            roll_keep 7\n        }\n        format json\n    }\n", caddyLogFile)
+		b.WriteString("    encode zstd gzip\n")
+
+		if enableCORS {
+			b.WriteString("    header Access-Control-Allow-Origin *\n")
+			b.WriteString("    header Access-Control-Allow-Methods \"GET, POST, PUT, DELETE, OPTIONS\"\n")
+		}
+		if enableHSTS {
+			b.WriteString("    header Strict-Transport-Security \"max-age=31536000; includeSubDomains; preload\"\n")
+		}
+		if enableLocalTLS {
+			b.WriteString("    tls internal\n")
+		}
+
+		if len(group) == 1 {
+			item := group[0]
+			writeBasicAuth("    ", item.basicAuthUser, item.basicAuthHash)
+			targetUpstream := fmt.Sprintf("%s:%d", item.route.Upstream, item.domain.ContainerPort)
+			if path := item.route.Path; path != "/" {
+				stripOrHandle := "handle"
+				if item.domain.StripPathPrefix {
+					stripOrHandle = "handle_path"
+				}
+				b.WriteString(fmt.Sprintf("    %s %s* {\n", stripOrHandle, path))
+				b.WriteString(fmt.Sprintf("        reverse_proxy %s\n", targetUpstream))
+				b.WriteString("    }\n")
+			} else {
+				b.WriteString(fmt.Sprintf("    reverse_proxy %s\n", targetUpstream))
+			}
 		} else {
-			b.WriteString(fmt.Sprintf("    reverse_proxy %s\n", targetUpstream))
+			// Order specific path prefixes before catch-all "/" so Caddy evaluates
+			// specific handle blocks first within the single grouped site block.
+			sort.SliceStable(group, func(i, j int) bool {
+				pi, pj := group[i].route.Path, group[j].route.Path
+				if (pi == "/") != (pj == "/") {
+					return pi != "/"
+				}
+				return len(pi) > len(pj)
+			})
+			for _, item := range group {
+				targetUpstream := fmt.Sprintf("%s:%d", item.route.Upstream, item.domain.ContainerPort)
+				if path := item.route.Path; path != "/" {
+					stripOrHandle := "handle"
+					if item.domain.StripPathPrefix {
+						stripOrHandle = "handle_path"
+					}
+					b.WriteString(fmt.Sprintf("    %s %s* {\n", stripOrHandle, path))
+				} else {
+					b.WriteString("    handle {\n")
+				}
+				writeBasicAuth("        ", item.basicAuthUser, item.basicAuthHash)
+				b.WriteString(fmt.Sprintf("        reverse_proxy %s\n", targetUpstream))
+				b.WriteString("    }\n")
+			}
 		}
 
 		b.WriteString("}\n\n")

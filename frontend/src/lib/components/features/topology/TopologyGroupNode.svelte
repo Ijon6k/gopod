@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { NodeProps } from '@xyflow/svelte';
+	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import type { TopologyNode } from './types';
 	import { Badge as KumoBadge } from 'kumo-svelte';
 	import { cn } from '$lib/utils/cn';
@@ -121,3 +121,7 @@
 	<!-- Child Content Zone rendered within parent group boundary -->
 	<div class="pointer-events-none relative mt-2 h-[calc(100%-42px)] w-full"></div>
 </div>
+
+<!-- Connection handles for fallback domain-to-group and group-to-volume edges -->
+<Handle type="target" position={Position.Left} class="!border-2 !border-[var(--bg-canvas-node)]" />
+<Handle type="source" position={Position.Right} class="!border-2 !border-[var(--bg-canvas-node)]" />

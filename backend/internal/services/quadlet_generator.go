@@ -227,7 +227,10 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 		if s.Advanced.Security.NoNewPrivileges {
 			extraDirectives.WriteString("NoNewPrivileges=true\n")
 		}
-		if s.Advanced.Security.Privileged || s.Advanced.Security.SELinuxLabel == "disable" {
+		if s.Advanced.Security.Privileged {
+			extraDirectives.WriteString("PodmanArgs=--privileged\n")
+		}
+		if s.Advanced.Security.SELinuxLabel == "disable" {
 			extraDirectives.WriteString("SecurityLabelDisable=true\n")
 		} else if selinux := sanitizeLine(s.Advanced.Security.SELinuxLabel); selinux != "" && selinux != "container_file_t" {
 			extraDirectives.WriteString(fmt.Sprintf("SecurityLabelType=%s\n", selinux))

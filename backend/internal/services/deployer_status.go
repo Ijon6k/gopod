@@ -147,7 +147,8 @@ func (d *Deployer) BatchRuntimeStatus(ctx context.Context, svcs []Service) map[s
 	}
 
 	for _, s := range svcs {
-		// 1. Quadlet Unit
+		// 1. Quadlet Unit (fall through to Podman container/pod inspection when
+		// systemd user manager is absent or no unit is loaded)
 		if cands, ok := serviceCandMap[s.ID]; ok && len(systemdUnitMap) > 0 {
 			matched := false
 			for _, cand := range cands {
@@ -160,9 +161,6 @@ func (d *Deployer) BatchRuntimeStatus(ctx context.Context, svcs []Service) map[s
 			if matched {
 				continue
 			}
-		} else if (s.Type == "quadlet" || s.RuntimeTarget == "quadlet" || strings.TrimSpace(s.QuadletConfig) != "") && !hasUserManager {
-			result[s.ID] = "stopped"
-			continue
 		}
 
 		// 2. Match Containers — label-only matching: unlabeled

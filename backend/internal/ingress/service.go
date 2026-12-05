@@ -37,6 +37,20 @@ func (s *Service) SetServerIPProvider(fn func() (ip string, isPublic bool)) {
 	s.serverIPProvider = fn
 }
 
+// ResolveServiceMeta looks up service metadata via the configured reconciler resolver.
+func (s *Service) ResolveServiceMeta(ctx context.Context, idOrName string) (*ServiceMeta, error) {
+	if s.reconciler == nil {
+		return nil, nil
+	}
+	s.reconciler.mu.RLock()
+	resolver := s.reconciler.serviceResolver
+	s.reconciler.mu.RUnlock()
+	if resolver == nil {
+		return nil, nil
+	}
+	return resolver(ctx, idOrName)
+}
+
 // ListDomains retrieves all domains, optionally filtered by projectID.
 func (s *Service) ListDomains(ctx context.Context, projectID string) ([]Domain, error) {
 	if s.repo == nil {

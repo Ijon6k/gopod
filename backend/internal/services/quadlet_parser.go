@@ -13,23 +13,24 @@ import (
 
 // ParsedQuadlet contains extracted directives from a Quadlet unit.
 type ParsedQuadlet struct {
-	Image         string
-	ContainerName string
-	Command       string
-	Ports         []string
-	HostPort      int
-	Port          int
-	Volumes       []string
-	Env           map[string]string
-	Network       string
-	RestartPolicy string
-	UserNS        string
-	CapAdd        []string
-	CapDrop       []string
-	Devices       []string
-	Privileged      bool
-	NoNewPrivileges bool
-	Pod             string
+	Image                string
+	ContainerName        string
+	Command              string
+	Ports                []string
+	HostPort             int
+	Port                 int
+	Volumes              []string
+	Env                  map[string]string
+	Network              string
+	RestartPolicy        string
+	UserNS               string
+	CapAdd               []string
+	CapDrop              []string
+	Devices              []string
+	Privileged           bool
+	SecurityLabelDisable bool
+	NoNewPrivileges      bool
+	Pod                  string
 }
 
 // ValidateContainerImage validates that the image identifier is an OCI image reference
@@ -143,7 +144,17 @@ func ParseQuadlet(content string) ParsedQuadlet {
 				p.Devices = append(p.Devices, val)
 			case strings.EqualFold(key, "SecurityLabelDisable"):
 				if strings.EqualFold(val, "true") || strings.EqualFold(val, "yes") {
+					p.SecurityLabelDisable = true
+				}
+			case strings.EqualFold(key, "Privileged"):
+				if strings.EqualFold(val, "true") || strings.EqualFold(val, "yes") {
 					p.Privileged = true
+				}
+			case strings.EqualFold(key, "PodmanArgs"):
+				for _, arg := range strings.Fields(val) {
+					if arg == "--privileged" || arg == "--privileged=true" {
+						p.Privileged = true
+					}
 				}
 			case strings.EqualFold(key, "NoNewPrivileges"):
 				if strings.EqualFold(val, "true") || strings.EqualFold(val, "yes") {

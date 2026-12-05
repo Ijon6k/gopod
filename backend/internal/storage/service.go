@@ -92,15 +92,35 @@ type ServiceEnvResolver func(ctx context.Context, serviceID string) (map[string]
 
 // Service encapsulates storage backups and snapshot lifecycle business logic.
 type Service struct {
-	repo        Repository
-	cron        *cron.Cron
-	sqlDB       *sql.DB
-	dataDir     string
-	audit       AuditRecorder
-	notifier    EventNotifier
-	envResolver ServiceEnvResolver
-	mu          sync.Mutex
-	backupMu    sync.Mutex
+	repo                 Repository
+	cron                 *cron.Cron
+	sqlDB                *sql.DB
+	dataDir              string
+	audit                AuditRecorder
+	notifier             EventNotifier
+	envResolver          ServiceEnvResolver
+	serviceScopeResolver func(ctx context.Context, serviceID string) (string, bool)
+	mu                   sync.Mutex
+	backupMu             sync.Mutex
+}
+
+// SetServiceScopeResolver configures serviceID -> projectID lookup for target restore RBAC checks.
+func (s *Service) SetServiceScopeResolver(fn func(ctx context.Context, serviceID string) (string, bool)) {
+	s.serviceScopeResolver = fn
+}
+
+// ResolveServiceProject returns the projectID owning serviceID when known.
+func (s *Service) ResolveServiceProject(ctx context.Context, serviceID string) (string, bool) {
+	if s.serviceScopeResolver != nil {
+		return s.serviceScopeResolver(ctx, serviceID)
+	}
+	if s.sqlDB != nil && strings.TrimSpace(serviceID) != "" {
+		var projID string
+		if err := s.sqlDB.QueryRowContext(ctx, `SELECT project_id FROM services WHERE id = ?`, serviceID).Scan(&projID); err == nil && projID != "" {
+			return projID, true
+		}
+	}
+	return "", false
 }
 
 func (s *Service) getDataDir() string {

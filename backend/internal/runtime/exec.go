@@ -90,11 +90,15 @@ func (h *Handler) handleContainerTerminalTicket(w http.ResponseWriter, r *http.R
 		httputil.WriteError(w, http.StatusTooManyRequests, "Too many terminal ticket requests — slow down and try again shortly")
 		return
 	}
+	if !h.ensureContainerMutationAccess(w, r, id, true) {
+		return
+	}
 	if h.ticketManager == nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "Ticket manager unavailable")
 		return
 	}
-	ticket, err := h.ticketManager.IssueTicket(id)
+	isAdmin := h.middleware != nil && h.middleware.IsAdmin(r)
+	ticket, err := h.ticketManager.IssueTicketWithRole(id, isAdmin)
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "Failed to issue terminal ticket")
 		return
@@ -123,10 +127,12 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 	}
 	var authenticated bool
 	var authorized bool
+	var callerIsAdmin bool
 	if ticket := r.URL.Query().Get("ticket"); ticket != "" && h.ticketManager != nil {
-		if h.ticketManager.ValidateAndConsume(ticket, id) {
+		if ok, ticketAdmin := h.ticketManager.ValidateAndConsumeWithRole(ticket, id); ok {
 			authenticated = true
 			authorized = true
+			callerIsAdmin = ticketAdmin
 		}
 	}
 	if !authenticated {
@@ -135,13 +141,22 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 		// the one-time ticket above remains the preferred path.
 		h.middleware.RequireAuthAllowQuery(func(w http.ResponseWriter, r *http.Request) {
 			authenticated = true
-			authorized = h.middleware.HasPermission(r, auth.PermissionControlRuntime)
-			if !authorized {
+			if !h.middleware.HasPermission(r, auth.PermissionControlRuntime) {
 				httputil.WriteError(w, http.StatusForbidden, "Permission 'canControlRuntime' required for container terminal")
+				return
 			}
+			if !h.ensureContainerMutationAccess(w, r, id, true) {
+				return
+			}
+			authorized = true
+			callerIsAdmin = h.middleware.IsAdmin(r)
 		})(w, r)
 	}
 	if !authenticated || !authorized {
+		return
+	}
+	if !callerIsAdmin && isControlPlaneName(id) {
+		http.Error(w, "Control-plane container exec requires administrator privileges", http.StatusForbidden)
 		return
 	}
 
@@ -263,6 +278,11 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 
 	if status != "running" {
 		_ = writer.message(websocket.TextMessage, fmt.Appendf(nil, "\r\n\x1b[33m⚠️ Container '%s' is currently %s.\x1b[0m\r\n\x1b[90mPlease start or deploy this service to open an interactive terminal session.\x1b[0m\r\n", targetID, strings.ToUpper(status)))
+		return
+	}
+
+	if !callerIsAdmin && isControlPlaneName(targetID) {
+		_ = writer.message(websocket.TextMessage, []byte("\r\n\x1b[31m[FORBIDDEN] Control-plane container terminal requires administrator privileges.\x1b[0m\r\n"))
 		return
 	}
 

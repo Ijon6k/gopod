@@ -45,8 +45,17 @@ func TestNotificationsCRUDAndDelivery(t *testing.T) {
 	ctx := context.Background()
 
 	// SSRF protection verifies blocked hosts even if scheme matches
-	if _, err := validateWebhookURL("https://169.254.169.254/latest/meta-data", false, false); err == nil {
-		t.Fatal("expected metadata IP webhook to be rejected")
+	for _, blocked := range []string{
+		"https://169.254.169.254/latest/meta-data",
+		"https://10.0.0.1/hook",
+		"https://172.16.0.1/hook",
+		"https://192.168.1.1/hook",
+		"https://127.0.0.1/hook",
+		"https://gopod.internal/hook",
+	} {
+		if _, err := validateWebhookURL(blocked, false, false); err == nil {
+			t.Fatalf("expected SSRF webhook URL %q to be rejected", blocked)
+		}
 	}
 
 	dCh, err := svc.CreateChannel(ctx, UpsertChannelRequest{
@@ -93,4 +102,3 @@ func TestNotificationsCRUDAndDelivery(t *testing.T) {
 		t.Fatalf("ListChannels got %d (%v), want 2", len(list), err)
 	}
 }
-

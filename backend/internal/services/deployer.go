@@ -55,9 +55,9 @@ type Deployer struct {
 	gitTokenProvider       GitTokenProvider
 	githubAppTokenProvider GitHubAppTokenProvider
 	registryProvider       RegistryProvider
-	logManager       *LogManager
-	dataDir          string
-	repo             Repository
+	logManager             *LogManager
+	dataDir                string
+	repo                   Repository
 
 	// Optional overrides used in unit tests for readiness gating.
 	readinessInspectFn    func(ctx context.Context, idOrName string) (*podman.ContainerInspectState, error)
@@ -240,24 +240,28 @@ func (d *Deployer) DeployService(ctx context.Context, s Service, depID string, t
 		d.PurgeServiceVolumes(ctx, s, logLine)
 	}
 
-	// ── 1. POD WORKLOAD (Must precede k8s/compose to prevent interception) ──
-	if s.Type == "pod" || s.SourceType == "pod" || (s.RuntimeTarget == "pod" && s.Image == "" && s.GitRepo == "") {
+	// ── 1. QUADLET WORKLOAD (Promoted services keep SourceType, so check Quadlet first) ──
+	// Un-promoted pods (Type == "pod") persist a Quadlet recovery bundle on disk
+	// without switching runtime to Quadlet, so keep Type == "pod" routed to deployPod.
+	if s.Type == "quadlet" || s.RuntimeTarget == "quadlet" ||
+		(s.Type != "pod" && s.Type != "compose" && s.Type != "kubernetes" && s.Type != "k8s" && strings.TrimSpace(s.QuadletConfig) != "") {
+		return d.deployQuadlet(ctx, s, depID, trig, logLine)
+	}
+
+	// ── 2. POD WORKLOAD (Must precede k8s/compose to prevent interception) ──
+	if s.Type == "pod" || s.SourceType == "pod" ||
+		(s.RuntimeTarget == "pod" && s.Image == "" && s.GitRepo == "" && !isGitSource(s) && s.SourceType != "drop" && s.Type != "static") {
 		return d.deployPod(ctx, s, depID, logLine)
 	}
 
-	// ── 2. KUBERNETES MANIFEST WORKLOAD ──
+	// ── 3. KUBERNETES MANIFEST WORKLOAD ──
 	if (s.Type == "kubernetes" || s.Type == "k8s" || strings.TrimSpace(s.K8sYaml) != "") && s.Type != "pod" && s.SourceType != "pod" && s.Type != "compose" && s.Type != "quadlet" && s.RuntimeTarget != "quadlet" {
 		return d.deployKube(ctx, s, depID, trig, logLine)
 	}
 
-	// ── 3. COMPOSE WORKLOAD ──
+	// ── 4. COMPOSE WORKLOAD ──
 	if (s.Type == "compose" || strings.TrimSpace(s.ComposeYaml) != "") && s.Type != "pod" && s.SourceType != "pod" && s.Type != "quadlet" && s.RuntimeTarget != "quadlet" {
 		return d.deployCompose(ctx, s, depID, trig, logLine)
-	}
-
-	// ── 4. QUADLET WORKLOAD ──
-	if s.Type == "quadlet" || s.RuntimeTarget == "quadlet" || strings.TrimSpace(s.QuadletConfig) != "" {
-		return d.deployQuadlet(ctx, s, depID, trig, logLine)
 	}
 
 	// ── 5. STATIC DROP WORKLOAD ──

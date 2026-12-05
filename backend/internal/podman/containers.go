@@ -55,6 +55,7 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 						CreatedAt string            `json:"CreatedAt"`
 						Labels    map[string]string `json:"Labels"`
 						Ports     []struct {
+							HostIP        string `json:"host_ip"`
 							HostPort      int    `json:"host_port"`
 							ContainerPort int    `json:"container_port"`
 							Protocol      string `json:"protocol"`
@@ -73,7 +74,11 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 							var ports []string
 							for _, p := range cItem.Ports {
 								if p.HostPort > 0 {
-									ports = append(ports, fmt.Sprintf("%d:%d/%s", p.HostPort, p.ContainerPort, p.Protocol))
+									if hostIP := strings.TrimSpace(p.HostIP); hostIP != "" {
+										ports = append(ports, fmt.Sprintf("%s:%d:%d/%s", hostIP, p.HostPort, p.ContainerPort, p.Protocol))
+									} else {
+										ports = append(ports, fmt.Sprintf("%d:%d/%s", p.HostPort, p.ContainerPort, p.Protocol))
+									}
 								} else {
 									ports = append(ports, fmt.Sprintf("%d/%s", p.ContainerPort, p.Protocol))
 								}

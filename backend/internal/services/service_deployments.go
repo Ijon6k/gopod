@@ -358,6 +358,19 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 	} else {
 		svc.Status = "running"
 	}
+	// Preserve fields updated inside DeployService (such as QuadletConfig written
+	// by writePodQuadletArtifacts) so the post-deploy status write does not overwrite
+	// them with the pre-deploy service snapshot.
+	if s.repo != nil {
+		if latest, err := s.repo.Get(ctx, svc.ID); err == nil && latest != nil {
+			if strings.TrimSpace(latest.QuadletConfig) != "" && (svc.Type == "pod" || strings.TrimSpace(svc.QuadletConfig) == "") {
+				svc.QuadletConfig = latest.QuadletConfig
+			}
+			if strings.TrimSpace(svc.PodID) == "" && strings.TrimSpace(latest.PodID) != "" {
+				svc.PodID = latest.PodID
+			}
+		}
+	}
 	_ = s.repo.Update(ctx, *svc)
 
 	// When a Pod is recreated or deployed, automatically redeploy any attached member services into the pod

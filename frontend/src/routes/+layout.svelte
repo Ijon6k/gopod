@@ -46,7 +46,11 @@
 
 		// Case 4: Enforce route visibility matching backend RBAC guards
 		if (!authStore.isAdmin) {
-			if (pathname.startsWith('/access') || pathname.startsWith('/credentials') || pathname.startsWith('/audit-log')) {
+			if (
+				pathname.startsWith('/access') ||
+				pathname.startsWith('/credentials') ||
+				pathname.startsWith('/audit-log')
+			) {
 				goto('/', { replace: true });
 				return;
 			}

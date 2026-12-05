@@ -107,184 +107,186 @@
 </script>
 
 <div class="flex flex-col gap-6">
-<div class="grid grid-cols-1 gap-6 {authStore.isAdmin ? 'lg:grid-cols-2' : ''}">
-	<!-- Change Password Card (Left Column) -->
-	<LayerCard class="flex flex-col gap-4 p-5">
-		<div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-			<div class="flex items-center gap-2">
-				<LockKey size={16} class="text-[var(--accent)]" />
-				<h3 class="m-0 text-xs font-semibold text-[var(--text-primary)]">
-					{authStore.isAdmin ? 'Administrator password' : 'Account password'}
-				</h3>
-			</div>
-			<Badge variant="neutral">Authentication</Badge>
-		</div>
-
-		<p class="m-0 text-xs leading-relaxed text-[var(--text-secondary)]">
-			Update password credentials for the instance administrator account. Password changes
-			invalidate other active sessions.
-		</p>
-
-		<div class="flex flex-col gap-3.5">
-			<Field label="Current password" required>
-				<InputGroup class="w-full">
-					<InputGroupInput
-						type={showCurrent ? 'text' : 'password'}
-						bind:value={currentPassword}
-						placeholder="••••••••••••"
-						class="font-mono text-xs"
-						disabled={isChangingPassword}
-					/>
-					<InputGroupAddon align="end">
-						<InputGroupButton
-							icon={showCurrent ? EyeSlash : Eye}
-							aria-label={showCurrent ? 'Hide password' : 'Show password'}
-							onclick={() => (showCurrent = !showCurrent)}
-						/>
-					</InputGroupAddon>
-				</InputGroup>
-			</Field>
-
-			<Field label="New password" description="Must be at least 8 characters long" required>
-				<InputGroup class="w-full">
-					<InputGroupInput
-						type={showNew ? 'text' : 'password'}
-						bind:value={newPassword}
-						placeholder="••••••••••••"
-						class="font-mono text-xs"
-						disabled={isChangingPassword}
-					/>
-					<InputGroupAddon align="end">
-						<InputGroupButton
-							icon={showNew ? EyeSlash : Eye}
-							aria-label={showNew ? 'Hide password' : 'Show password'}
-							onclick={() => (showNew = !showNew)}
-						/>
-					</InputGroupAddon>
-				</InputGroup>
-			</Field>
-
-			<Field label="Confirm new password" required>
-				<InputGroup class="w-full">
-					<InputGroupInput
-						type={showConfirm ? 'text' : 'password'}
-						bind:value={confirmPassword}
-						placeholder="••••••••••••"
-						class="font-mono text-xs"
-						disabled={isChangingPassword}
-					/>
-					<InputGroupAddon align="end">
-						<InputGroupButton
-							icon={showConfirm ? EyeSlash : Eye}
-							aria-label={showConfirm ? 'Hide password' : 'Show password'}
-							onclick={() => (showConfirm = !showConfirm)}
-						/>
-					</InputGroupAddon>
-				</InputGroup>
-			</Field>
-
-			{#if passwordError}
-				<div
-					class="rounded border border-[var(--status-red)]/30 bg-[var(--status-red-muted)] p-2.5 text-xs text-[var(--status-red)]"
-				>
-					{passwordError}
-				</div>
-			{/if}
-
-			<div class="pt-2">
-				<Button
-					variant="primary"
-					size="base"
-					class="w-full"
-					disabled={isChangingPassword}
-					onclick={handleChangePassword}
-				>
-					{#if isChangingPassword}
-						<CircleNotch size={14} class="animate-spin" /> Updating credentials...
-					{:else}
-						<ShieldCheck size={14} /> Update password
-					{/if}
-				</Button>
-			</div>
-		</div>
-	</LayerCard>
-
-	<!-- Security Architecture & Master Key (Admin Only Right Column) -->
-	{#if authStore.isAdmin}
-	<div class="flex flex-col gap-6">
+	<div class="grid grid-cols-1 gap-6 {authStore.isAdmin ? 'lg:grid-cols-2' : ''}">
+		<!-- Change Password Card (Left Column) -->
 		<LayerCard class="flex flex-col gap-4 p-5">
 			<div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
 				<div class="flex items-center gap-2">
-					<Key size={16} class="text-[var(--accent)]" />
+					<LockKey size={16} class="text-[var(--accent)]" />
 					<h3 class="m-0 text-xs font-semibold text-[var(--text-primary)]">
-						Master encryption key (AES-256-GCM)
+						{authStore.isAdmin ? 'Administrator password' : 'Account password'}
 					</h3>
 				</div>
-				{#if keyStatus?.keyExists}
-					<Badge variant="success">Active &amp; protected</Badge>
-				{:else if isLoadingKey}
-					<!-- Neutral while loading: "missing" is only claimable after the
-					     backend actually answered the status probe -->
-					<Badge variant="neutral">Checking key status...</Badge>
-				{:else}
-					<Badge variant="error">Key missing</Badge>
-				{/if}
+				<Badge variant="neutral">Authentication</Badge>
 			</div>
 
 			<p class="m-0 text-xs leading-relaxed text-[var(--text-secondary)]">
-				GoPod encrypts all sensitive data (passwords, registry tokens, and S3 credentials) at rest
-				using a 256-bit symmetric cipher.
+				Update password credentials for the instance administrator account. Password changes
+				invalidate other active sessions.
 			</p>
 
-			<div
-				class="grid grid-cols-1 gap-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs sm:grid-cols-2"
-			>
-				<div class="flex flex-col gap-1">
-					<span class="text-[11px] text-[var(--text-tertiary)]">Key storage location</span>
-					<span class="font-mono text-xs text-[var(--text-primary)]">
-						{keyStatus?.keyFilePath || 'data/keys/master.key'}
-					</span>
-				</div>
-				<div class="flex flex-col gap-1">
-					<span class="text-[11px] text-[var(--text-tertiary)]">Cipher algorithm</span>
-					<span class="font-mono text-xs text-[var(--text-primary)]">
-						{keyStatus?.algorithm || 'AES-256-GCM'}
-					</span>
-				</div>
-			</div>
+			<div class="flex flex-col gap-3.5">
+				<Field label="Current password" required>
+					<InputGroup class="w-full">
+						<InputGroupInput
+							type={showCurrent ? 'text' : 'password'}
+							bind:value={currentPassword}
+							placeholder="••••••••••••"
+							class="font-mono text-xs"
+							disabled={isChangingPassword}
+						/>
+						<InputGroupAddon align="end">
+							<InputGroupButton
+								icon={showCurrent ? EyeSlash : Eye}
+								aria-label={showCurrent ? 'Hide password' : 'Show password'}
+								onclick={() => (showCurrent = !showCurrent)}
+							/>
+						</InputGroupAddon>
+					</InputGroup>
+				</Field>
 
-			{#if keyStatus?.fingerprint}
-				<div class="flex flex-col gap-1.5">
-					<span class="text-[11px] font-medium text-[var(--text-tertiary)]"
-						>SHA-256 key fingerprint</span
-					>
+				<Field label="New password" description="Must be at least 8 characters long" required>
+					<InputGroup class="w-full">
+						<InputGroupInput
+							type={showNew ? 'text' : 'password'}
+							bind:value={newPassword}
+							placeholder="••••••••••••"
+							class="font-mono text-xs"
+							disabled={isChangingPassword}
+						/>
+						<InputGroupAddon align="end">
+							<InputGroupButton
+								icon={showNew ? EyeSlash : Eye}
+								aria-label={showNew ? 'Hide password' : 'Show password'}
+								onclick={() => (showNew = !showNew)}
+							/>
+						</InputGroupAddon>
+					</InputGroup>
+				</Field>
+
+				<Field label="Confirm new password" required>
+					<InputGroup class="w-full">
+						<InputGroupInput
+							type={showConfirm ? 'text' : 'password'}
+							bind:value={confirmPassword}
+							placeholder="••••••••••••"
+							class="font-mono text-xs"
+							disabled={isChangingPassword}
+						/>
+						<InputGroupAddon align="end">
+							<InputGroupButton
+								icon={showConfirm ? EyeSlash : Eye}
+								aria-label={showConfirm ? 'Hide password' : 'Show password'}
+								onclick={() => (showConfirm = !showConfirm)}
+							/>
+						</InputGroupAddon>
+					</InputGroup>
+				</Field>
+
+				{#if passwordError}
 					<div
-						class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-[var(--text-secondary)]"
+						class="rounded border border-[var(--status-red)]/30 bg-[var(--status-red-muted)] p-2.5 text-xs text-[var(--status-red)]"
 					>
-						<span class="truncate">sha256:{keyStatus.fingerprint}</span>
-						<CopyButton text={`sha256:${keyStatus.fingerprint}`} />
+						{passwordError}
 					</div>
-				</div>
-			{/if}
+				{/if}
 
-			<div
-				class="flex items-start gap-2.5 rounded-[var(--radius-sm)] border border-[var(--status-amber)]/30 bg-[var(--status-amber-muted)] p-3 text-xs text-[var(--text-primary)]"
-			>
-				<Warning size={16} class="shrink-0 text-[var(--status-amber)]" />
-				<div class="flex flex-col gap-0.5">
-					<span class="font-semibold text-[var(--status-amber)]">Disaster recovery notice</span>
-					<span class="text-[11px] text-[var(--text-secondary)]">
-						Retain an offline backup of <code class="font-mono text-[var(--text-primary)]"
-							>keys/master.key</code
-						>. If this file is lost during host failure or migration, encrypted credentials in your
-						database become permanently unrecoverable.
-					</span>
+				<div class="pt-2">
+					<Button
+						variant="primary"
+						size="base"
+						class="w-full"
+						disabled={isChangingPassword}
+						onclick={handleChangePassword}
+					>
+						{#if isChangingPassword}
+							<CircleNotch size={14} class="animate-spin" /> Updating credentials...
+						{:else}
+							<ShieldCheck size={14} /> Update password
+						{/if}
+					</Button>
 				</div>
 			</div>
 		</LayerCard>
-	</div>
-	{/if}
-</div>
 
-<ActiveSessionsTab scope="self" />
+		<!-- Security Architecture & Master Key (Admin Only Right Column) -->
+		{#if authStore.isAdmin}
+			<div class="flex flex-col gap-6">
+				<LayerCard class="flex flex-col gap-4 p-5">
+					<div
+						class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3"
+					>
+						<div class="flex items-center gap-2">
+							<Key size={16} class="text-[var(--accent)]" />
+							<h3 class="m-0 text-xs font-semibold text-[var(--text-primary)]">
+								Master encryption key (AES-256-GCM)
+							</h3>
+						</div>
+						{#if keyStatus?.keyExists}
+							<Badge variant="success">Active &amp; protected</Badge>
+						{:else if isLoadingKey}
+							<!-- Neutral while loading: "missing" is only claimable after the
+					     backend actually answered the status probe -->
+							<Badge variant="neutral">Checking key status...</Badge>
+						{:else}
+							<Badge variant="error">Key missing</Badge>
+						{/if}
+					</div>
+
+					<p class="m-0 text-xs leading-relaxed text-[var(--text-secondary)]">
+						GoPod encrypts all sensitive data (passwords, registry tokens, and S3 credentials) at
+						rest using a 256-bit symmetric cipher.
+					</p>
+
+					<div
+						class="grid grid-cols-1 gap-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs sm:grid-cols-2"
+					>
+						<div class="flex flex-col gap-1">
+							<span class="text-[11px] text-[var(--text-tertiary)]">Key storage location</span>
+							<span class="font-mono text-xs text-[var(--text-primary)]">
+								{keyStatus?.keyFilePath || 'data/keys/master.key'}
+							</span>
+						</div>
+						<div class="flex flex-col gap-1">
+							<span class="text-[11px] text-[var(--text-tertiary)]">Cipher algorithm</span>
+							<span class="font-mono text-xs text-[var(--text-primary)]">
+								{keyStatus?.algorithm || 'AES-256-GCM'}
+							</span>
+						</div>
+					</div>
+
+					{#if keyStatus?.fingerprint}
+						<div class="flex flex-col gap-1.5">
+							<span class="text-[11px] font-medium text-[var(--text-tertiary)]">
+								SHA-256 key fingerprint
+							</span>
+							<div
+								class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-[var(--text-secondary)]"
+							>
+								<span class="truncate">sha256:{keyStatus.fingerprint}</span>
+								<CopyButton text={`sha256:${keyStatus.fingerprint}`} />
+							</div>
+						</div>
+					{/if}
+
+					<div
+						class="flex items-start gap-2.5 rounded-[var(--radius-sm)] border border-[var(--status-amber)]/30 bg-[var(--status-amber-muted)] p-3 text-xs text-[var(--text-primary)]"
+					>
+						<Warning size={16} class="shrink-0 text-[var(--status-amber)]" />
+						<div class="flex flex-col gap-0.5">
+							<span class="font-semibold text-[var(--status-amber)]">Disaster recovery notice</span>
+							<span class="text-[11px] text-[var(--text-secondary)]">
+								Retain an offline backup of <code class="font-mono text-[var(--text-primary)]">
+									keys/master.key
+								</code>. If this file is lost during host failure or migration, encrypted
+								credentials in your database become permanently unrecoverable.
+							</span>
+						</div>
+					</div>
+				</LayerCard>
+			</div>
+		{/if}
+	</div>
+
+	<ActiveSessionsTab scope="self" />
 </div>

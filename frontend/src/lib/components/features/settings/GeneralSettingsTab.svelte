@@ -166,27 +166,27 @@
 		>
 			<div class="flex items-center gap-2 text-[var(--text-secondary)]">
 				<Clock size={15} class="text-[var(--text-tertiary)]" />
-				<span class="text-[11px]"
-					>Uptime: <strong class="text-[var(--text-primary)]"
-						>{sysInfo?.uptime || server.uptime || 'Active'}</strong
-					></span
-				>
+				<span class="text-[11px]">
+					Uptime: <strong class="text-[var(--text-primary)]">
+						{sysInfo?.uptime || server.uptime || 'Active'}
+					</strong>
+				</span>
 			</div>
 			<div class="flex items-center gap-2 text-[var(--text-secondary)]">
 				<Globe size={15} class="text-[var(--text-tertiary)]" />
-				<span class="text-[11px]"
-					>Engine: <strong class="text-[var(--text-primary)]"
-						>{sysInfo?.rootless ? 'Podman rootless' : 'Podman root'}</strong
-					></span
-				>
+				<span class="text-[11px]">
+					Engine: <strong class="text-[var(--text-primary)]">
+						{sysInfo?.rootless ? 'Podman rootless' : 'Podman root'}
+					</strong>
+				</span>
 			</div>
 			<div class="flex items-center gap-2 text-[var(--text-secondary)]">
 				<ShieldCheck size={15} class="text-[var(--text-tertiary)]" />
-				<span class="text-[11px]"
-					>Cgroups: <strong class="text-[var(--text-primary)]"
-						>{sysInfo?.cgroupVersion || server.cgroupVersion || 'v2'}</strong
-					></span
-				>
+				<span class="text-[11px]">
+					Cgroups: <strong class="text-[var(--text-primary)]">
+						{sysInfo?.cgroupVersion || server.cgroupVersion || 'v2'}
+					</strong>
+				</span>
 			</div>
 		</div>
 	</LayerCard>
@@ -226,9 +226,9 @@
 					<Switch bind:checked={panelTls} />
 				</label>
 				<label class="flex cursor-pointer items-center justify-between gap-3 text-xs">
-					<span class="text-[var(--text-secondary)]"
-						>Lock catch-all :80 listener (404 unmapped)</span
-					>
+					<span class="text-[var(--text-secondary)]">
+						Lock catch-all :80 listener (404 unmapped)
+					</span>
 					<Switch bind:checked={panelLockCatchall} disabled={!panelDomain.trim()} />
 				</label>
 			</div>

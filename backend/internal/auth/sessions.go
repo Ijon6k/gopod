@@ -171,4 +171,3 @@ func (h *Handler) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Reque
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "revokedCount": count})
 }
-

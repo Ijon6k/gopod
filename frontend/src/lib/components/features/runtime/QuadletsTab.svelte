@@ -29,8 +29,9 @@
 <div class="flex flex-col gap-4">
 	<div class="flex items-center justify-between">
 		<p class="m-0 text-xs text-[var(--text-secondary)]">
-			Systemd Quadlet units installed in declarative search paths (<code class="font-mono">~/.config/containers/systemd/</code
-			>).
+			Systemd Quadlet units installed in declarative search paths (<code class="font-mono">
+				~/.config/containers/systemd/
+			</code>).
 		</p>
 		<Button variant="secondary" size="sm" disabled={isReloading} onclick={daemonReload}>
 			<ArrowClockwise size={14} class={isReloading ? 'animate-spin' : ''} />

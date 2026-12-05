@@ -169,5 +169,3 @@ export function parseComposeWorkloads(yaml: string, defaultStatus: Status = 'sto
 }
 
 export * from './pod-ports';
-
-

@@ -82,4 +82,3 @@ func (h *Handler) handleTest(w http.ResponseWriter, r *http.Request) {
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Test notification delivered"})
 }
-

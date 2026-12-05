@@ -57,4 +57,3 @@ func TestResolvePublishDir(t *testing.T) {
 		t.Fatalf("expected dist dir, got %q err=%v", got, err)
 	}
 }
-

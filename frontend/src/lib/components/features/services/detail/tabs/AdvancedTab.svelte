@@ -397,9 +397,9 @@
 		class="flex flex-col justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-4 sm:flex-row sm:items-center"
 	>
 		<div class="flex flex-col gap-0.5">
-			<span class="text-sm font-semibold text-[var(--text-primary)]"
-				>Advanced Service Configuration</span
-			>
+			<span class="text-sm font-semibold text-[var(--text-primary)]">
+				Advanced Service Configuration
+			</span>
 			<span class="text-xs text-[var(--text-tertiary)]">
 				Every field maps to a real podman flag or unit directive; saved settings apply on the next
 				deploy.

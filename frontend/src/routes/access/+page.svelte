@@ -33,4 +33,3 @@
 		<ActiveSessionsTab scope="self" />
 	{/if}
 </div>
-

@@ -3,22 +3,10 @@
 	import { api } from '$lib/api';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import type { SessionSummary } from '$lib/api/auth/types';
-	import {
-		Badge,
-		Button,
-		ConfirmDialog,
-		DataTable,
-		RowActionsMenu
-	} from '$lib/components/ui';
+	import { Badge, Button, ConfirmDialog, DataTable, RowActionsMenu } from '$lib/components/ui';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
-	import {
-		ArrowClockwise,
-		DeviceMobile,
-		Laptop,
-		SignOut,
-		TerminalWindow
-	} from 'phosphor-svelte';
+	import { ArrowClockwise, DeviceMobile, Laptop, SignOut, TerminalWindow } from 'phosphor-svelte';
 
 	interface Props {
 		scope?: 'admin' | 'self';
@@ -39,10 +27,7 @@
 				scope === 'admin' ? await api.system.listAllSessions() : await api.auth.listMySessions();
 		} catch (err: unknown) {
 			toast.add(
-				errorToastOptions(
-					'Failed to load sessions',
-					err instanceof Error ? err.message : undefined
-				)
+				errorToastOptions('Failed to load sessions', err instanceof Error ? err.message : undefined)
 			);
 		} finally {
 			isLoading = false;
@@ -113,9 +98,7 @@
 	}
 
 	const columns = $derived([
-		...(scope === 'admin'
-			? [{ key: 'userName', label: 'Account', render: accountCol }]
-			: []),
+		...(scope === 'admin' ? [{ key: 'userName', label: 'Account', render: accountCol }] : []),
 		{ key: 'device', label: 'Device & client', render: deviceCol },
 		{ key: 'ipAddress', label: 'IP address', render: ipCol },
 		{ key: 'lastSeenAt', label: 'Last active', render: lastSeenCol },

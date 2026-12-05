@@ -125,11 +125,9 @@
 
 	<Button variant="primary" size="sm" disabled={!anySelected} onclick={executePrune}>
 		<Broom size={14} />
-		<span
-			>Prune Selected {totalReclaimableBytes > 0
-				? `(~${formatBytes(totalReclaimableBytes)})`
-				: ''}</span
-		>
+		<span>
+			Prune Selected {totalReclaimableBytes > 0 ? `(~${formatBytes(totalReclaimableBytes)})` : ''}
+		</span>
 	</Button>
 {/snippet}
 
@@ -155,11 +153,9 @@
 					Storage Cleaned Successfully
 				</h4>
 				<p class="text-xs text-[var(--text-secondary)]">
-					Recovered <strong class="font-mono text-[var(--status-green)]"
-						>{totalReclaimableBytes > 0
-							? formatBytes(totalReclaimableBytes)
-							: 'storage cache'}</strong
-					> of disk space.
+					Recovered <strong class="font-mono text-[var(--status-green)]">
+						{totalReclaimableBytes > 0 ? formatBytes(totalReclaimableBytes) : 'storage cache'}
+					</strong> of disk space.
 				</p>
 			</div>
 		</div>
@@ -261,12 +257,12 @@
 					</div>
 					<p class="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--status-amber)]/90">
 						<Warning size={12} class="shrink-0" />
-						<span
-							>Destructive: Removes local storage volumes not actively mounted ({Math.max(
+						<span>
+							Destructive: Removes local storage volumes not actively mounted ({Math.max(
 								0,
 								(volumeUsage?.total ?? 0) - (volumeUsage?.active ?? 0)
-							)} unused).</span
-						>
+							)} unused).
+						</span>
 					</p>
 				</div>
 			</label>

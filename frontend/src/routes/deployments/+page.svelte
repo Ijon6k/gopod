@@ -66,9 +66,15 @@
 	async function handleRollback(dep: Deployment) {
 		try {
 			const targetCommit = dep.commit || dep.commitHash;
-			const newDep = await dataStore.deployService(dep.serviceId, 'rollback', targetCommit, dep.image, {
-				targetDeploymentId: dep.id
-			});
+			const newDep = await dataStore.deployService(
+				dep.serviceId,
+				'rollback',
+				targetCommit,
+				dep.image,
+				{
+					targetDeploymentId: dep.id
+				}
+			);
 			if (newDep) {
 				selectedLogDep = newDep;
 				isLogsModalOpen = true;

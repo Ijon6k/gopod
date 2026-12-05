@@ -8,4 +8,3 @@
 </script>
 
 <KumoSelect bind:value {required} {...rest} />
-

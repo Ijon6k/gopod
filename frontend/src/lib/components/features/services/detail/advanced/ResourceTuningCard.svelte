@@ -43,9 +43,9 @@
 	bind:open
 >
 	{#snippet headerActions()}
-		<span class="max-w-[240px] truncate font-mono text-[11px] text-[var(--text-tertiary)]"
-			>{summary}</span
-		>
+		<span class="max-w-[240px] truncate font-mono text-[11px] text-[var(--text-tertiary)]">
+			{summary}
+		</span>
 	{/snippet}
 
 	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">

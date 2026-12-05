@@ -54,7 +54,8 @@
 		const overrides = await revealMaskedEnvValues(service);
 		if (!open || service.id !== id) return;
 		const c = extractDatabaseCredentials(service, overrides);
-		newPassword = c.password && c.password !== ENV_SECRET_MASK ? c.password : generateDatabasePassword();
+		newPassword =
+			c.password && c.password !== ENV_SECRET_MASK ? c.password : generateDatabasePassword();
 		saveError = null;
 	}
 

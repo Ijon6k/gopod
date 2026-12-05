@@ -285,9 +285,7 @@ services:
 		expect(reserialized).toContain('- "127.0.0.1:18402:5231/udp"');
 
 		// Round-trip is stable: re-parsing yields identical ids
-		expect(parseDetailedPorts(reserialized).map((p) => p.id)).toEqual(
-			parsed.map((p) => p.id)
-		);
+		expect(parseDetailedPorts(reserialized).map((p) => p.id)).toEqual(parsed.map((p) => p.id));
 	});
 
 	it('same host/pod ports on different bind addresses are distinct bindings', () => {
@@ -309,12 +307,8 @@ services:
 
 	it('portBindingId and normalizePortKey include the bind address', () => {
 		expect(portBindingId(18401, 80, 'tcp')).toBe('port-0.0.0.0-18401-80-tcp');
-		expect(portBindingId(18402, 5230, 'tcp', '127.0.0.1')).toBe(
-			'port-127.0.0.1-18402-5230-tcp'
-		);
-		expect(portBindingId(18402, 5230, 'udp', '127.0.0.1')).toBe(
-			'port-127.0.0.1-18402-5230-udp'
-		);
+		expect(portBindingId(18402, 5230, 'tcp', '127.0.0.1')).toBe('port-127.0.0.1-18402-5230-tcp');
+		expect(portBindingId(18402, 5230, 'udp', '127.0.0.1')).toBe('port-127.0.0.1-18402-5230-udp');
 		const udpLoopback: PortBindingItem = {
 			id: 'x',
 			hostPort: 18402,

@@ -183,9 +183,9 @@
 	<div class="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4">
 		<div class="flex items-center gap-1.5">
 			<ShieldCheck size={14} class="text-[var(--accent)]" />
-			<span class="text-xs font-semibold text-[var(--text-primary)]"
-				>Credentials & Authentication</span
-			>
+			<span class="text-xs font-semibold text-[var(--text-primary)]">
+				Credentials & Authentication
+			</span>
 		</div>
 
 		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

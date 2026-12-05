@@ -203,4 +203,3 @@ func TestWebhookSignatureAndDispatch(t *testing.T) {
 		t.Fatalf("expected duplicate delivery ignored, got code=%d res=%+v err=%v", dupCode, dupRes, dupErr)
 	}
 }
-

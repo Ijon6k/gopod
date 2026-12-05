@@ -78,4 +78,3 @@ func TestPanelSettingsValidationAndPersistence(t *testing.T) {
 		t.Fatalf("loaded = %+v, want %+v", loaded, saved)
 	}
 }
-

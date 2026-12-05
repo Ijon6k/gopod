@@ -20,12 +20,12 @@ import (
 )
 
 var allowedUpdateHosts = map[string]bool{
-	"api.github.com":                        true,
-	"github.com":                            true,
-	"objects.githubusercontent.com":         true,
-	"release-assets.githubusercontent.com":  true,
-	"ghcr.io":                               true,
-	"pkg-containers.githubusercontent.com":  true,
+	"api.github.com":                       true,
+	"github.com":                           true,
+	"objects.githubusercontent.com":        true,
+	"release-assets.githubusercontent.com": true,
+	"ghcr.io":                              true,
+	"pkg-containers.githubusercontent.com": true,
 }
 
 func newSafeUpdateHTTPClient(allowHTTPForTests bool) *http.Client {
@@ -446,4 +446,3 @@ func execLookPodman() (string, error) {
 	}
 	return "", errors.New("socket missing")
 }
-

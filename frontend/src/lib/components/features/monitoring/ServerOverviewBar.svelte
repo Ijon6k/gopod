@@ -58,12 +58,12 @@
 			<div
 				class="flex items-center justify-between border-t border-[var(--border-subtle)] pt-1 text-[10.5px] text-[var(--text-tertiary)]"
 			>
-				<span
-					>Load: <span class="font-mono text-[var(--text-secondary)]"
-						>{server.cpuUsage.toFixed(1)}% ({(server.cpuUsage / (server.vcpu || 1)).toFixed(1)}% /
-						core)</span
-					></span
-				>
+				<span>
+					Load: <span class="font-mono text-[var(--text-secondary)]">
+						{server.cpuUsage.toFixed(1)}% ({(server.cpuUsage / (server.vcpu || 1)).toFixed(1)}% /
+						core)
+					</span>
+				</span>
 				<span
 					class="{server.cpuUsage > 80
 						? 'text-[var(--status-red)]'
@@ -120,16 +120,16 @@
 			<div
 				class="flex items-center justify-between border-t border-[var(--border-subtle)] pt-1 text-[10.5px] text-[var(--text-tertiary)]"
 			>
-				<span
-					>Available: {server.memoryAvailable != null
+				<span>
+					Available: {server.memoryAvailable != null
 						? server.memoryAvailable.toFixed(1)
-						: (server.memory - server.memoryUsed).toFixed(1)} GB</span
-				>
-				<span
-					>Swap: {server.swapUsed != null && server.swapUsed > 0
+						: (server.memory - server.memoryUsed).toFixed(1)} GB
+				</span>
+				<span>
+					Swap: {server.swapUsed != null && server.swapUsed > 0
 						? `${server.swapUsed.toFixed(0)} MB`
-						: '0 MB'} used</span
-				>
+						: '0 MB'} used
+				</span>
 			</div>
 		</div>
 
@@ -146,8 +146,9 @@
 			<div class="flex w-full items-center justify-between">
 				<span
 					class="text-xs font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
-					>Root Storage</span
 				>
+					Root Storage
+				</span>
 				<div class="rounded bg-[var(--status-amber-muted)] p-1 text-[var(--status-amber)]">
 					<HardDrive size={15} />
 				</div>
@@ -210,17 +211,19 @@
 
 			<div class="flex items-center gap-1.5 text-[11px]">
 				<span class="h-2 w-2 shrink-0 rounded-full bg-[var(--status-green)]"></span>
-				<span class="truncate text-[var(--text-secondary)]"
-					>{engineLabel(server)} v{engineVersionLabel(server)} ({server.rootless ? 'Rootless' : 'Root'})</span
-				>
+				<span class="truncate text-[var(--text-secondary)]">
+					{engineLabel(server)} v{engineVersionLabel(server)} ({server.rootless
+						? 'Rootless'
+						: 'Root'})
+				</span>
 			</div>
 
 			<div
 				class="flex items-center justify-between border-t border-[var(--border-subtle)] pt-1 text-[10.5px] text-[var(--text-tertiary)]"
 			>
 				{#if server.uptime}
-				<span>Uptime: {server.uptime}</span>
-			{/if}
+					<span>Uptime: {server.uptime}</span>
+				{/if}
 				<span class="font-[var(--font-mono)]">{server.kernel.split('-')[0]}</span>
 			</div>
 		</div>

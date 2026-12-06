@@ -108,7 +108,7 @@ func NewServer(cfg Config) (http.Handler, error) {
 	githubAppService := githubapp.NewService(githubAppRepo, nil)
 	githubAppHandler := githubapp.NewHandler(githubAppService, authMiddleware)
 
-	dataDir := filepath.Dir(cfg.DBPath)
+	dataDir := filepath.Dir(database.Path())
 	if dataDir == "." || dataDir == "" {
 		dataDir = "./data"
 	}
@@ -534,6 +534,12 @@ func (rw *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, fmt.Errorf("response writer does not implement http.Hijacker")
 }
 
+// Unwrap exposes the underlying ResponseWriter so http.ResponseController
+// (used by SSE handlers to clear net/http.Server WriteTimeout) can traverse it.
+func (rw *responseWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
+}
+
 type githubAppDispatcher struct {
 	repo     services.Repository
 	workload *services.WorkloadService
@@ -549,13 +555,13 @@ func (d *githubAppDispatcher) ListGitHubAppTargets(ctx context.Context, appID st
 		if s.GithubAppID != appID {
 			continue
 		}
-		repo := strings.TrimSpace(s.GitRepo)
-		if repo == "" {
-			repo = strings.TrimSpace(s.Source)
+		repo := strings.TrimSpace(s.Source)
+		if repo == "" || services.ValidateGitURL(repo) != nil {
+			repo = strings.TrimSpace(s.GitRepo)
 		}
-		branch := strings.TrimSpace(s.GitBranch)
+		branch := strings.TrimSpace(s.Branch)
 		if branch == "" {
-			branch = strings.TrimSpace(s.Branch)
+			branch = strings.TrimSpace(s.GitBranch)
 		}
 		out = append(out, githubapp.PushTarget{
 			ServiceID:   s.ID,

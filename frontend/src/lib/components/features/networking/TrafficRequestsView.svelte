@@ -22,7 +22,6 @@
 	let timeRange = $state<'1h' | '24h' | '7d'>('24h');
 	let excludeDashboard = $state(true);
 	let isRetentionModalOpen = $state(false);
-	let retentionDays = $state(7);
 	let isLivePolling = $state(true);
 	let isFetching = $state(false);
 
@@ -63,7 +62,16 @@
 	const poller = createPoller(3000, fetchLogs, { pauseWhenHidden: true });
 
 	// Initial fetch & live polling; the live toggle owns the poller lifecycle.
+	// Also refetch immediately when filter inputs change, even if live polling is paused.
 	$effect(() => {
+		void searchQuery;
+		void selectedHost;
+		void selectedProjectId;
+		void selectedServiceId;
+		void selectedStatusGroup;
+		void selectedMethod;
+		void timeRange;
+		void excludeDashboard;
 		untrack(() => {
 			fetchLogs();
 		});
@@ -277,7 +285,6 @@
 		bind:selectedServiceId
 		bind:selectedStatusGroup
 		bind:selectedMethod
-		bind:retentionDays
 		bind:isRetentionModalOpen
 		{uniqueHosts}
 		projects={dataStore.projects}

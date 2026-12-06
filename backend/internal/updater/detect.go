@@ -270,8 +270,8 @@ func (s *Service) InspectSelf(ctx context.Context) SelfInspection {
 		composeBuilder = strings.TrimSpace(full.Config.Labels["com.docker.compose.image.builder"])
 	}
 
-	if hasServerFile || autoUpdateLabel != "" || info.PodName != "" {
-		if hasPodFile || info.PodName != "" {
+	if hasServerFile || autoUpdateLabel != "" {
+		if hasPodFile {
 			info.Mode = ModeQuadletPod
 			info.UnitName = "gopod-pod.service"
 		} else {

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"gopod/internal/auth"
 	"gopod/internal/db"
 	"gopod/pkg/crypto"
 )
@@ -201,5 +202,68 @@ func TestWebhookSignatureAndDispatch(t *testing.T) {
 	dupRes, dupCode, dupErr := svc.HandleWebhook(context.Background(), "push", "deliv-1", sig, 101, payload)
 	if dupErr != nil || dupCode != 200 || dupRes.Status != "ignored" {
 		t.Fatalf("expected duplicate delivery ignored, got code=%d res=%+v err=%v", dupCode, dupRes, dupErr)
+	}
+}
+
+func TestHandlerRBACAndInstallCallback(t *testing.T) {
+	tmp := t.TempDir()
+	_ = crypto.InitMasterKey(tmp)
+	database, err := db.Open(filepath.Join(tmp, "gh_handler.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+
+	authRepo := auth.NewSQLiteRepository(database.DB)
+	authSvc := auth.NewService(authRepo)
+	mw := auth.NewMiddleware(authSvc)
+	ac := auth.NewAccessChecker(database.DB)
+	mw.SetAccessChecker(ac)
+
+	ctx := context.Background()
+	_, _, _ = authSvc.SetupAdminWithMeta(ctx, "Admin", "admin@local.dev", "adminpass123", "127.0.0.1", "test")
+	_, adminTok, _ := authSvc.LoginWithMeta(ctx, "admin@local.dev", "adminpass123", "127.0.0.1", "test")
+	_, _ = ac.CreateManagedUser(ctx, auth.CreateUserRequest{
+		Email:       "viewer@local.dev",
+		Name:        "Viewer",
+		Password:    "viewerpass123",
+		Role:        "member",
+		Permissions: &auth.UserPermissions{CanCreateServices: false},
+	})
+	_, viewerTok, _ := authSvc.LoginWithMeta(ctx, "viewer@local.dev", "viewerpass123", "127.0.0.1", "test")
+
+	svc := NewService(NewSQLiteRepository(database.DB), nil)
+	h := NewHandler(svc, mw)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	for _, path := range []string{
+		"/api/github-apps",
+		"/api/github-apps/gh-1/repositories",
+		"/api/github-apps/gh-1/branches?repo=a/b",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+viewerTok)
+		rr := httptest.NewRecorder()
+		mux.ServeHTTP(rr, req)
+		if rr.Code != http.StatusForbidden {
+			t.Fatalf("GET %s by unprivileged member got %d, want 403", path, rr.Code)
+		}
+	}
+
+	reqMissing := httptest.NewRequest(http.MethodGet, "/api/github-app/install-callback", nil)
+	reqMissing.Header.Set("Authorization", "Bearer "+adminTok)
+	rrMissing := httptest.NewRecorder()
+	mux.ServeHTTP(rrMissing, reqMissing)
+	if loc := rrMissing.Header().Get("Location"); !strings.Contains(loc, "error=missing_installation_id") {
+		t.Fatalf("expected missing_installation_id redirect, got %q", loc)
+	}
+
+	reqPending := httptest.NewRequest(http.MethodGet, "/api/github-app/install-callback?setup_action=request", nil)
+	reqPending.Header.Set("Authorization", "Bearer "+adminTok)
+	rrPending := httptest.NewRecorder()
+	mux.ServeHTTP(rrPending, reqPending)
+	if loc := rrPending.Header().Get("Location"); !strings.Contains(loc, "pending=1") {
+		t.Fatalf("expected pending=1 redirect, got %q", loc)
 	}
 }

@@ -514,7 +514,7 @@ func (s *Service) VerifySystemBackup(ctx context.Context, id string) (*SystemBac
 					}
 					out.Close()
 				}
-			case "keys/master.key":
+			case "keys/master.key", "keys/master.key.enc":
 				report.KeyBundleFound = true
 			}
 		}

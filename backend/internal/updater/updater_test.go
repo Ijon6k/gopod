@@ -217,4 +217,12 @@ func TestEvaluatePodmanCompatibilityAndHandlerAuth(t *testing.T) {
 	if rrCSRF.Code != http.StatusForbidden {
 		t.Fatalf("untrusted Origin on POST /api/system/update got %d, want 403", rrCSRF.Code)
 	}
+
+	// Semver comparison handles pre-release tags properly (final > rc)
+	if compareSemver("v1.0.0-rc.1", "v1.0.0") >= 0 {
+		t.Fatalf("expected v1.0.0-rc.1 < v1.0.0")
+	}
+	if compareSemver("v1.0.0", "v1.0.0-rc.1") <= 0 {
+		t.Fatalf("expected v1.0.0 > v1.0.0-rc.1")
+	}
 }

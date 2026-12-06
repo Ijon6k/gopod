@@ -1197,7 +1197,11 @@ if [ "$USER_UID" -eq 0 ] && [ "$AS_USER" = false ]; then
             chown -R "${SERVICE_USER}:${SERVICE_USER}" "$SERVICE_HOME" 2>/dev/null || true
 
             echo -e "  ${GREEN}${CHAR_CHECK}${NC} Switching execution to user '${BOLD}${SERVICE_USER}${NC}'...\n"
-            su - "$SERVICE_USER" -c "XDG_RUNTIME_DIR=${GOPOD_RUNTIME_DIR} DBUS_SESSION_BUS_ADDRESS=unix:path=${GOPOD_RUNTIME_DIR}/bus bash ${SCRIPT_TEMP} ${ORIGINAL_ARGS[*]} --as-user"
+            QUOTED_ARGS=""
+            for arg in "${ORIGINAL_ARGS[@]}"; do
+                QUOTED_ARGS+=" $(printf '%q' "$arg")"
+            done
+            su - "$SERVICE_USER" -c "XDG_RUNTIME_DIR=${GOPOD_RUNTIME_DIR} DBUS_SESSION_BUS_ADDRESS=unix:path=${GOPOD_RUNTIME_DIR}/bus bash ${SCRIPT_TEMP}${QUOTED_ARGS} --as-user"
             SUB_EXIT=$?
             rm -f "$SCRIPT_TEMP" 2>/dev/null || true
             if [ $SUB_EXIT -eq 0 ]; then

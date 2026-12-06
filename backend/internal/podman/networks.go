@@ -67,6 +67,7 @@ func (c *Client) GetNetworks(ctx context.Context) ([]NetworkItem, error) {
 	}
 
 	cmd := exec.CommandContext(ctx, "podman", "network", "ls", "--format", "json")
+	c.SetupCmdEnv(cmd)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
@@ -142,6 +143,7 @@ func (c *Client) RemoveNetwork(ctx context.Context, name string) error {
 	// `--` before the name: a client-supplied name like `--all` must be
 	// treated as a network name (and then fail), never as a podman flag.
 	cmd := exec.CommandContext(ctx, "podman", "network", "rm", "--", name)
+	c.SetupCmdEnv(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if strings.Contains(string(out), "no such network") {
 			return nil

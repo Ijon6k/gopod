@@ -111,7 +111,6 @@
 
 <ContainerLogsModal container={logsContainer} onclose={() => (logsContainer = null)} />
 <ContainerTerminalModal container={terminalContainer} onclose={() => (terminalContainer = null)} />
-<ContainerTerminalModal container={terminalContainer} onclose={() => (terminalContainer = null)} />
 <QuadletSourceModal unit={viewingQuadlet} onclose={() => (viewingQuadlet = null)} />
 
 <ConfirmDialog

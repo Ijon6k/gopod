@@ -117,11 +117,13 @@ func quadletSearchDirs() []string {
 
 // ListQuadlets scans systemd quadlet search paths and returns active status.
 func (s *Service) ListQuadlets(ctx context.Context) ([]QuadletUnit, error) {
+	hasUserBus := runtimeBusReachable()
 	hasSystemctl := false
-	if _, err := exec.LookPath("systemctl"); err == nil {
-		hasSystemctl = true
+	if !hasUserBus {
+		if _, err := exec.LookPath("systemctl"); err == nil {
+			hasSystemctl = true
+		}
 	}
-	hasUserBus := !hasSystemctl && runtimeBusReachable()
 
 	seen := make(map[string]bool)
 	var units []QuadletUnit
@@ -260,7 +262,24 @@ func (s *Service) GetQuadletContent(name string) (string, error) {
 // `systemctl start` or `podman rm -f --all`, so every lifecycle verb funnels
 // through this gate.
 func validateQuadletName(name string) (string, error) {
-	base := strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
+	clean := strings.TrimSpace(name)
+	if clean == "" || strings.Contains(clean, "..") {
+		return "", fmt.Errorf("invalid quadlet identifier %q: must be an alphanumeric unit name", name)
+	}
+	if filepath.Base(clean) != clean {
+		parent := filepath.Clean(filepath.Dir(clean))
+		allowed := false
+		for _, dir := range quadletSearchDirs() {
+			if filepath.Clean(dir) == parent {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return "", fmt.Errorf("invalid quadlet identifier %q: path outside quadlet directories", name)
+		}
+	}
+	base := strings.TrimSuffix(filepath.Base(clean), filepath.Ext(clean))
 	if !quadletIdentPattern.MatchString(base) {
 		return "", fmt.Errorf("invalid quadlet identifier %q: must be an alphanumeric unit name", name)
 	}
@@ -275,15 +294,15 @@ func (s *Service) StartQuadlet(ctx context.Context, name string) error {
 	}
 	serviceUnit := systemdServiceUnitName(name, base)
 
+	if runtimeBusReachable() {
+		return runtimeBusCall(ctx, "StartUnit", serviceUnit, "replace")
+	}
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		cmd := exec.CommandContext(ctx, "systemctl", "--user", "start", serviceUnit)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl start error: %s (%w)", strings.TrimSpace(string(out)), err)
 		}
 		return nil
-	}
-	if runtimeBusReachable() {
-		return runtimeBusCall(ctx, "StartUnit", serviceUnit, "replace")
 	}
 
 	if s.client != nil {
@@ -307,13 +326,13 @@ func (s *Service) StopQuadlet(ctx context.Context, name string) error {
 	serviceUnit := systemdServiceUnitName(name, base)
 
 	var stopErr error
-	if _, err := exec.LookPath("systemctl"); err == nil {
+	if runtimeBusReachable() {
+		stopErr = runtimeBusCall(ctx, "StopUnit", serviceUnit, "replace")
+	} else if _, err := exec.LookPath("systemctl"); err == nil {
 		cmd := exec.CommandContext(ctx, "systemctl", "--user", "stop", serviceUnit)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			stopErr = fmt.Errorf("systemctl stop error: %s (%w)", strings.TrimSpace(string(out)), err)
 		}
-	} else if runtimeBusReachable() {
-		stopErr = runtimeBusCall(ctx, "StopUnit", serviceUnit, "replace")
 	}
 
 	if s.client != nil {
@@ -337,15 +356,15 @@ func (s *Service) RestartQuadlet(ctx context.Context, name string) error {
 	}
 	serviceUnit := systemdServiceUnitName(name, base)
 
+	if runtimeBusReachable() {
+		return runtimeBusCall(ctx, "RestartUnit", serviceUnit, "replace")
+	}
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		cmd := exec.CommandContext(ctx, "systemctl", "--user", "restart", serviceUnit)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl restart error: %s (%w)", strings.TrimSpace(string(out)), err)
 		}
 		return nil
-	}
-	if runtimeBusReachable() {
-		return runtimeBusCall(ctx, "RestartUnit", serviceUnit, "replace")
 	}
 
 	if s.client != nil {
@@ -363,15 +382,15 @@ func (s *Service) RestartQuadlet(ctx context.Context, name string) error {
 
 // ReloadQuadlets executes systemctl --user daemon-reload (or D-Bus Reload).
 func (s *Service) ReloadQuadlets(ctx context.Context) error {
+	if runtimeBusReachable() {
+		return runtimeBusCall(ctx, "Reload")
+	}
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		cmd := exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("daemon-reload error: %s (%w)", strings.TrimSpace(string(out)), err)
 		}
 		return nil
-	}
-	if runtimeBusReachable() {
-		return runtimeBusCall(ctx, "Reload")
 	}
 	return fmt.Errorf("systemctl not available (containerized runtime: unit files are mounted to host ~/.config/containers/systemd/)")
 }
@@ -386,11 +405,16 @@ func (s *Service) DeleteQuadlet(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	cleanName := filepath.Base(strings.TrimSpace(name))
 	serviceUnit := fmt.Sprintf("%s.service", base)
 	podUnit := fmt.Sprintf("%s-pod.service", base)
 
-	// 1. Force Stop, SIGKILL, and Reset Systemd units while files are still on disk
-	if _, err := exec.LookPath("systemctl"); err == nil {
+	// 1. Force Stop and Reset Systemd units while files are still on disk
+	hasBus := runtimeBusReachable()
+	if hasBus {
+		_ = runtimeBusCall(ctx, "StopUnit", serviceUnit, "replace")
+		_ = runtimeBusCall(ctx, "StopUnit", podUnit, "replace")
+	} else if _, err := exec.LookPath("systemctl"); err == nil {
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "stop", serviceUnit).Run()
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "stop", podUnit).Run()
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "kill", "--kill-who=all", "--signal=SIGKILL", serviceUnit).Run()
@@ -401,7 +425,7 @@ func (s *Service) DeleteQuadlet(ctx context.Context, name string) error {
 
 	// 2. Remove all matching unit files across search dirs
 	for _, dir := range quadletSearchDirs() {
-		_ = os.Remove(filepath.Join(dir, name))
+		_ = os.Remove(filepath.Join(dir, cleanName))
 		_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%s.container", base)))
 		_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%s.pod", base)))
 		_ = os.Remove(filepath.Join(dir, fmt.Sprintf("%s.volume", base)))
@@ -409,7 +433,9 @@ func (s *Service) DeleteQuadlet(ctx context.Context, name string) error {
 	}
 
 	// 3. Daemon reload and clean reset
-	if _, err := exec.LookPath("systemctl"); err == nil {
+	if hasBus {
+		_ = runtimeBusCall(ctx, "Reload")
+	} else if _, err := exec.LookPath("systemctl"); err == nil {
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload").Run()
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "reset-failed", serviceUnit).Run()
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "reset-failed", podUnit).Run()
@@ -422,8 +448,14 @@ func (s *Service) DeleteQuadlet(ctx context.Context, name string) error {
 		_ = s.client.DeleteContainer(ctx, base, true)
 		_ = s.client.DeletePod(ctx, base, true)
 	}
-	_ = exec.CommandContext(ctx, "podman", "rm", "-f", "--", base).Run()
-	_ = exec.CommandContext(ctx, "podman", "pod", "rm", "-f", "--", base).Run()
+	rmCmd := exec.CommandContext(ctx, "podman", "rm", "-f", "--", base)
+	rmPodCmd := exec.CommandContext(ctx, "podman", "pod", "rm", "-f", "--", base)
+	if s.client != nil {
+		s.client.SetupCmdEnv(rmCmd)
+		s.client.SetupCmdEnv(rmPodCmd)
+	}
+	_ = rmCmd.Run()
+	_ = rmPodCmd.Run()
 
 	return nil
 }

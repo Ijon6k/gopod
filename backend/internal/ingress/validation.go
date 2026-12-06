@@ -43,6 +43,9 @@ func ValidateHostname(host string) error {
 	if len(clean) > 253 {
 		return fmt.Errorf("%w: hostname exceeds 253 characters", ErrValidation)
 	}
+	if ip := net.ParseIP(strings.Trim(clean, "[]")); ip != nil {
+		return nil
+	}
 	for _, r := range clean {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':

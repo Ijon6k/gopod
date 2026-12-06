@@ -146,6 +146,7 @@ func (s *Service) executeQuadletUpdate(ctx context.Context, self SelfInspection,
 	}
 
 	// Update Image= line cleanly in gopod-server.container if the unit directory is writable.
+	var editedUnitPath string
 	if self.QuadletDir != "" {
 		unitPath := filepath.Join(self.QuadletDir, "gopod-server.container")
 		if raw, err := os.ReadFile(unitPath); err == nil {
@@ -153,6 +154,7 @@ func (s *Service) executeQuadletUpdate(ctx context.Context, self SelfInspection,
 			if changed {
 				_ = os.WriteFile(unitPath+".bak", raw, 0600)
 				if werr := os.WriteFile(unitPath, []byte(updated), 0600); werr == nil {
+					editedUnitPath = unitPath
 					_ = callUserDbus(ctx, "Reload")
 				}
 			}
@@ -175,7 +177,24 @@ func (s *Service) executeQuadletUpdate(ctx context.Context, self SelfInspection,
 
 	// Delay slightly so status persists and any active UI poll reads it before SIGTERM.
 	time.Sleep(400 * time.Millisecond)
-	return callUserDbus(ctx, "RestartUnit", unit, "replace")
+	if err := callUserDbus(ctx, "RestartUnit", unit, "replace"); err != nil {
+		if editedUnitPath != "" {
+			if bak, readErr := os.ReadFile(editedUnitPath + ".bak"); readErr == nil {
+				_ = os.WriteFile(editedUnitPath, bak, 0600)
+				_ = callUserDbus(ctx, "Reload")
+			}
+		}
+		s.writeStatus(UpdateStatus{
+			State:      "failed",
+			TargetTag:  targetTag,
+			TargetRef:  fullImage,
+			Message:    "Systemd D-Bus restart failed; restored previous Quadlet unit.",
+			StartedAt:  startedAt,
+			FinishedAt: time.Now().UTC().Format(time.RFC3339),
+		})
+		return err
+	}
+	return nil
 }
 
 func rewriteQuadletImageDirective(content, newImage string) (string, bool) {
@@ -266,8 +285,14 @@ cleanup_fail() {
 }
 
 podman stop -t 15 "$OLD_NAME" >/dev/null 2>&1 || true
-podman rename "$OLD_NAME" "$BACKUP_NAME"
-if ! podman rename "$STAGING_NAME" "$OLD_NAME"; then
+if !podman rename "$OLD_NAME" "$BACKUP_NAME"; then
+  echo "{\"state\":\"failed\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"Failed to rename active container before swap; restarted original container.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
+  podman start "$OLD_NAME" >/dev/null 2>&1 || true
+  exit 1
+fi
+if !podman rename "$STAGING_NAME" "$OLD_NAME"; then
+  echo "{\"state\":\"rolled_back\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"Failed to swap staged container into place; restored previous container.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
+  podman rm -f "$STAGING_NAME" >/dev/null 2>&1 || true
   podman rename "$BACKUP_NAME" "$OLD_NAME" >/dev/null 2>&1 || true
   podman start "$OLD_NAME" >/dev/null 2>&1 || true
   exit 1
@@ -309,13 +334,24 @@ echo "{\"state\":\"succeeded\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TA
 		"--name", helperName,
 		"--entrypoint", "/bin/sh",
 	}
-	if hostSock, dataMount := findHostMounts(fullCfg); hostSock != "" {
-		helperArgs = append(helperArgs, "-v", hostSock+":/run/podman/podman.sock:z")
-		if dataMount != "" {
-			helperArgs = append(helperArgs, "-v", dataMount+":/app/data:Z")
+	hostSock, dataMount := findHostMounts(fullCfg)
+	if hostSock == "" {
+		hostSock = sockHost
+	}
+	if dataMount == "" {
+		if hData := strings.TrimSpace(os.Getenv("HOST_DATA_DIR")); hData != "" {
+			dataMount = hData
+		} else if s.dataDir != "" {
+			dataMount = s.dataDir
 		}
-	} else {
-		_ = sockHost
+	}
+	if hostSock != "" {
+		helperArgs = append(helperArgs, "-v", hostSock+":/run/podman/podman.sock:z")
+	}
+	if dataMount != "" {
+		helperArgs = append(helperArgs, "-v", dataMount+":/app/data:z")
+	}
+	if hostSock == "" && dataMount == "" {
 		for _, hm := range helperMounts {
 			helperArgs = append(helperArgs, "-v", hm)
 		}
@@ -467,7 +503,21 @@ func buildReplacementCreateArgs(stagingName, targetImage string, cfg *podman.Con
 		args = append(args, "--label", k+"="+v)
 	}
 
+	// Preserve runtime execution metadata (user, working dir, entrypoint, cmd)
+	if u := strings.TrimSpace(cfg.Config.User); u != "" {
+		args = append(args, "--user", u)
+	}
+	if wd := strings.TrimSpace(cfg.Config.WorkingDir); wd != "" {
+		args = append(args, "--workdir", wd)
+	}
+	if len(cfg.Config.Entrypoint) == 1 && cfg.Config.Entrypoint[0] != "" {
+		args = append(args, "--entrypoint", cfg.Config.Entrypoint[0])
+	}
+
 	args = append(args, "--", targetImage)
+	if len(cfg.Config.Cmd) > 0 {
+		args = append(args, cfg.Config.Cmd...)
+	}
 	return args, helperMounts
 }
 

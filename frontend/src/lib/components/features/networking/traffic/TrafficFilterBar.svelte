@@ -9,7 +9,6 @@
 		selectedServiceId: string;
 		selectedStatusGroup: string;
 		selectedMethod: string;
-		retentionDays: number;
 		isRetentionModalOpen: boolean;
 		uniqueHosts: string[];
 		projects: { id: string; name: string }[];
@@ -24,7 +23,6 @@
 		selectedServiceId = $bindable(),
 		selectedStatusGroup = $bindable(),
 		selectedMethod = $bindable(),
-		retentionDays = $bindable(),
 		isRetentionModalOpen = $bindable(),
 		uniqueHosts,
 		projects,
@@ -149,15 +147,13 @@
 	<!-- Retention Setting Drawer Trigger -->
 	<div class="flex shrink-0 items-center gap-2">
 		<span class="text-xs text-[var(--text-tertiary)]">
-			Retention: <strong class="font-medium text-[var(--text-secondary)]">
-				{retentionDays} days
-			</strong>
+			Rotation: <strong class="font-medium text-[var(--text-secondary)]">20 MiB × 7</strong>
 		</span>
 		<button
 			type="button"
 			onclick={() => (isRetentionModalOpen = !isRetentionModalOpen)}
 			class="flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-shell)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
-			aria-label="Configure access log retention"
+			aria-label="View access log rotation policy"
 		>
 			<SlidersHorizontal size={13} />
 			<span>Log policy</span>
@@ -165,7 +161,7 @@
 	</div>
 </div>
 
-<!-- Retention Setting Dropdown / Inline Drawer -->
+<!-- Retention Setting Info Drawer -->
 {#if isRetentionModalOpen}
 	<div
 		class="flex flex-col items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] p-4 text-xs sm:flex-row"
@@ -179,28 +175,13 @@
 					class="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[var(--text-primary)]"
 				>
 					/var/log/caddy/access.log
-				</code>. Automatically rotated via roll_size 20MiB.
+				</code>
+				with automatic rotation (<code class="font-mono">roll_size 20MiB</code>,
+				<code class="font-mono">roll_keep 7</code>).
 			</span>
 		</div>
-		<div class="flex items-center gap-2">
-			<div class="w-48">
-				<Select
-					value={retentionDays}
-					onValueChange={(val) => {
-						if (typeof val === 'number') retentionDays = val;
-					}}
-					options={[
-						{ label: '3 days', value: 3 },
-						{ label: '7 days (recommended)', value: 7 },
-						{ label: '14 days', value: 14 },
-						{ label: '30 days', value: 30 }
-					]}
-					size="sm"
-				/>
-			</div>
-			<Button variant="secondary" size="sm" onclick={() => (isRetentionModalOpen = false)}>
-				Done
-			</Button>
-		</div>
+		<Button variant="secondary" size="sm" onclick={() => (isRetentionModalOpen = false)}>
+			Close
+		</Button>
 	</div>
 {/if}

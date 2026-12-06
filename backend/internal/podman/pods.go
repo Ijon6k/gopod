@@ -94,6 +94,7 @@ func (c *Client) GetPods(ctx context.Context) ([]PodItem, error) {
 	}
 
 	cmd := exec.CommandContext(ctx, "podman", "pod", "ps", "--format", "json")
+	c.SetupCmdEnv(cmd)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {

@@ -34,9 +34,12 @@ func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	if restricted, allowed := h.middleware.AllowedProjectSet(r); restricted {
 		filtered := make([]Project, 0, len(list))
-		for _, p := range list {
-			if allowed[p.ID] {
-				filtered = append(filtered, p)
+		for i := range list {
+			if allowed[list[i].ID] {
+				FilterProjectForAllowedServices(&list[i], func(serviceID string) bool {
+					return h.middleware.CanAccessService(r, list[i].ID, serviceID)
+				})
+				filtered = append(filtered, list[i])
 			}
 		}
 		list = filtered
@@ -81,6 +84,11 @@ func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		httputil.WriteError(w, http.StatusNotFound, "Project not found")
 		return
+	}
+	if h.middleware != nil && !h.middleware.IsAdmin(r) {
+		FilterProjectForAllowedServices(p, func(serviceID string) bool {
+			return h.middleware.CanAccessService(r, p.ID, serviceID)
+		})
 	}
 	httputil.WriteJSON(w, http.StatusOK, p)
 }

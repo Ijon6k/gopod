@@ -209,6 +209,7 @@ func (h *Handler) handleDropUpload(w http.ResponseWriter, r *http.Request) {
 		// a breach is detected without extracting it.
 		remaining := maxTotalUncompressed - totalUncompressed
 		if remaining <= 0 {
+			outFile.Close()
 			rc.Close()
 			exceeded = true
 			break

@@ -74,10 +74,13 @@
 		`systemctl --user daemon-reload && systemctl --user start ${supervisedUnit}`
 	);
 
+	let pendingTemplatePort = $state<number | null>(null);
+	let pendingTemplateImage = $state<string | null>(null);
+
 	function applyTemplate(tpl: QuadletTemplate) {
 		quadletConfig = tpl.content;
-		service.port = tpl.port;
-		service.image = tpl.image;
+		pendingTemplatePort = tpl.port;
+		pendingTemplateImage = tpl.image;
 		providerTab = 'raw';
 	}
 
@@ -87,10 +90,17 @@
 
 	async function handleSave() {
 		saveStatus = 'saving';
-		service.quadletConfig = quadletConfig;
+		const updated: Service = {
+			...service,
+			quadletConfig,
+			...(pendingTemplatePort !== null ? { port: pendingTemplatePort } : {}),
+			...(pendingTemplateImage !== null ? { image: pendingTemplateImage } : {})
+		};
 
 		try {
-			await dataStore.updateService(service);
+			await dataStore.updateService(updated);
+			pendingTemplatePort = null;
+			pendingTemplateImage = null;
 			saveStatus = 'saved';
 			toast.add({
 				title: 'Quadlet Saved & Reloaded',

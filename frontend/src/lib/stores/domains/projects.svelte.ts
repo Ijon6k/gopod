@@ -62,21 +62,29 @@ export class ProjectsDomainStore {
 		return this.services.find((s) => s.id === serviceId);
 	}
 
-	deleteDeployment(deploymentId: string) {
+	async deleteDeployment(deploymentId: string): Promise<void> {
+		await api.services.deleteDeployment(deploymentId);
 		this.deployments = this.deployments.filter((d) => d.id !== deploymentId);
 	}
 
-	clearServiceDeployments(serviceId: string, keepActive = true) {
+	async clearServiceDeployments(serviceId: string, keepActive = true): Promise<void> {
+		await api.services.clearDeployments(serviceId, keepActive);
 		const serviceDeps = this.getServiceDeployments(serviceId);
 		if (serviceDeps.length === 0) return;
 
 		if (keepActive) {
 			const activeId = serviceDeps[0]?.id;
 			this.deployments = this.deployments.filter(
-				(d) => d.serviceId !== serviceId || d.id === activeId
+				(d) =>
+					d.serviceId !== serviceId ||
+					d.id === activeId ||
+					d.status === 'building' ||
+					d.status === 'deploying'
 			);
 		} else {
-			this.deployments = this.deployments.filter((d) => d.serviceId !== serviceId);
+			this.deployments = this.deployments.filter(
+				(d) => d.serviceId !== serviceId || d.status === 'building' || d.status === 'deploying'
+			);
 		}
 	}
 
@@ -215,27 +223,25 @@ export class ProjectsDomainStore {
 	}
 
 	async updateService(updated: Service): Promise<Service> {
-		try {
-			const res = await api.services.update(updated.id, updated);
-			// Adopt the server response as cache truth: it is the redacted form
-			// (secret env values masked), the same contract list/get uses. The
-			// optimistic local object may carry plaintext the UI must never keep
-			// beyond the request; reveal layers re-fetch via /env/reveal.
-			const idx = this.services.findIndex((s) => s.id === updated.id);
-			if (idx !== -1) {
-				this.services[idx] = { ...res };
-			}
-			return res;
-		} catch (err) {
-			console.warn('Failed to sync service update to backend:', err);
-			// Offline-failure fallback: keep the optimistic object so unsaved
-			// edits are not silently reverted in the open editors.
-			const idx = this.services.findIndex((s) => s.id === updated.id);
-			if (idx !== -1) {
-				this.services[idx] = { ...updated };
-			}
-			return updated;
+		const res = await api.services.update(updated.id, updated);
+		// Adopt the server response as cache truth: it is the redacted form
+		// (secret env values masked), the same contract list/get uses. The
+		// optimistic local object may carry plaintext the UI must never keep
+		// beyond the request; reveal layers re-fetch via /env/reveal.
+		const idx = this.services.findIndex((s) => s.id === updated.id);
+		if (idx !== -1) {
+			this.services[idx] = { ...res };
 		}
+		return res;
+	}
+
+	async syncCompose(serviceId: string): Promise<Service> {
+		const res = await api.services.syncCompose(serviceId);
+		const idx = this.services.findIndex((s) => s.id === serviceId);
+		if (idx !== -1) {
+			this.services[idx] = { ...res };
+		}
+		return res;
 	}
 
 	async deleteService(id: string, deleteVolumes = false): Promise<void> {
@@ -319,34 +325,26 @@ export class ProjectsDomainStore {
 		try {
 			const res = await api.services.deploy(serviceId, trigger, commit, image, options);
 			if (res) {
-				const targetProjId = (res as any).projectId || svc?.projectId || '';
+				const targetProjId = res.projectId || svc?.projectId || '';
 				const foundProj = this.projects.find((p) => p.id === targetProjId);
 				const dep: Deployment = {
-					id: (res as any).id,
+					id: res.id,
 					projectId: targetProjId,
-					projectName:
-						foundProj?.name ||
-						(res as any).projectName ||
-						(svc as any)?.projectName ||
-						targetProjId ||
-						'Default',
-					serviceId: (res as any).serviceId || serviceId,
-					serviceName: svc?.name || (res as any).serviceName || serviceId,
-					number: (res as any).number || this.deployments.length + 1,
-					version: (res as any).version || `#${this.deployments.length + 1}`,
-					commit: (res as any).commitHash || '',
-					commitMessage: (res as any).commitMessage || 'Deployment initiated',
-					branch: (res as any).branch || svc?.branch || 'main',
-					status: (res as any).status || 'building',
-					duration: (res as any).duration || 'Running…',
-					// Derived from the real backend timestamp instead of a
-					// fabricated constant ('Just now' froze on posts from hours
-					// ago when the table re-rendered without a refetch).
-					timeAgo: formatTimeAgo((res as any).startedAt || Date.now()),
-					startedAt: (res as any).startedAt || new Date().toISOString(),
-					finishedAt: (res as any).finishedAt || '',
-					trigger: (res as any).trigger || trigger,
-					image: (res as any).image || svc?.image
+					projectName: foundProj?.name || res.projectName || targetProjId || 'Default',
+					serviceId: res.serviceId || serviceId,
+					serviceName: svc?.name || res.serviceName || serviceId,
+					number: res.number || this.deployments.length + 1,
+					version: res.version || `#${this.deployments.length + 1}`,
+					commit: res.commitHash || '',
+					commitMessage: res.commitMessage || 'Deployment initiated',
+					branch: res.branch || svc?.branch || 'main',
+					status: (res.status as Deployment['status']) || 'building',
+					duration: res.duration || 'Running…',
+					timeAgo: formatTimeAgo(res.startedAt || Date.now()),
+					startedAt: res.startedAt || new Date().toISOString(),
+					finishedAt: res.finishedAt || '',
+					trigger: (res.trigger as Deployment['trigger']) || trigger,
+					image: res.image || svc?.image
 				};
 				const existingIdx = this.deployments.findIndex((d) => d.id === dep.id);
 				if (existingIdx >= 0) {

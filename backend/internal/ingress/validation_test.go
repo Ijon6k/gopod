@@ -71,6 +71,7 @@ func TestValidateHostnamePayloads(t *testing.T) {
 		"*.example.com",
 		"foo.localhost",
 		"127.0.0.1",
+		"::1",
 		"my_host.example.com",
 		"xn--bcher-kva.example",
 	}
@@ -247,5 +248,40 @@ func TestGenerateCaddyfileHashesPlaintextBasicAuth(t *testing.T) {
 	}
 	if !strings.Contains(out, "$2") || !strings.Contains(out, "basicauth") {
 		t.Errorf("expected a bcrypt basicauth block, got:\n%s", out)
+	}
+}
+
+func TestGenerateCaddyfileEdgeCasesIPv6LocalhostAndHTTPSRedirect(t *testing.T) {
+	t.Setenv("CADDY_ADMIN_HOST", "")
+	t.Setenv("CADDY_ADMIN_URL", "")
+	t.Setenv("GOPOD_BIND_HOST", "")
+
+	r := NewReconciler("http://127.0.0.1:2019", "")
+	r.SetPanelSettings(PanelSettings{Domain: "panel.example.com", TLS: true})
+
+	out := r.GenerateCaddyfile([]Domain{
+		{ID: "d-localhost", Hostname: "localhost", ServiceID: "svc-local", ContainerPort: 3000, TLS: true, HTTPSRedirect: true},
+		{ID: "d-ipv6", Hostname: "[::1]:8443", ServiceID: "svc-v6", ContainerPort: 3001, TLS: true, HTTPSRedirect: true},
+		{ID: "d-nip", Hostname: "127.0.0.1.nip.io", ServiceID: "svc-nip", ContainerPort: 3002, TLS: true, HTTPSRedirect: true},
+		{ID: "d-noredir", Hostname: "App.Example.com", ServiceID: "svc-noredir", ContainerPort: 3003, TLS: true, HTTPSRedirect: false},
+		{ID: "d-collide", Hostname: "panel.example.com", ServiceID: "svc-collide", ContainerPort: 3004, TLS: true, HTTPSRedirect: true},
+	})
+
+	if !strings.Contains(out, "http://localhost, https://localhost {") {
+		t.Errorf("expected localhost dual site block with tls internal, got:\n%s", out)
+	}
+	if !strings.Contains(out, "http://[::1], https://[::1] {") {
+		t.Errorf("expected bracketed IPv6 site block, got:\n%s", out)
+	}
+	// 127.0.0.1.nip.io must NOT be misclassified as local loopback
+	if strings.Contains(out, "http://127.0.0.1.nip.io, https://127.0.0.1.nip.io") {
+		t.Errorf("127.0.0.1.nip.io misclassified as local loopback:\n%s", out)
+	}
+	// HTTPSRedirect: false on public domain emits both http:// and https://
+	if !strings.Contains(out, "http://app.example.com, https://app.example.com {") {
+		t.Errorf("expected http+https block when httpsRedirect=false, got:\n%s", out)
+	}
+	if strings.Contains(out, "svc-collide") {
+		t.Errorf("colliding panel domain rule should be skipped cleanly, got:\n%s", out)
 	}
 }

@@ -134,6 +134,7 @@ export interface Service {
 	createdAt: string;
 	updatedAt?: string;
 	composeYaml?: string;
+	composePath?: string;
 	k8sYaml?: string;
 	quadletConfig?: string;
 	quadletUnit?: string;
@@ -152,10 +153,22 @@ export interface Service {
 }
 
 export interface DeployResponse {
-	status: string;
+	id: string;
+	projectId: string;
+	projectName?: string;
 	serviceId: string;
-	containerName: string;
-	deployedAt: string;
+	serviceName?: string;
+	number: number;
+	trigger: string;
+	version: string;
+	commitHash: string;
+	commitMessage: string;
+	branch?: string;
+	status: string;
+	duration: string;
+	image?: string;
+	startedAt: string;
+	finishedAt: string;
 }
 
 export interface JournalResponse {

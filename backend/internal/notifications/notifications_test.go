@@ -96,6 +96,27 @@ func TestNotificationsCRUDAndDelivery(t *testing.T) {
 	if err := json.Unmarshal([]byte(telegramGot), &tgMap); err != nil || tgMap["chat_id"] != "-100123456" {
 		t.Fatalf("unexpected telegram payload: %s (%v)", telegramGot, err)
 	}
+	if tgMap["parse_mode"] != "HTML" {
+		t.Fatalf("expected HTML parse_mode, got %v", tgMap["parse_mode"])
+	}
+
+	// Verify underscores, brackets, and HTML metacharacters are safely escaped for Telegram
+	telegramGot = ""
+	if err := svc.sendProvider(ctx, "telegram", ChannelConfig{
+		BotToken: "12345:SECRETTOKEN",
+		ChatID:   "-100123456",
+	}, EventDeployFailed, "Deploy failed: my_service_1", "Error <boom> with *unmatched [markdown", map[string]string{
+		"volume_name": "pg_data_vol",
+	}); err != nil {
+		t.Fatalf("sendProvider telegram HTML failed: %v", err)
+	}
+	if err := json.Unmarshal([]byte(telegramGot), &tgMap); err != nil {
+		t.Fatalf("unmarshal telegram alert failed: %v", err)
+	}
+	textStr, _ := tgMap["text"].(string)
+	if !strings.Contains(textStr, "&lt;boom&gt;") || !strings.Contains(textStr, "my_service_1") || !strings.Contains(textStr, "<code>pg_data_vol</code>") {
+		t.Fatalf("expected escaped HTML payload, got: %s", textStr)
+	}
 
 	list, err := svc.ListChannels(ctx)
 	if err != nil || len(list) != 2 {

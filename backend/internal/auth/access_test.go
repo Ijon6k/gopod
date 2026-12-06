@@ -223,7 +223,26 @@ func TestRequireAdminAndProjectIsolation(t *testing.T) {
 		t.Fatal("old member session must be revoked after permission downgrade")
 	}
 
-	// 6. Guard against deleting last admin or self
+	// 6. Updating user with invalid password must NOT commit role/perms changes
+	curRoleBefore := member.Role
+	badRole := "admin"
+	if _, err := ac.UpdateManagedUser(ctx, adminUser.ID, member.ID, UpdateUserRequest{
+		Role:     &badRole,
+		Password: "123",
+	}); err == nil {
+		t.Fatal("expected error for short password")
+	}
+	usersAfterFail, err := ac.ListAdminUsers(ctx)
+	if err != nil {
+		t.Fatalf("ListAdminUsers: %v", err)
+	}
+	for _, u := range usersAfterFail {
+		if u.ID == member.ID && u.Role != curRoleBefore {
+			t.Fatalf("role committed despite failed validation: got %q, want %q", u.Role, curRoleBefore)
+		}
+	}
+
+	// 7. Guard against deleting last admin or self
 	if err := ac.DeleteManagedUser(ctx, adminUser.ID, adminUser.ID); err == nil {
 		t.Fatal("expected error deleting own active admin account")
 	}

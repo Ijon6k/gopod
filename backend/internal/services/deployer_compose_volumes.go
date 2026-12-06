@@ -77,11 +77,14 @@ func parseShortVolumeSource(spec string) string {
 }
 
 func isRelativeWorkspaceSource(source, volType string) bool {
-	if strings.HasPrefix(source, "./") {
+	if source == "." || source == ".." ||
+		strings.HasPrefix(source, "./") || strings.HasPrefix(source, "../") {
 		return true
 	}
-	if volType == "bind" && !strings.HasPrefix(source, "/") && !strings.HasPrefix(source, "~") {
-		return true
+	if !strings.HasPrefix(source, "/") && !strings.HasPrefix(source, "~") {
+		if volType == "bind" || strings.Contains(source, "/") || strings.Contains(source, `\`) {
+			return true
+		}
 	}
 	return false
 }
@@ -90,6 +93,10 @@ func isRelativeWorkspaceSource(source, volType string) bool {
 // security policy and safely pre-creates missing relative workspace directories
 // strictly inside composeDir. Absolute host paths are never auto-created.
 func prepareComposeVolumes(composeDir, composeYAML string, logLine func(string)) error {
+	return validateOrPrepareComposeVolumes(composeDir, composeYAML, true, logLine)
+}
+
+func validateOrPrepareComposeVolumes(composeDir, composeYAML string, createDirs bool, logLine func(string)) error {
 	entries, err := extractComposeVolumeSources(composeYAML)
 	if err != nil {
 		// Let podman-compose report syntax errors directly if YAML is malformed.
@@ -106,11 +113,14 @@ func prepareComposeVolumes(composeDir, composeYAML string, logLine func(string))
 
 	seen := make(map[string]bool)
 	for _, entry := range entries {
-		if err := podman.ValidateVolumeSource(entry.Source); err != nil {
-			return fmt.Errorf("restricted volume mount: %w", err)
+		if strings.Contains(entry.Source, "$") {
+			return fmt.Errorf("restricted volume mount: variable interpolation is not allowed in compose volume source %q", entry.Source)
 		}
 
 		if !isRelativeWorkspaceSource(entry.Source, entry.Type) {
+			if err := podman.ValidateVolumeSource(entry.Source); err != nil {
+				return fmt.Errorf("restricted volume mount: %w", err)
+			}
 			continue
 		}
 
@@ -118,8 +128,14 @@ func prepareComposeVolumes(composeDir, composeYAML string, logLine func(string))
 		target := filepath.Join(absBase, cleanRel)
 
 		relCheck, err := filepath.Rel(absBase, target)
-		if err != nil || relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || strings.Contains(entry.Source, `\`) {
 			return fmt.Errorf("volume mount %q escapes service workspace directory", entry.Source)
+		}
+		if err := podman.ValidateVolumeSource(target); err != nil {
+			return fmt.Errorf("restricted volume mount: %w", err)
+		}
+		if relCheck == "." || !createDirs {
+			continue
 		}
 
 		if seen[target] {
@@ -216,15 +232,25 @@ func resolveHostComposeContent(dataDir, composeDir, composeYAML string) string {
 			switch v := rawVol.(type) {
 			case string:
 				parts := strings.SplitN(strings.TrimSpace(v), ":", 2)
-				if len(parts) == 2 && strings.HasPrefix(strings.TrimSpace(parts[0]), "./") {
-					relSrc := filepath.Clean(strings.TrimSpace(parts[0]))
-					vols[i] = filepath.Join(hostComposeDir, relSrc) + ":" + parts[1]
+				src := strings.TrimSpace(parts[0])
+				if len(parts) == 2 && (src == "." || strings.HasPrefix(src, "./")) {
+					relSrc := filepath.Clean(src)
+					rewritten := hostComposeDir
+					if relSrc != "." {
+						rewritten = filepath.Join(hostComposeDir, relSrc)
+					}
+					vols[i] = rewritten + ":" + parts[1]
 					changed = true
 				}
 			case map[string]any:
 				volType, _ := v["type"].(string)
-				if src, ok := v["source"].(string); ok && isRelativeWorkspaceSource(strings.TrimSpace(src), strings.ToLower(strings.TrimSpace(volType))) {
-					v["source"] = filepath.Join(hostComposeDir, filepath.Clean(strings.TrimSpace(src)))
+				if rawSrc, ok := v["source"].(string); ok && isRelativeWorkspaceSource(strings.TrimSpace(rawSrc), strings.ToLower(strings.TrimSpace(volType))) {
+					relSrc := filepath.Clean(strings.TrimSpace(rawSrc))
+					if relSrc == "." {
+						v["source"] = hostComposeDir
+					} else {
+						v["source"] = filepath.Join(hostComposeDir, relSrc)
+					}
 					changed = true
 				}
 			}

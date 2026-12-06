@@ -211,18 +211,18 @@ func (s *Service) CreateDatabaseDump(ctx context.Context, req DatabaseDumpReques
 	_ = os.MkdirAll(backupDir, 0700)
 	filePath := filepath.Join(backupDir, filename)
 
-	outFile, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-	if err != nil {
-		return nil, fmt.Errorf("create backup file: %w", err)
-	}
-	defer outFile.Close()
-
 	if strings.HasPrefix(strings.TrimSpace(req.Username), "-") {
 		return nil, errors.New("database username must not start with '-'")
 	}
 	if strings.HasPrefix(strings.TrimSpace(req.Database), "-") {
 		return nil, errors.New("database name must not start with '-'")
 	}
+
+	outFile, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return nil, fmt.Errorf("create backup file: %w", err)
+	}
+	defer outFile.Close()
 
 	var dumpErr error
 	var stderrBuf bytes.Buffer
@@ -300,7 +300,7 @@ func (s *Service) CreateDatabaseDump(ctx context.Context, req DatabaseDumpReques
 		if req.Database != "" {
 			mongoArgs = append(mongoArgs, "-d", req.Database)
 		}
-		mongoArgs = append(mongoArgs, "--archive", "--gzip")
+		mongoArgs = append(mongoArgs, "--archive")
 		if req.Password != "" {
 			args = append(args, "-e", "GOPOD_MONGO_PASS")
 			extraEnv = append(extraEnv, "GOPOD_MONGO_PASS="+req.Password)
@@ -554,9 +554,15 @@ func (s *Service) RestoreDatabaseDump(ctx context.Context, snap *VolumeSnapshot,
 		return runExecStream(gr, args, extraEnv...)
 
 	case "mongodb":
+		gr, err := gzip.NewReader(inFile)
+		if err != nil {
+			return fmt.Errorf("invalid gzip archive: %w", err)
+		}
+		defer gr.Close()
+
 		args := []string{"exec", "-i"}
 		var extraEnv []string
-		mongoArgs := []string{"mongorestore", "--archive", "--gzip", "--drop"}
+		mongoArgs := []string{"mongorestore", "--archive", "--drop"}
 		if user != "" {
 			mongoArgs = append(mongoArgs, "-u", user)
 		}
@@ -572,7 +578,7 @@ func (s *Service) RestoreDatabaseDump(ctx context.Context, snap *VolumeSnapshot,
 			args = append(args, containerName)
 			args = append(args, mongoArgs...)
 		}
-		return runExecStream(inFile, args, extraEnv...)
+		return runExecStream(gr, args, extraEnv...)
 
 	case "redis":
 		gr, err := gzip.NewReader(inFile)

@@ -211,9 +211,9 @@ func (h *Handler) handleWebhook(w http.ResponseWriter, r *http.Request) {
 
 func webhookPushSkipReason(svc *Service, payload *WebhookPushPayload) string {
 	branch := strings.TrimPrefix(payload.Ref, "refs/heads/")
-	targetBranch := strings.TrimSpace(svc.GitBranch)
+	targetBranch := strings.TrimSpace(svc.Branch)
 	if targetBranch == "" {
-		targetBranch = strings.TrimSpace(svc.Branch)
+		targetBranch = strings.TrimSpace(svc.GitBranch)
 	}
 	if targetBranch == "" {
 		targetBranch = "main"

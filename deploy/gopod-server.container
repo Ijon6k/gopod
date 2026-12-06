@@ -14,6 +14,7 @@ Environment=PORT=8085
 Environment=PODMAN_SOCKET=/run/podman/podman.sock
 Environment=GOPOD_DB_PATH=/app/data/gopod.db
 Environment=HOST_DATA_DIR=%h/.local/share/gopod/data
+Environment=GOPOD_USER_BUS=/run/host-run/bus
 SecurityLabelDisable=true
 # Pod hardening: bind the dashboard to pod-internal loopback only. The
 # ingress Caddy shares this netns (127.0.0.1:8085 upstream), while tenant
@@ -24,6 +25,7 @@ Environment=TRUSTED_PROXIES=127.0.0.1/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 # pod layout (shared netns) and with standalone containers sharing a volume.
 Environment=CADDY_ADMIN_URL=unix:///run/gopod-caddy/admin.sock
 Volume=%t/podman/podman.sock:/run/podman/podman.sock:z
+Volume=%t/bus:/run/host-run/bus
 Volume=%h/.local/share/gopod/data:/app/data:Z
 Volume=%h/.local/share/gopod/logs:/var/log/caddy:z
 Volume=%h/.local/share/gopod/caddy-admin:/run/gopod-caddy:z

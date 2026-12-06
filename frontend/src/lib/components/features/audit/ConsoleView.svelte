@@ -195,7 +195,7 @@
 				/>
 			</div>
 		{:else}
-			<div class="max-h-[480px] overflow-y-auto">
+			<div>
 				<div class="flex flex-col divide-y divide-[var(--border-subtle)]">
 					{#each items as evt (evt.id)}
 						<div class="flex flex-col gap-1.5 px-4 py-2.5 text-[13px]">

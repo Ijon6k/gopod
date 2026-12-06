@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -8,7 +9,48 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
+
+func injectKubeOwnershipLabels(rawYAML, projectID, serviceID string) string {
+	trimmed := strings.TrimSpace(rawYAML)
+	if trimmed == "" {
+		return rawYAML
+	}
+	dec := yaml.NewDecoder(strings.NewReader(trimmed))
+	var docs []string
+	for {
+		var doc map[string]any
+		if err := dec.Decode(&doc); err != nil {
+			break
+		}
+		if doc == nil {
+			continue
+		}
+		meta, _ := doc["metadata"].(map[string]any)
+		if meta == nil {
+			meta = make(map[string]any)
+		}
+		labels, _ := meta["labels"].(map[string]any)
+		if labels == nil {
+			labels = make(map[string]any)
+		}
+		labels["io.gopod.project"] = projectID
+		labels["io.gopod.service"] = serviceID
+		meta["labels"] = labels
+		doc["metadata"] = meta
+
+		var out bytes.Buffer
+		if err := yaml.NewEncoder(&out).Encode(doc); err == nil {
+			docs = append(docs, strings.TrimSpace(out.String()))
+		}
+	}
+	if len(docs) == 0 {
+		return rawYAML
+	}
+	return strings.Join(docs, "\n---\n") + "\n"
+}
 
 // deployKube manages Kubernetes Manifest workloads deployed via `podman play kube` (PaaS Parity).
 func (d *Deployer) deployKube(ctx context.Context, s Service, depID, trigger string, logLine func(string)) (*DeployResult, error) {
@@ -38,6 +80,8 @@ spec:
     - name: %s
       image: %s
 `, manifestName, s.ProjectID, s.ID, s.Name, s.Image)
+	} else {
+		content = injectKubeOwnershipLabels(content, s.ProjectID, s.ID)
 	}
 
 	if err := os.WriteFile(kubeFile, []byte(content), 0600); err != nil {
@@ -53,7 +97,7 @@ spec:
 	}
 
 	args := []string{"play", "kube", "--network", "gopod-net", "--replace"}
-	if trigger == "fresh-volumes" {
+	if trigger == "fresh-volumes" || trigger == "fresh_volumes" {
 		args = append(args, "--force")
 	}
 	args = append(args, kubeFile)

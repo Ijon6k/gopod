@@ -45,33 +45,7 @@ func (s *Service) SetProviders(sp ServiceProvider, dp DomainProvider) {
 	s.domainProvider = dp
 }
 
-// enrichProject populates child services, domains, metrics, and health status on the project.
-func (s *Service) enrichProject(ctx context.Context, p *Project) {
-	if p.Services == nil {
-		p.Services = []services.Service{}
-	}
-	if p.Domains == nil {
-		p.Domains = []ProjectDomain{}
-	}
-	p.MemoryTotal = 16384 // 16GB baseline
-
-	if s.serviceProvider != nil {
-		svcs, err := s.serviceProvider(ctx, p.ID)
-		if err == nil && svcs != nil {
-			p.Services = svcs
-		}
-	}
-	p.ServiceCount = len(p.Services)
-
-	if s.domainProvider != nil {
-		doms, err := s.domainProvider(ctx, p.ID)
-		if err == nil && doms != nil {
-			p.Domains = doms
-		}
-	}
-	p.DomainCount = len(p.Domains)
-
-	// Calculate aggregated metrics & health status across services
+func recomputeProjectStats(p *Project) {
 	var totalCPU float64
 	var totalMem int64
 	hasDeploying := false
@@ -94,6 +68,8 @@ func (s *Service) enrichProject(ctx context.Context, p *Project) {
 		}
 	}
 
+	p.ServiceCount = len(p.Services)
+	p.DomainCount = len(p.Domains)
 	p.CPU = totalCPU
 	p.Memory = totalMem
 
@@ -108,6 +84,57 @@ func (s *Service) enrichProject(ctx context.Context, p *Project) {
 	} else {
 		p.Status = "healthy"
 	}
+}
+
+// FilterProjectForAllowedServices narrows embedded services & domains to those
+// permitted for a restricted caller and recomputes aggregated metrics/status.
+func FilterProjectForAllowedServices(p *Project, canAccess func(serviceID string) bool) {
+	if p == nil || canAccess == nil {
+		return
+	}
+	allowedIDs := make(map[string]bool, len(p.Services))
+	filteredSvcs := make([]services.Service, 0, len(p.Services))
+	for _, svc := range p.Services {
+		if canAccess(svc.ID) {
+			allowedIDs[svc.ID] = true
+			filteredSvcs = append(filteredSvcs, svc)
+		}
+	}
+	p.Services = filteredSvcs
+
+	filteredDoms := make([]ProjectDomain, 0, len(p.Domains))
+	for _, d := range p.Domains {
+		if d.ServiceID == "" || allowedIDs[d.ServiceID] {
+			filteredDoms = append(filteredDoms, d)
+		}
+	}
+	p.Domains = filteredDoms
+	recomputeProjectStats(p)
+}
+
+// enrichProject populates child services, domains, metrics, and health status on the project.
+func (s *Service) enrichProject(ctx context.Context, p *Project) {
+	if p.Services == nil {
+		p.Services = []services.Service{}
+	}
+	if p.Domains == nil {
+		p.Domains = []ProjectDomain{}
+	}
+	p.MemoryTotal = 16384 // 16GB baseline
+
+	if s.serviceProvider != nil {
+		svcs, err := s.serviceProvider(ctx, p.ID)
+		if err == nil && svcs != nil {
+			p.Services = svcs
+		}
+	}
+	if s.domainProvider != nil {
+		doms, err := s.domainProvider(ctx, p.ID)
+		if err == nil && doms != nil {
+			p.Domains = doms
+		}
+	}
+	recomputeProjectStats(p)
 
 	// Serialization boundary: project responses embed full service objects, so
 	// the same redaction the services API applies must run here too (secret env
@@ -158,7 +185,14 @@ func (s *Service) CreateProject(ctx context.Context, input CreateProjectInput) (
 	}
 
 	id := strings.ToLower(strings.TrimSpace(input.ID))
-	if id == "" {
+	if id != "" {
+		if id == "system" {
+			return nil, errors.New("project ID 'system' is reserved")
+		}
+		if err := services.ValidateIdentifier("project id", id); err != nil {
+			return nil, err
+		}
+	} else {
 		id = strings.ReplaceAll(strings.ToLower(name), " ", "-")
 		cleanID := ""
 		for _, r := range id {
@@ -166,7 +200,7 @@ func (s *Service) CreateProject(ctx context.Context, input CreateProjectInput) (
 				cleanID += string(r)
 			}
 		}
-		id = cleanID
+		id = strings.Trim(cleanID, "-")
 	}
 	if id == "" {
 		b := make([]byte, 4)

@@ -82,7 +82,16 @@ func (s *WorkloadService) StartDeploy(ctx context.Context, serviceID, trigger st
 	var rollbackSnapshotNote string
 	if trigger == "rollback" && len(overrides) > 2 && overrides[2] != "" {
 		targetDepID := overrides[2]
-		if oldDep, err := s.repo.GetDeployment(ctx, targetDepID); err == nil && oldDep != nil && strings.TrimSpace(oldDep.ConfigSnapshot) != "" {
+		oldDep, getErr := s.repo.GetDeployment(ctx, targetDepID)
+		if getErr != nil || oldDep == nil {
+			s.releaseDeploy(svc.ID, depID)
+			return nil, fmt.Errorf("rollback deployment %s not found", targetDepID)
+		}
+		if oldDep.ServiceID != svc.ID || oldDep.ProjectID != svc.ProjectID {
+			s.releaseDeploy(svc.ID, depID)
+			return nil, fmt.Errorf("rollback deployment %s does not belong to service %s", targetDepID, svc.ID)
+		}
+		if strings.TrimSpace(oldDep.ConfigSnapshot) != "" {
 			rawSnapshot := strings.TrimSpace(oldDep.ConfigSnapshot)
 			if !strings.HasPrefix(rawSnapshot, "{") {
 				if dec, decErr := crypto.Decrypt(rawSnapshot); decErr == nil {
@@ -91,10 +100,19 @@ func (s *WorkloadService) StartDeploy(ctx context.Context, serviceID, trigger st
 			}
 			var snapSvc Service
 			if err := json.Unmarshal([]byte(rawSnapshot), &snapSvc); err == nil {
-				// Restore service snapshot configuration
+				// Restore service snapshot configuration while preserving server-managed security & webhook state.
 				snapSvc.ID = svc.ID
 				snapSvc.ProjectID = svc.ProjectID
 				snapSvc.CreatedAt = svc.CreatedAt
+				snapSvc.RestrictPrivileged = svc.RestrictPrivileged
+				snapSvc.WebhookToken = svc.WebhookToken
+				snapSvc.WebhookSecret = svc.WebhookSecret
+				if svc.RestrictPrivileged {
+					if reason := unsafeWorkloadReason(snapSvc, svc); reason != "" {
+						s.releaseDeploy(svc.ID, depID)
+						return nil, errors.New(reason)
+					}
+				}
 				*svc = snapSvc
 				_ = s.repo.Update(ctx, *svc)
 				rollbackSnapshotNote = fmt.Sprintf("⏪ Rollback: Restored configuration snapshot from Deployment #%d (%s)", oldDep.Number, oldDep.ID)
@@ -108,6 +126,10 @@ func (s *WorkloadService) StartDeploy(ctx context.Context, serviceID, trigger st
 		svc.Branch = commitOverride
 	}
 	if imageOverride != "" {
+		if err := ValidateContainerImage(imageOverride); err != nil {
+			s.releaseDeploy(svc.ID, depID)
+			return nil, err
+		}
 		svc.Image = imageOverride
 	}
 
@@ -332,6 +354,9 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 			if isGitSource(*svc) || svc.SourceType == "drop" {
 				svc.Image = result.Image
 			}
+		}
+		if result.SyncedComposeYaml != "" && svc.Type == "compose" {
+			svc.ComposeYaml = result.SyncedComposeYaml
 		}
 	}
 
@@ -764,4 +789,55 @@ func (s *WorkloadService) ListDeployments(ctx context.Context, serviceID string)
 		return []Deployment{}, nil
 	}
 	return s.repo.ListDeployments(ctx, serviceID)
+}
+
+// DeleteDeployment deletes a completed/failed deployment record from persistence.
+func (s *WorkloadService) DeleteDeployment(ctx context.Context, id string) error {
+	if s.repo == nil {
+		return errors.New("repository not initialized")
+	}
+	dep, err := s.repo.GetDeployment(ctx, id)
+	if err != nil {
+		return err
+	}
+	if dep == nil {
+		return errors.New("deployment not found")
+	}
+	if dep.Status == "building" || dep.Status == "deploying" {
+		return errors.New("cannot delete an active deployment; cancel it first")
+	}
+	if err := s.repo.DeleteDeployment(ctx, id); err != nil {
+		return err
+	}
+	if s.logManager != nil {
+		s.logManager.RemoveLog(id)
+	}
+	return nil
+}
+
+// ClearServiceDeployments deletes non-active deployment history for a service,
+// optionally keeping the most recent deployment record intact.
+func (s *WorkloadService) ClearServiceDeployments(ctx context.Context, serviceID string, keepActive bool) error {
+	if s.repo == nil {
+		return errors.New("repository not initialized")
+	}
+	deps, err := s.repo.ListDeployments(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	keepID := ""
+	if keepActive && len(deps) > 0 {
+		keepID = deps[0].ID
+	}
+	if err := s.repo.ClearServiceDeployments(ctx, serviceID, keepID); err != nil {
+		return err
+	}
+	if s.logManager != nil {
+		for _, dep := range deps {
+			if dep.ID != keepID && dep.Status != "building" && dep.Status != "deploying" {
+				s.logManager.RemoveLog(dep.ID)
+			}
+		}
+	}
+	return nil
 }

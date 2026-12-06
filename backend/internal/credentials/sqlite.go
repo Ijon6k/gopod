@@ -176,9 +176,11 @@ func (r *SQLiteRepository) GetRegistry(ctx context.Context, id string) (*Contain
 	if err != nil {
 		return nil, err
 	}
-	if dec, err := crypto.Decrypt(reg.Token); err == nil {
-		reg.Token = dec
+	dec, err := crypto.Decrypt(reg.Token)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt registry token %s: %w", id, err)
 	}
+	reg.Token = dec
 	return &reg, nil
 }
 
@@ -235,9 +237,11 @@ func (r *SQLiteRepository) GetSecret(ctx context.Context, id string) (*Secret, e
 	if err != nil {
 		return nil, err
 	}
-	if dec, err := crypto.Decrypt(s.Value); err == nil {
-		s.Value = dec
+	dec, err := crypto.Decrypt(s.Value)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt secret %s: %w", id, err)
 	}
+	s.Value = dec
 	return &s, nil
 }
 

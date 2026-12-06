@@ -38,7 +38,7 @@
 	});
 
 	// Sub-options for Stack / Multi-Container
-	let stackSubtype = $state<'compose' | 'pod'>('compose');
+	let stackSubtype = $state<'compose' | 'kubernetes' | 'pod'>('compose');
 
 	let serviceName = $state('');
 	let serviceDescription = $state('');
@@ -177,11 +177,9 @@ WantedBy=default.target`;
 				createdAt: new Date().toISOString()
 			};
 		} else {
-			// Stack / Multi-Container (Compose or Podman Pod)
-			// NOTE: Pod starts with ZERO published ports. The operator adds host
-			// bindings explicitly in Visual/Manifest view; a hardcoded 8080:80
-			// default would look like a phantom binding and can collide.
-			const realType: ServiceType = stackSubtype === 'pod' ? 'pod' : 'compose';
+			// Stack / Multi-Container (Compose, Kubernetes YAML, or Podman Pod)
+			const realType: ServiceType =
+				stackSubtype === 'pod' ? 'pod' : stackSubtype === 'kubernetes' ? 'kubernetes' : 'compose';
 			newService = {
 				id: internalId,
 				projectId: targetProj,
@@ -190,7 +188,7 @@ WantedBy=default.target`;
 				sourceType: realType,
 				status: 'stopped',
 				runtimeTarget: realType === 'pod' ? 'pod' : 'standalone',
-				source: stackSubtype === 'compose' ? 'compose.yaml' : 'manifest.yaml',
+				source: realType === 'compose' ? 'compose.yaml' : 'manifest.yaml',
 				port: 0,
 				cpu: 0,
 				memory: 0,
@@ -200,8 +198,14 @@ WantedBy=default.target`;
 				composeYaml:
 					realType === 'compose'
 						? `version: "3.8"\nservices:\n  ${sSlug || 'app'}:\n    image: nginx:alpine\n    ports:\n      - "8080:80"\n    restart: always`
-						: `version: "3.8"\nservices:\n  ${sSlug || 'pod'}:\n    restart: always\n`,
-				k8sYaml: realType === 'pod' ? serializePodK8sYaml(sSlug || 'pod', []) : '',
+						: '',
+				composePath: realType === 'compose' ? 'docker-compose.yml' : undefined,
+				k8sYaml:
+					realType === 'pod'
+						? serializePodK8sYaml(sSlug || 'pod', [])
+						: realType === 'kubernetes'
+							? `apiVersion: v1\nkind: Pod\nmetadata:\n  name: ${sSlug || 'app'}\nspec:\n  containers:\n    - name: ${sSlug || 'app'}\n      image: docker.io/library/nginx:alpine\n      ports:\n        - containerPort: 80\n`
+							: '',
 				workloads:
 					realType === 'pod'
 						? []
@@ -434,8 +438,8 @@ WantedBy=default.target`;
 					<span class="text-xs font-medium text-[var(--text-secondary)]">
 						Workload Architecture & Manifest
 					</span>
-					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-						{#each [{ id: 'compose', label: 'Compose Stack', desc: 'Standard compose.yaml multi-service on bridge network' }, { id: 'pod', label: 'Podman Pod', desc: 'Kubernetes-compatible Pod sharing localhost network namespace' }] as s (s.id)}
+					<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+						{#each [{ id: 'compose', label: 'Compose Stack', desc: 'Standard compose.yaml multi-service on bridge network' }, { id: 'kubernetes', label: 'Kubernetes YAML', desc: 'Native podman play kube manifest' }, { id: 'pod', label: 'Podman Pod', desc: 'Kubernetes-compatible Pod sharing localhost network namespace' }] as s (s.id)}
 							<button
 								type="button"
 								onclick={() => (stackSubtype = s.id as any)}

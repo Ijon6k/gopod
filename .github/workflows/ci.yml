@@ -139,7 +139,7 @@ jobs:
           fi
 
       - name: Shell script syntax check
-        run: bash -n scripts/install.sh
+        run: bash -n scripts/*.sh
 
       - name: Prettier + eslint check
         run: bun run lint

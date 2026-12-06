@@ -205,6 +205,9 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Check direct container inspect (--type container prevents inspecting images)
 	checkCmd := exec.CommandContext(ctx, "podman", "inspect", "--type", "container", "--format", "{{.State.Status}}", "--", targetID)
+	if h.service != nil {
+		h.service.SetupCmdEnv(checkCmd)
+	}
 	if out, err := checkCmd.CombinedOutput(); err == nil {
 		status = strings.TrimSpace(string(out))
 	}
@@ -224,6 +227,9 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 
 		for _, filter := range filters {
 			findCmd := exec.CommandContext(ctx, "podman", "ps", "-a", "--filter", filter, "--format", "{{.Names}}\t{{.State}}")
+			if h.service != nil {
+				h.service.SetupCmdEnv(findCmd)
+			}
 			if findOut, findErr := findCmd.CombinedOutput(); findErr == nil && len(findOut) > 0 {
 				lines := strings.Split(strings.TrimSpace(string(findOut)), "\n")
 				for _, line := range lines {
@@ -252,6 +258,9 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 		// match — never partial/substring names.
 		if status != "running" {
 			listCmd := exec.CommandContext(ctx, "podman", "ps", "-a", "--format", "{{.Names}}\t{{.State}}")
+			if h.service != nil {
+				h.service.SetupCmdEnv(listCmd)
+			}
 			if listOut, listErr := listCmd.CombinedOutput(); listErr == nil && len(listOut) > 0 {
 				lines := strings.Split(strings.TrimSpace(string(listOut)), "\n")
 				for _, line := range lines {
@@ -285,6 +294,20 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 		_ = writer.message(websocket.TextMessage, []byte("\r\n\x1b[31m[FORBIDDEN] Control-plane container terminal requires administrator privileges.\x1b[0m\r\n"))
 		return
 	}
+	if !callerIsAdmin && targetID != id && h.service != nil {
+		// Re-verify resolved container ownership so compose service label fallbacks
+		// cannot attach a non-admin terminal across projects.
+		st, inspectErr := h.service.InspectContainerState(ctx, targetID)
+		expectedProjID, hasExpectedProj := h.service.ResolveServiceProject(ctx, id)
+		resolvedProjID := ""
+		if st != nil {
+			resolvedProjID = strings.TrimSpace(st.Labels["io.gopod.project"])
+		}
+		if inspectErr != nil || st == nil || resolvedProjID == "" || (hasExpectedProj && resolvedProjID != expectedProjID) || isControlPlaneName(targetID) {
+			_ = writer.message(websocket.TextMessage, []byte("\r\n\x1b[31m[FORBIDDEN] Access to resolved target container denied.\x1b[0m\r\n"))
+			return
+		}
+	}
 
 	// 2. Spawn pseudo-terminal via creack/pty with podman exec -it
 	cmd := exec.CommandContext(ctx, "podman", "exec", "-it", "-w", "/", "--", targetID, cmdName)
@@ -305,6 +328,7 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 	var once sync.Once
 	closeAll := func() {
 		once.Do(func() {
+			cancel()
 			_ = ptmx.Close()
 			if cmd.Process != nil {
 				_ = cmd.Process.Kill()
@@ -320,17 +344,24 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		ticker := time.NewTicker(execPingPeriod)
 		defer ticker.Stop()
-		for range ticker.C {
-			if err := writer.message(websocket.PingMessage, nil); err != nil {
-				closeAll()
+		for {
+			select {
+			case <-ctx.Done():
 				return
+			case <-ticker.C:
+				if err := writer.message(websocket.PingMessage, nil); err != nil {
+					closeAll()
+					return
+				}
 			}
 		}
 	}()
 
-	// Read PTY -> Write WebSocket
+	// Read PTY -> Write WebSocket (signal ptyReadDone instead of closing ws early
+	// so cmd.Wait()'s final exit status message can reach the client).
+	ptyReadDone := make(chan struct{})
 	go func() {
-		defer closeAll()
+		defer close(ptyReadDone)
 		buf := make([]byte, 4096)
 		for {
 			n, err := ptmx.Read(buf)
@@ -340,6 +371,7 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 					_ = writer.message(websocket.TextMessage, []byte("\r\n\x1b[33m⚠️ Container image is built FROM scratch and contains no shell environment (/bin/sh).\x1b[0m\r\n\x1b[90m💡 Scratch containers (like traefik/whoami) only contain the compiled binary without a shell.\x1b[0m\r\n\x1b[90m💡 To test connectivity inside the pod network, use an adjacent container with a shell (e.g. redis:alpine or alpine).\x1b[0m\r\n"))
 				}
 				if writeErr := writer.message(websocket.BinaryMessage, buf[:n]); writeErr != nil {
+					closeAll()
 					return
 				}
 			}
@@ -379,6 +411,8 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	err = cmd.Wait()
+	_ = ptmx.Close()
+	<-ptyReadDone
 	exitCode := 0
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {

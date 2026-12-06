@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"strings"
 	"time"
 
@@ -137,15 +138,27 @@ func (s *Service) RevalidateDomain(ctx context.Context, id string) (*Domain, err
 	return d, nil
 }
 
-// cleanHostname strips the scheme and the port from a user-supplied hostname.
+// cleanHostname strips the scheme and optional port from a user-supplied hostname
+// while preserving bare or bracketed IPv6 literals and normalizing case.
 func cleanHostname(raw string) string {
 	clean := strings.TrimSpace(raw)
 	clean = strings.TrimPrefix(clean, "https://")
 	clean = strings.TrimPrefix(clean, "http://")
-	if idx := strings.Index(clean, ":"); idx != -1 {
+	if idx := strings.Index(clean, "/"); idx != -1 {
 		clean = clean[:idx]
 	}
-	return clean
+	if strings.HasPrefix(clean, "[") {
+		if host, _, err := net.SplitHostPort(clean); err == nil {
+			clean = host
+		} else {
+			clean = strings.Trim(clean, "[]")
+		}
+	} else if net.ParseIP(clean) == nil {
+		if host, _, err := net.SplitHostPort(clean); err == nil {
+			clean = host
+		}
+	}
+	return strings.ToLower(strings.Trim(clean, "[]"))
 }
 
 // validateRouteFields validates every stored value that is interpolated into
@@ -514,12 +527,9 @@ func (s *Service) asyncReconcile(ctx context.Context) {
 	go func() {
 		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		domains, err := s.repo.List(bgCtx, "")
-		if err != nil {
-			log.Printf("[WARN] Failed to fetch domains for Caddy reconciliation: %v", err)
-			return
-		}
-		if err := s.reconciler.Reconcile(bgCtx, domains); err != nil {
+		if err := s.reconciler.ReconcileFunc(bgCtx, func(listCtx context.Context) ([]Domain, error) {
+			return s.repo.List(listCtx, "")
+		}); err != nil {
 			log.Printf("[WARN] Ingress reconciliation failed: %v", err)
 		}
 	}()

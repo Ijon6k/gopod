@@ -4,7 +4,8 @@
 	import { CodeEditor } from '$lib/components/ui';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
-	import { Button } from 'kumo-svelte';
+	import { errorToastOptions } from '$lib/utils/toast';
+	import { Button, useKumoToastManager } from 'kumo-svelte';
 	import {
 		Lock,
 		Plus,
@@ -27,6 +28,7 @@
 	}
 
 	let { service }: Props = $props();
+	const toast = useKumoToastManager();
 
 	function buildEnvTextFromService(envVars?: EnvVar[]): string {
 		if (!envVars || envVars.length === 0) {
@@ -159,13 +161,14 @@
 
 		try {
 			await dataStore.updateService(service);
-		} catch (err) {
+			saveFeedback = true;
+			setTimeout(() => {
+				saveFeedback = false;
+			}, 1800);
+		} catch (err: any) {
 			console.error('Failed to persist env vars:', err);
+			toast.add(errorToastOptions('Failed to save environment variables', err?.message));
 		}
-		saveFeedback = true;
-		setTimeout(() => {
-			saveFeedback = false;
-		}, 1800);
 	}
 
 	function formatEnv() {
@@ -230,8 +233,14 @@
 	});
 
 	let isAddingSecret = $state(false);
-	let selectedSecretId = $state(dataStore.podmanSecrets[0]?.id ?? '');
+	let selectedSecretId = $state('');
 	let secretMountType = $state<'env' | 'file'>('env');
+
+	$effect(() => {
+		if (!selectedSecretId && dataStore.podmanSecrets.length > 0) {
+			selectedSecretId = dataStore.podmanSecrets[0].id;
+		}
+	});
 	let customEnvVar = $state('');
 	let customFilePath = $state('');
 
@@ -406,7 +415,7 @@
 			<!-- Overlay Badge when Masked -->
 			{#if isMasked && envText.trim().length > 0}
 				<div
-					class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/25 backdrop-blur-[1px] transition-all"
+					class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[var(--bg-canvas)]/75 backdrop-blur-[1px] transition-all"
 				>
 					<button
 						type="button"
@@ -541,7 +550,7 @@
 				<div class="flex items-center justify-between gap-4 p-3.5">
 					<div class="flex min-w-0 items-center gap-3">
 						<span
-							class="flex h-6 w-6 items-center justify-center rounded bg-[rgba(105,115,168,0.12)] text-[var(--accent)]"
+							class="flex h-6 w-6 items-center justify-center rounded bg-[var(--accent-muted)] text-[var(--accent)]"
 						>
 							<Lock size={12} />
 						</span>

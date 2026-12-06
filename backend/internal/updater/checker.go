@@ -353,10 +353,10 @@ func computeUpdateAvailable(curVer, channel string, self SelfInspection, latestV
 	return false
 }
 
-// compareSemver compares two vX.Y.Z tags. Returns -1 if a < b, 0 if equal, +1 if a > b.
+// compareSemver compares two vX.Y.Z[-prerelease] tags. Returns -1 if a < b, 0 if equal, +1 if a > b.
 func compareSemver(a, b string) int {
-	pa := parseSemverParts(a)
-	pb := parseSemverParts(b)
+	pa, preA := parseSemverParts(a)
+	pb, preB := parseSemverParts(b)
 	if pa == nil || pb == nil {
 		return strings.Compare(strings.TrimPrefix(a, "v"), strings.TrimPrefix(b, "v"))
 	}
@@ -368,27 +368,47 @@ func compareSemver(a, b string) int {
 			return 1
 		}
 	}
+	if preA == "" && preB == "" {
+		return 0
+	}
+	if preA == "" {
+		return 1
+	}
+	if preB == "" {
+		return -1
+	}
+	if preA < preB {
+		return -1
+	}
+	if preA > preB {
+		return 1
+	}
 	return 0
 }
 
-func parseSemverParts(raw string) []int {
+func parseSemverParts(raw string) ([]int, string) {
 	clean := strings.TrimSpace(strings.TrimPrefix(raw, "v"))
-	if idx := strings.IndexAny(clean, "-+"); idx != -1 {
+	if idx := strings.Index(clean, "+"); idx != -1 {
+		clean = clean[:idx]
+	}
+	prerelease := ""
+	if idx := strings.Index(clean, "-"); idx != -1 {
+		prerelease = clean[idx+1:]
 		clean = clean[:idx]
 	}
 	segs := strings.Split(clean, ".")
 	if len(segs) < 2 {
-		return nil
+		return nil, ""
 	}
 	out := make([]int, 3)
 	for i := 0; i < 3 && i < len(segs); i++ {
 		v, err := strconv.Atoi(segs[i])
 		if err != nil {
-			return nil
+			return nil, ""
 		}
 		out[i] = v
 	}
-	return out
+	return out, prerelease
 }
 
 func truncateNotes(raw string, max int) string {

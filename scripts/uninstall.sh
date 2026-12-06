@@ -105,7 +105,12 @@ run_podman() {
         svc_uid=$(id -u "$SERVICE_USER")
         local run_dir="/run/user/${svc_uid}"
         local sock="${run_dir}/podman/podman.sock"
-        su - "$SERVICE_USER" -c "export XDG_RUNTIME_DIR='${run_dir}' DBUS_SESSION_BUS_ADDRESS='unix:path=${run_dir}/bus' DOCKER_HOST='unix://${sock}'; podman $*" 2>/dev/null || true
+        local quoted_args=""
+        local a
+        for a in "$@"; do
+            quoted_args+=" $(printf '%q' "$a")"
+        done
+        su - "$SERVICE_USER" -c "export XDG_RUNTIME_DIR='${run_dir}' DBUS_SESSION_BUS_ADDRESS='unix:path=${run_dir}/bus' DOCKER_HOST='unix://${sock}'; podman${quoted_args}" 2>/dev/null || true
     else
         podman "$@" 2>/dev/null || true
     fi

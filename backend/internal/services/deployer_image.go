@@ -71,6 +71,12 @@ func selectRedeployPlan(s Service, containers []podman.ContainerItem, desiredNam
 		return plan
 	}
 
+	if s.Type == "database" || (s.Advanced != nil && len(s.Advanced.Storage.Volumes) > 0) {
+		if logLine != nil {
+			logLine("🔁 Redeploy strategy: stop-then-create (service uses stateful database/volume locks).")
+		}
+		return plan
+	}
 	if s.HostPort > 0 && containerBindsHostPort(*predecessor, s.HostPort) {
 		if logLine != nil {
 			logLine(fmt.Sprintf("🔁 Redeploy strategy: stop-then-create (host port %d is currently bound by the previous container).", s.HostPort))
@@ -316,6 +322,9 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 			}
 		}
 	}
+	if len(s.internalMounts) > 0 {
+		vols = append(vols, s.internalMounts...)
+	}
 
 	logLine(fmt.Sprintf("🚀 Starting container '%s' (image: %s)...", containerName, imageToRun))
 	if d.podmanClient != nil {
@@ -337,7 +346,7 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 		}
 
 		if targetPod != "" {
-			if _, err := d.podmanClient.InspectPod(ctx, targetPod); err != nil {
+			if existingPod, err := d.podmanClient.InspectPod(ctx, targetPod); err != nil {
 				logLine(fmt.Sprintf("📦 Auto-creating pod '%s' on network gopod-net...", targetPod))
 				var podPorts []string
 				if s.HostPort > 0 && s.Port > 0 {
@@ -354,18 +363,28 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 						"io.gopod.project": s.ProjectID,
 					},
 				})
-				if err != nil && !strings.Contains(err.Error(), "already exists") {
-					logLine(fmt.Sprintf("❌ Failed to create pod '%s': %v", targetPod, err))
-					emitEngineEventSafe(ctx, "error", "service", s.ID, s.ProjectID, "engine", "pod.autocreate_failed",
-						fmt.Sprintf("Pod auto-create '%s' failed: %v", targetPod, err), map[string]any{"pod": targetPod, "service": s.Name})
-					return fmt.Errorf("failed to create pod '%s': %w", targetPod, err)
+				if err != nil {
+					if strings.Contains(err.Error(), "already exists") {
+						if existingPod, inspectErr := d.podmanClient.InspectPod(ctx, targetPod); inspectErr != nil || existingPod == nil || existingPod.Labels["io.gopod.project"] != s.ProjectID {
+							return fmt.Errorf("pod %q belongs to another project or is unmanaged", targetPod)
+						}
+					} else {
+						logLine(fmt.Sprintf("❌ Failed to create pod '%s': %v", targetPod, err))
+						emitEngineEventSafe(ctx, "error", "service", s.ID, s.ProjectID, "engine", "pod.autocreate_failed",
+							fmt.Sprintf("Pod auto-create '%s' failed: %v", targetPod, err), map[string]any{"pod": targetPod, "service": s.Name})
+						return fmt.Errorf("failed to create pod '%s': %w", targetPod, err)
+					}
 				}
 				// CreatePod returns nil only when this deploy created the pod;
 				// "already exists" means a different owner created it, so the
 				// rollback path must never delete it.
 				createdPodHere = err == nil
-				emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "pod.autocreate",
-					fmt.Sprintf("Pod '%s' auto-created with ports %v for service '%s'", targetPod, podPorts, s.Name), map[string]any{"pod": targetPod, "ports": podPorts, "service": s.Name})
+				if createdPodHere {
+					emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "pod.autocreate",
+						fmt.Sprintf("Pod '%s' auto-created with ports %v for service '%s'", targetPod, podPorts, s.Name), map[string]any{"pod": targetPod, "ports": podPorts, "service": s.Name})
+				}
+			} else if existingPod == nil || existingPod.Labels["io.gopod.project"] != s.ProjectID {
+				return fmt.Errorf("pod %q belongs to another project or is unmanaged", targetPod)
 			} else {
 				logLine(fmt.Sprintf("🔗 Target pod '%s' exists; joining it.", targetPod))
 			}

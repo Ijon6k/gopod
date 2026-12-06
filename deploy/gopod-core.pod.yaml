@@ -34,7 +34,10 @@ spec:
 
     # ── GOPOD Control Plane (Go Single Binary + Embedded Svelte SPA + SQLite) ──
     - name: gopod-server
-      image: ghcr.io/ijon6k/gopod:dev
+      image: ghcr.io/ijon6k/gopod:latest
+      securityContext:
+        seLinuxOptions:
+          type: spc_t
       env:
         - name: PORT
           value: "8085"
@@ -42,6 +45,10 @@ spec:
           value: "/run/podman/podman.sock"
         - name: GOPOD_DB_PATH
           value: "/app/data/gopod.db"
+        - name: HOST_DATA_DIR
+          value: "/var/lib/gopod/data"
+        - name: GOPOD_USER_BUS
+          value: "/run/host-run/bus"
         - name: GOPOD_BIND_HOST
           value: "127.0.0.1"
         # Unix-scope Admin API; the socket lives on a shared hostPath volume,
@@ -56,35 +63,47 @@ spec:
           mountPath: /app/data
         - name: podman-sock
           mountPath: /run/podman/podman.sock
+        - name: host-dbus
+          mountPath: /run/host-run/bus
         - name: caddy-logs
           mountPath: /var/log/caddy
         - name: caddy-config
           mountPath: /root/.config/gopod/caddy
         - name: caddy-admin-sock
           mountPath: /run/gopod-caddy
+        - name: quadlet-dir
+          mountPath: /root/.config/containers/systemd
 
   volumes:
     - name: gopod-data
       hostPath:
-        path: ~/.local/share/gopod/data
+        path: /var/lib/gopod/data
         type: DirectoryOrCreate
     - name: caddy-config
       hostPath:
-        path: ~/.config/gopod/caddy
+        path: /var/lib/gopod/caddy-config
         type: DirectoryOrCreate
     - name: caddy-data
       hostPath:
-        path: ~/.local/share/gopod/caddy/data
+        path: /var/lib/gopod/caddy/data
         type: DirectoryOrCreate
     - name: caddy-logs
       hostPath:
-        path: ~/.local/share/gopod/logs
+        path: /var/lib/gopod/logs
         type: DirectoryOrCreate
     - name: caddy-admin-sock
       hostPath:
-        path: ~/.local/share/gopod/caddy-admin
+        path: /var/lib/gopod/caddy-admin
+        type: DirectoryOrCreate
+    - name: quadlet-dir
+      hostPath:
+        path: /var/lib/gopod/quadlets
         type: DirectoryOrCreate
     - name: podman-sock
       hostPath:
         path: /run/user/1000/podman/podman.sock
+        type: Socket
+    - name: host-dbus
+      hostPath:
+        path: /run/user/1000/bus
         type: Socket

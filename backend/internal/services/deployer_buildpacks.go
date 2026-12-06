@@ -329,6 +329,9 @@ func (d *Deployer) ensureBuildKitHost(ctx context.Context, streamLine func(strin
 		return envHost, nil
 	}
 
+	d.buildkitMu.Lock()
+	defer d.buildkitMu.Unlock()
+
 	dataDir := d.dataDir
 	if dataDir == "" {
 		dataDir = "./data"

@@ -38,7 +38,7 @@
 			data = res;
 			if (!channel && res.channel) channel = res.channel;
 		} catch (err: any) {
-			toast.add(errorToastOptions(err, 'Failed to check for updates'));
+			toast.add(errorToastOptions('Failed to check for updates', err?.message));
 		} finally {
 			isChecking = false;
 		}
@@ -68,7 +68,7 @@
 			void waitForHealthReconnect();
 		} catch (err: any) {
 			isUpdating = false;
-			toast.add(errorToastOptions(err, 'Update aborted'));
+			toast.add(errorToastOptions('Update aborted', err?.message));
 		}
 	}
 

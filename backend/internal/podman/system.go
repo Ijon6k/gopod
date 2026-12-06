@@ -259,6 +259,7 @@ func (c *Client) getSystemInfoUncached(ctx context.Context) (*SystemInfo, error)
 
 func (c *Client) getSystemInfoCLI(ctx context.Context) (*SystemInfo, error) {
 	cmd := exec.CommandContext(ctx, "podman", "info", "--format", "json")
+	c.SetupCmdEnv(cmd)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
@@ -657,9 +658,7 @@ func (c *Client) PruneBuilds(ctx context.Context) error {
 // GetDiskUsage queries Podman disk usage across images, containers, and volumes.
 func (c *Client) GetDiskUsage(ctx context.Context) ([]SystemDiskUsage, error) {
 	cmd := exec.CommandContext(ctx, "podman", "system", "df", "--format", "json")
-	if c.socketPath != "" {
-		cmd.Env = append(os.Environ(), "CONTAINER_HOST=unix://"+c.socketPath)
-	}
+	c.SetupCmdEnv(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("podman system df failed: %w", err)

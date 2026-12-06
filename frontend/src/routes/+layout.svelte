@@ -79,11 +79,6 @@
 			// Check route upon mounting
 			routeGuard(authStore.isInitialized, authStore.isAuthenticated, page.url.pathname);
 
-			// Initial data load when authenticated (once upon login/mount)
-			if (authStore.isAuthenticated) {
-				dataStore.fetchInitialData();
-			}
-
 			// Lightweight 60-second system status heartbeat, paused when tab hidden
 			heartbeatTimer = setInterval(() => {
 				if (
@@ -106,21 +101,18 @@
 		};
 	});
 
+	let lastAuthed = false;
 	$effect(() => {
-		let lastAuthed = false;
-		$effect(() => {
-			if (initialCheckDone) {
-				const authed = authStore.isAuthenticated;
-				routeGuard(authStore.isInitialized, authed, page.url.pathname);
-				// Every login transition (post-expiry re-login included) re-baselines
-				// the non-system data: this SPA layout never remounts, so a fresh
-				// session would otherwise keep serving the pre-expiry snapshot.
-				if (authed && !lastAuthed) {
-					dataStore.fetchInitialData();
-				}
-				lastAuthed = authed;
+		if (initialCheckDone) {
+			const authed = authStore.isAuthenticated;
+			routeGuard(authStore.isInitialized, authed, page.url.pathname);
+			// Every login transition (initial mount + post-expiry re-login) loads
+			// fresh dashboard state once instead of firing back-to-back calls.
+			if (authed && !lastAuthed) {
+				dataStore.fetchInitialData();
 			}
-		});
+			lastAuthed = authed;
+		}
 	});
 </script>
 

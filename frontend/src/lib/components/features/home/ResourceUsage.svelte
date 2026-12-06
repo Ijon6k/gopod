@@ -59,16 +59,15 @@
 		{/if}
 	</div>
 	<div class="mt-auto">
+		<!--
+			Live tail: the feed pushes a sample every ~2s. Render each push
+			instantly with animation disabled so the line slides smoothly.
+		-->
 		<TimeseriesChart
 			{echarts}
 			type="line"
 			data={[{ name: seriesName, data: tuples, color: '#4290F0' }]}
 			height={184}
-			// Live tail: the feed pushes a sample every ~2s. Kumo's default
-			// update transition (300ms easing) replays a morph on every tick,
-			// which reads as the whole chart "refreshing". Monitoring tails
-			// (Grafana, Datadog) render each push instantly with no entry
-			// animation — only the line position moves.
 			animation={false}
 			isDarkMode={ui.theme === 'dark'}
 			gradient

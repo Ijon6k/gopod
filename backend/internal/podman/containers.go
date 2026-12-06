@@ -52,6 +52,7 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 						State     string            `json:"State"`
 						Status    string            `json:"Status"`
 						Created   string            `json:"Created"`
+						StartedAt json.RawMessage   `json:"StartedAt"`
 						CreatedAt string            `json:"CreatedAt"`
 						Labels    map[string]string `json:"Labels"`
 						Ports     []struct {
@@ -89,6 +90,14 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 								status = cItem.State
 							}
 
+							startedRaw := strings.Trim(strings.TrimSpace(string(cItem.StartedAt)), `"`)
+							if startedRaw == "" || startedRaw == "null" || startedRaw == "0" {
+								startedRaw = cItem.CreatedAt
+							}
+							if startedRaw == "" {
+								startedRaw = cItem.Created
+							}
+
 							item := ContainerItem{
 								ID:        idShort,
 								Names:     cItem.Names,
@@ -96,7 +105,7 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 								Status:    status,
 								State:     cItem.State,
 								Created:   cItem.Created,
-								StartedAt: normalizeTimeRef(cItem.CreatedAt),
+								StartedAt: normalizeTimeRef(startedRaw),
 								Ports:     strings.Join(ports, ", "),
 								Labels:    cItem.Labels,
 							}
@@ -241,8 +250,8 @@ func (c *Client) GetContainerStats(ctx context.Context) ([]ContainerStat, error)
 						} `json:"Stats"`
 					}
 
-					if err := json.NewDecoder(resp.Body).Decode(&raw); err == nil && len(raw.Stats) > 0 {
-						var stats []ContainerStat
+					if err := json.NewDecoder(resp.Body).Decode(&raw); err == nil {
+						stats := make([]ContainerStat, 0, len(raw.Stats))
 						for _, s := range raw.Stats {
 							var rx, tx int64
 							for _, netStat := range s.Network {

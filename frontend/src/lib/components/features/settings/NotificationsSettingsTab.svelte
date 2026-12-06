@@ -51,7 +51,7 @@
 		try {
 			channels = await api.system.listNotifications();
 		} catch (err: any) {
-			toast.add(errorToastOptions(err, 'Failed to load notification channels'));
+			toast.add(errorToastOptions('Failed to load notification channels', err?.message));
 		} finally {
 			isLoading = false;
 		}
@@ -94,7 +94,7 @@
 				variant: 'default'
 			});
 		} catch (err: any) {
-			toast.add(errorToastOptions(err, 'Failed to add notification channel'));
+			toast.add(errorToastOptions('Failed to add notification channel', err?.message));
 		} finally {
 			isSaving = false;
 		}
@@ -105,7 +105,7 @@
 			const updated = await api.system.updateNotification(ch.id, { enabled: !ch.enabled });
 			channels = channels.map((item) => (item.id === updated.id ? updated : item));
 		} catch (err: any) {
-			toast.add(errorToastOptions(err, 'Failed to update channel state'));
+			toast.add(errorToastOptions('Failed to update channel state', err?.message));
 		}
 	}
 
@@ -119,7 +119,7 @@
 				variant: 'default'
 			});
 		} catch (err: any) {
-			toast.add(errorToastOptions(err, 'Notification delivery failed'));
+			toast.add(errorToastOptions('Notification delivery failed', err?.message));
 		} finally {
 			testingId = null;
 		}
@@ -136,7 +136,7 @@
 				variant: 'default'
 			});
 		} catch (err: any) {
-			toast.add(errorToastOptions(err, 'Failed to remove channel'));
+			toast.add(errorToastOptions('Failed to remove channel', err?.message));
 		} finally {
 			deletingChannel = null;
 		}

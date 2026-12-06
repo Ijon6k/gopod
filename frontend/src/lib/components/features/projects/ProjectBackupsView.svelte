@@ -107,8 +107,12 @@
 		restoringSnapshot = snap;
 	}
 
-	function handleToggleSchedule(id: string) {
-		dataStore.toggleVolumeSchedule(id);
+	async function handleToggleSchedule(id: string) {
+		try {
+			await dataStore.toggleVolumeSchedule(id);
+		} catch (err: any) {
+			toast.add(errorToastOptions('Failed to update backup schedule', err?.message));
+		}
 	}
 
 	// ── Remote destinations ──
@@ -331,7 +335,9 @@
 		<LayerCard class="overflow-hidden p-0">
 			<div class="w-full overflow-x-auto md:overflow-x-visible">
 				<Table class="w-full text-left text-xs">
-					<TableHeader class="sticky top-0 z-20 border-b border-kumo-line bg-kumo-base">
+					<TableHeader
+						class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
+					>
 						<TableRow>
 							<TableHead
 								class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"
@@ -443,7 +449,9 @@
 		<LayerCard class="overflow-hidden p-0">
 			<div class="w-full overflow-x-auto md:overflow-x-visible">
 				<Table class="w-full border-collapse text-left text-xs">
-					<TableHeader class="sticky top-0 z-20 border-b border-kumo-line bg-kumo-base">
+					<TableHeader
+						class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
+					>
 						<TableRow>
 							<TableHead
 								class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)] normal-case"

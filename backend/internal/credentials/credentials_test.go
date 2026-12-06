@@ -212,3 +212,42 @@ func TestGetGitTokenFailsClosedOnDecryptError(t *testing.T) {
 		t.Fatalf("list leaked a token value: %+v", list)
 	}
 }
+
+func TestGetRegistryAndSecretFailClosedOnDecryptError(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	repo := NewSQLiteRepository(db)
+	ctx := context.Background()
+
+	if err := repo.CreateRegistry(ctx, ContainerRegistry{
+		ID:       "reg-1",
+		Name:     "Private Reg",
+		URL:      "ghcr.io",
+		Username: "user",
+		Token:    "secret-tok",
+	}); err != nil {
+		t.Fatalf("CreateRegistry: %v", err)
+	}
+	if _, err := db.Exec("UPDATE container_registries SET token = 'enc:v1:corrupted' WHERE id = 'reg-1'"); err != nil {
+		t.Fatalf("corrupt registry: %v", err)
+	}
+	if _, err := repo.GetRegistry(ctx, "reg-1"); err == nil {
+		t.Fatal("GetRegistry must fail closed when decryption fails")
+	}
+
+	if err := repo.CreateSecret(ctx, Secret{
+		ID:     "sec-1",
+		Name:   "DB_PASS",
+		Value:  "super-secret",
+		Driver: "file",
+	}); err != nil {
+		t.Fatalf("CreateSecret: %v", err)
+	}
+	if _, err := db.Exec("UPDATE secrets SET value = 'enc:v1:corrupted' WHERE id = 'sec-1'"); err != nil {
+		t.Fatalf("corrupt secret: %v", err)
+	}
+	if _, err := repo.GetSecret(ctx, "sec-1"); err == nil {
+		t.Fatal("GetSecret must fail closed when decryption fails")
+	}
+}

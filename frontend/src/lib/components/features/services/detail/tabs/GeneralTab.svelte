@@ -44,7 +44,7 @@
 		<PodWorkspaceCard {service} />
 	{:else if service.type === 'compose'}
 		<!-- First-Class Docker / Podman Compose Manifest -->
-		<ComposeEditorCard {service} />
+		<ComposeEditorCard {service} onOpenCredentialModal={handleOpenCredentialModal} />
 	{:else if service.type === 'database'}
 		<!-- First-Class Dedicated Database Instance -->
 		{#if !service.image || isChangingEngine}

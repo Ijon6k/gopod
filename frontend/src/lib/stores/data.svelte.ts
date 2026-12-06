@@ -240,10 +240,10 @@ export class DataStore {
 		return this.projectsStore.fetchServiceDeployments(serviceId);
 	}
 	deleteDeployment(id: string) {
-		this.projectsStore.deleteDeployment(id);
+		return this.projectsStore.deleteDeployment(id);
 	}
 	clearServiceDeployments(serviceId: string, keepActive = true) {
-		this.projectsStore.clearServiceDeployments(serviceId, keepActive);
+		return this.projectsStore.clearServiceDeployments(serviceId, keepActive);
 	}
 	cancelDeployment(id: string) {
 		return this.projectsStore.cancelDeployment(id);
@@ -268,6 +268,9 @@ export class DataStore {
 	}
 	updateService(service: Service) {
 		return this.projectsStore.updateService(service);
+	}
+	syncCompose(serviceId: string) {
+		return this.projectsStore.syncCompose(serviceId);
 	}
 	deleteService(id: string, deleteVolumes = false) {
 		return this.projectsStore.deleteService(id, deleteVolumes);
@@ -318,9 +321,10 @@ export class DataStore {
 	}
 
 	// ── Runtime Domain Actions ──
-	// Stop background watchers owned by the domain stores (deploy pollers).
+	// Stop background watchers and active telemetry SSE streams owned by stores.
 	cleanup() {
 		this.projectsStore.cleanup();
+		this.telemetryStore.stopStreamingStats();
 	}
 	getServiceContainers(serviceId: string) {
 		return this.runtimeStore.getServiceContainers(serviceId);

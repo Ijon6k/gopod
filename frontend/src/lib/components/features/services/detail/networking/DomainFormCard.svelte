@@ -37,8 +37,6 @@
 
 	// Advanced Caddy settings
 	let showAdvanced = $state(false);
-	let maxBodySize = $state('');
-	let wwwRedirect = $state<'none' | 'to-www' | 'to-non-www'>('none');
 	let basicAuthEnabled = $state(false);
 	let basicAuthUser = $state('');
 	let basicAuthPass = $state('');
@@ -296,7 +294,8 @@
 		const isLocal =
 			cleanHost.endsWith('.localhost') ||
 			cleanHost.endsWith('.local') ||
-			cleanHost.includes('127.0.0.1') ||
+			cleanHost === '127.0.0.1' ||
+			cleanHost === '::1' ||
 			cleanHost === 'localhost';
 		const effectiveTarget = isCustomTarget ? customTargetName.trim() : targetContainer.trim();
 		let nextDnsStatus: Domain['dnsStatus'] = isLocal
@@ -490,36 +489,13 @@
 			{:else}
 				<CaretDown size={12} />
 			{/if}
-			<span>Advanced Caddy Settings (Upload limit, Basic Auth, WebSocket, CORS, HSTS)</span>
+			<span>Advanced Caddy Settings (Basic Auth, CORS, HSTS)</span>
 		</button>
 
 		{#if showAdvanced}
 			<div
 				class="grid grid-cols-1 gap-4 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-table-header)] p-4 sm:grid-cols-2"
 			>
-				<Field label="Max Upload Body Size">
-					<Input
-						id="adv-body-limit"
-						bind:value={maxBodySize}
-						placeholder="e.g. 50MB or 100MB"
-						class="text-xs font-[var(--font-mono)]"
-					/>
-				</Field>
-
-				<Select
-					label="WWW Redirect"
-					value={wwwRedirect}
-					onValueChange={(val: any) => {
-						if (typeof val === 'string') wwwRedirect = val as any;
-					}}
-					options={[
-						{ label: 'None (Direct)', value: 'none' },
-						{ label: 'Redirect www → non-www', value: 'to-non-www' },
-						{ label: 'Redirect non-www → www', value: 'to-www' }
-					]}
-					size="sm"
-				/>
-
 				<div class="flex flex-col gap-2 sm:col-span-2">
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<Switch bind:checked={cors} size="sm" label="Allow CORS (*)" />

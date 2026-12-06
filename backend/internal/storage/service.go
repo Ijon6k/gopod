@@ -597,6 +597,8 @@ func (s *Service) StartScheduler(ctx context.Context) {
 	if s.repo == nil || s.cron == nil {
 		return
 	}
+	s.cron.Stop()
+	s.cron = cron.New()
 	s.cron.Start()
 
 	// Register current enabled schedules
@@ -672,7 +674,11 @@ func (s *Service) registerCronJob(sched VolumeSchedule) {
 				VolumeName:    sched.VolumeName,
 				DestinationID: sched.DestinationID,
 			}
-			_, err = s.CreateSnapshot(ctx, snap)
+			var createdSnap *VolumeSnapshot
+			createdSnap, err = s.CreateSnapshot(ctx, snap)
+			if err == nil && createdSnap != nil && createdSnap.Status == "failed" {
+				err = fmt.Errorf("snapshot export failed for volume %s", sched.VolumeName)
+			}
 		}
 		if updater, ok := s.repo.(interface {
 			UpdateScheduleLastRun(context.Context, string, time.Time) error
@@ -698,7 +704,7 @@ func (s *Service) registerCronJob(sched VolumeSchedule) {
 			allSnaps, _ := s.repo.ListSnapshots(ctx, sched.ProjectID)
 			var volSnaps []VolumeSnapshot
 			for _, sn := range allSnaps {
-				if sn.VolumeName == sched.VolumeName {
+				if sn.VolumeName == sched.VolumeName && sn.Status != "failed" {
 					volSnaps = append(volSnaps, sn)
 				}
 			}

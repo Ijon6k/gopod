@@ -250,6 +250,7 @@ func (h *Handler) filterStatsForCaller(r *http.Request, stats []podman.Container
 			allowedIDs[c.ID] = true
 			for _, name := range c.Names {
 				allowedIDs[name] = true
+				allowedIDs[strings.TrimPrefix(name, "/")] = true
 			}
 		}
 	}

@@ -69,12 +69,32 @@ func (c *Client) volumeSizes(ctx context.Context) map[string]int64 {
 		}
 	} else {
 		cmd := exec.CommandContext(ctx, "podman", "system", "df", "--format", "json")
+		c.SetupCmdEnv(cmd)
 		var stdout bytes.Buffer
 		cmd.Stdout = &stdout
 		if err := cmd.Run(); err != nil {
 			return sizes
 		}
-		if err := json.Unmarshal(stdout.Bytes(), &df); err != nil {
+		var sections []struct {
+			Type       string `json:"Type"`
+			Volumes    []dfVolume
+			Raw        []dfVolume `json:"Data"`
+			Size       int64      `json:"Size"`
+			VolumeName string     `json:"VolumeName"`
+		}
+		// `podman system df --format json` returns a JSON array of category objects or entries.
+		if err := json.Unmarshal(stdout.Bytes(), &sections); err == nil {
+			for _, sec := range sections {
+				if sec.VolumeName != "" {
+					sizes[sec.VolumeName] = sec.Size
+				}
+				for _, v := range sec.Volumes {
+					if v.VolumeName != "" {
+						sizes[v.VolumeName] = v.Size
+					}
+				}
+			}
+		} else if err := json.Unmarshal(stdout.Bytes(), &df); err != nil {
 			return sizes
 		}
 	}
@@ -140,6 +160,7 @@ func (c *Client) GetVolumes(ctx context.Context) ([]VolumeItem, error) {
 	}
 
 	cmd := exec.CommandContext(ctx, "podman", "volume", "ls", "--format", "json")
+	c.SetupCmdEnv(cmd)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {

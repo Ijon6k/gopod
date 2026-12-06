@@ -286,9 +286,26 @@ func detectCaddyPorts() (int, int) {
 // "reloaded successfully" while nothing changed in Caddy.
 var ErrCaddyNotApplied = errors.New("caddy reload not applied")
 
+// ReconcileFunc fetches the latest domain list inside reconcileMu so concurrent
+// mutations can never serialize out-of-order and resurrect deleted domains.
+func (r *Reconciler) ReconcileFunc(ctx context.Context, fetch func(context.Context) ([]Domain, error)) error {
+	r.reconcileMu.Lock()
+	defer r.reconcileMu.Unlock()
+
+	domains, err := fetch(ctx)
+	if err != nil {
+		return err
+	}
+	return r.reconcileLocked(ctx, domains)
+}
+
 func (r *Reconciler) Reconcile(ctx context.Context, domains []Domain) error {
 	r.reconcileMu.Lock()
 	defer r.reconcileMu.Unlock()
+	return r.reconcileLocked(ctx, domains)
+}
+
+func (r *Reconciler) reconcileLocked(ctx context.Context, domains []Domain) error {
 
 	r.mu.Lock()
 	r.hostDomainMap = make(map[string]Domain, len(domains))
@@ -582,6 +599,13 @@ func isAdminUDS(raw string) bool {
 //     shared docker/podman network, so a non-loopback bind is required for the
 //     API to stay reachable. Unix sockets should be preferred instead; this
 //     mode is kept for backward compatibility.
+func formatCaddySiteHost(host string) string {
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		return "[" + host + "]"
+	}
+	return host
+}
+
 func (r *Reconciler) adminListenAddress() string {
 	if isAdminUDS(r.configuredAdminURL) {
 		path := adminSocketPath(r.configuredAdminURL)
@@ -645,7 +669,7 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 		ctrlUpstream = envUpstream
 	} else if bindHost := os.Getenv("GOPOD_BIND_HOST"); bindHost == "127.0.0.1" || bindHost == "localhost" {
 		ctrlUpstream = fmt.Sprintf("127.0.0.1:%s", r.controlPort)
-	} else if strings.Contains(currentAdminURL, "caddy:") || os.Getenv("CADDY_ADMIN_URL") != "" {
+	} else if strings.Contains(currentAdminURL, "caddy:") || (os.Getenv("CADDY_ADMIN_URL") != "" && !strings.Contains(currentAdminURL, "127.0.0.1") && !strings.Contains(currentAdminURL, "localhost")) {
 		ctrlUpstream = fmt.Sprintf("gopod:%s", r.controlPort)
 	}
 
@@ -656,18 +680,19 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 
 `, adminListen)
 
-	panelHost := sanitizePanelHost(panel.Domain)
+	panelHost := strings.ToLower(sanitizePanelHost(panel.Domain))
 	if panelHost != "" {
-		isPanelLocal := strings.HasSuffix(panelHost, ".localhost") || strings.HasSuffix(panelHost, ".local") || panelHost == "127.0.0.1"
-		panelAddr := panelHost
+		isPanelLocal := IsLocalLoopbackHostname(panelHost)
+		panelSite := formatCaddySiteHost(panelHost)
+		panelAddr := panelSite
 		if isPanelLocal {
 			if panel.TLS {
-				panelAddr = fmt.Sprintf("http://%s, https://%s", panelHost, panelHost)
+				panelAddr = fmt.Sprintf("http://%s, https://%s", panelSite, panelSite)
 			} else {
-				panelAddr = "http://" + panelHost
+				panelAddr = "http://" + panelSite
 			}
 		} else if !panel.TLS {
-			panelAddr = "http://" + panelHost
+			panelAddr = "http://" + panelSite
 		}
 		fmt.Fprintf(&b, "# Configured Control Plane Domain\n%s {\n    log {\n        output file %s {\n            roll_size 20MiB\n            roll_keep 7\n        }\n        format json\n    }\n", panelAddr, caddyLogFile)
 		if panel.TLS && isPanelLocal {
@@ -713,19 +738,26 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 			continue
 		}
 		cleanHost := route.Hostname
+		if panelHost != "" && cleanHost == panelHost {
+			log.Printf("[WARN] Skipping domain rule %q: collides with configured control-plane panel domain", d.Hostname)
+			continue
+		}
 
-		isLocal := strings.HasSuffix(cleanHost, ".localhost") || strings.HasSuffix(cleanHost, ".local") || strings.Contains(cleanHost, "127.0.0.1")
+		isLocal := IsLocalLoopbackHostname(cleanHost)
+		siteHost := formatCaddySiteHost(cleanHost)
 
-		siteAddr := cleanHost
+		siteAddr := siteHost
 		if isLocal {
 			if d.TLS {
 				// Allow both HTTP (port 80/8080) and HTTPS (port 443/8443) on localhost development
-				siteAddr = fmt.Sprintf("http://%s, https://%s", cleanHost, cleanHost)
+				siteAddr = fmt.Sprintf("http://%s, https://%s", siteHost, siteHost)
 			} else {
-				siteAddr = fmt.Sprintf("http://%s", cleanHost)
+				siteAddr = fmt.Sprintf("http://%s", siteHost)
 			}
 		} else if !d.TLS {
-			siteAddr = "http://" + cleanHost
+			siteAddr = "http://" + siteHost
+		} else if !d.HTTPSRedirect {
+			siteAddr = fmt.Sprintf("http://%s, https://%s", siteHost, siteHost)
 		}
 
 		// Compute and validate BasicAuth BEFORE opening any site block so an

@@ -9,15 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"gopod/internal/podman"
 )
 
 // StartService powers on workload containers or units according to service workload type.
 func (d *Deployer) StartService(ctx context.Context, s Service) error {
-	// 0. Kubernetes Manifest
-	if d.isKubeWorkload(s) {
-		return d.startKubeService(ctx, s)
-	}
-
 	// 1. Quadlet Service (Takes precedence if active runtime is quadlet)
 	if s.Type == "quadlet" || s.RuntimeTarget == "quadlet" || (s.Type != "compose" && strings.TrimSpace(s.QuadletConfig) != "" && strings.TrimSpace(s.ComposeYaml) == "") {
 		unitName := QuadletUnitName(s)
@@ -54,6 +51,11 @@ func (d *Deployer) StartService(ctx context.Context, s Service) error {
 		}
 		_, err := d.DeployService(ctx, s, fmt.Sprintf("start-%d", time.Now().Unix()))
 		return err
+	}
+
+	// 1b. Kubernetes Manifest
+	if d.isKubeWorkload(s) {
+		return d.startKubeService(ctx, s)
 	}
 
 	// 2. Compose Stack
@@ -110,11 +112,6 @@ func (d *Deployer) StartService(ctx context.Context, s Service) error {
 
 // StopService gracefully halts containers or units for the service workload.
 func (d *Deployer) StopService(ctx context.Context, s Service) error {
-	// 0. Kubernetes Manifest
-	if d.isKubeWorkload(s) {
-		return d.stopKubeService(ctx, s)
-	}
-
 	// 1. Quadlet Service (Takes precedence if active runtime is quadlet)
 	if s.Type == "quadlet" || s.RuntimeTarget == "quadlet" || (s.Type != "compose" && strings.TrimSpace(s.QuadletConfig) != "" && strings.TrimSpace(s.ComposeYaml) == "") {
 		unitName := QuadletUnitName(s)
@@ -151,6 +148,11 @@ func (d *Deployer) StopService(ctx context.Context, s Service) error {
 		return nil
 	}
 
+	// 1b. Kubernetes Manifest
+	if d.isKubeWorkload(s) {
+		return d.stopKubeService(ctx, s)
+	}
+
 	// 2. Compose Stack
 	if d.isComposeWorkload(s) {
 		return d.stopComposeService(ctx, s)
@@ -158,7 +160,7 @@ func (d *Deployer) StopService(ctx context.Context, s Service) error {
 
 	// 3. Container / Git / Direct Image / Pod Workload
 	if d.podmanClient != nil {
-		if s.Type == "pod" || s.RuntimeTarget == "pod" || s.InPod {
+		if s.Type == "pod" || s.RuntimeTarget == "pod" {
 			// Label-only pod resolution: never stop another project's
 			// pod because of a name collision.
 			pods, _ := d.podmanClient.GetPods(ctx)
@@ -308,18 +310,11 @@ func (d *Deployer) PurgeServiceVolumes(ctx context.Context, s Service, logLine f
 	if err != nil {
 		return
 	}
+	volByName := make(map[string]podman.VolumeItem, len(vols))
 	purged := 0
 	for _, v := range vols {
-		owned := volumeOwnedBy(v, s)
-		if !owned {
-			for _, cand := range candContainers {
-				if v.Name == cand || strings.HasPrefix(v.Name, cand+"_") {
-					owned = true
-					break
-				}
-			}
-		}
-		if owned {
+		volByName[v.Name] = v
+		if volumeDeletableByService(v, s, candContainers) {
 			if err := d.podmanClient.DeleteVolume(ctx, v.Name, true); err == nil {
 				purged++
 				if logLine != nil {
@@ -332,7 +327,7 @@ func (d *Deployer) PurgeServiceVolumes(ctx context.Context, s Service, logLine f
 		parsed := ParseQuadlet(s.QuadletConfig)
 		for _, qv := range parsed.Volumes {
 			volName := strings.Split(qv, ":")[0]
-			if volName != "" && !strings.HasPrefix(volName, "/") && !strings.HasPrefix(volName, ".") {
+			if volName != "" && !strings.HasPrefix(volName, "/") && !strings.HasPrefix(volName, ".") && canDeleteConfiguredVolume(volByName, volName, s) {
 				if err := d.podmanClient.DeleteVolume(ctx, volName, true); err == nil {
 					purged++
 					if logLine != nil {
@@ -345,7 +340,7 @@ func (d *Deployer) PurgeServiceVolumes(ctx context.Context, s Service, logLine f
 	if s.Advanced != nil {
 		for _, vm := range s.Advanced.Storage.Volumes {
 			src := strings.TrimSpace(vm.Source)
-			if src != "" && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, ".") {
+			if src != "" && !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, ".") && canDeleteConfiguredVolume(volByName, src, s) {
 				if err := d.podmanClient.DeleteVolume(ctx, src, true); err == nil {
 					purged++
 					if logLine != nil {
@@ -499,23 +494,16 @@ func (d *Deployer) TeardownService(ctx context.Context, s Service, deleteVolumes
 		d.teardownComposeService(teardownCtx, s, deleteVolumes)
 	}
 
-	// Phase 7: Persistent Volume Cleanup (Only if explicitly requested)
+	// Phase 7: Persistent Volume & Static Drop Asset Cleanup
+	if s.ProjectID != "" && s.ID != "" {
+		_ = os.RemoveAll(filepath.Join(d.dataDir, "static", s.ProjectID, s.ID))
+	}
 	if deleteVolumes && d.podmanClient != nil {
 		vols, _ := d.podmanClient.GetVolumes(teardownCtx)
+		volByName := make(map[string]podman.VolumeItem, len(vols))
 		for _, v := range vols {
-			// Label-only ownership: bare name prefixes could delete a
-			// sibling service's volumes (web vs web2). Unlabeled volumes are
-			// only removed when they carry an exact unit-file candidate name.
-			owned := volumeOwnedBy(v, s)
-			if !owned {
-				for _, cand := range candContainers {
-					if v.Name == cand || strings.HasPrefix(v.Name, cand+"_") {
-						owned = true
-						break
-					}
-				}
-			}
-			if owned {
+			volByName[v.Name] = v
+			if volumeDeletableByService(v, s, candContainers) {
 				if err := d.podmanClient.DeleteVolume(teardownCtx, v.Name, true); err != nil {
 					log.Printf("[teardown] failed to remove volume %s: %v", v.Name, err)
 				}
@@ -526,7 +514,7 @@ func (d *Deployer) TeardownService(ctx context.Context, s Service, deleteVolumes
 			parsed := ParseQuadlet(s.QuadletConfig)
 			for _, qv := range parsed.Volumes {
 				volName := strings.Split(qv, ":")[0]
-				if volName != "" && !strings.HasPrefix(volName, "/") && !strings.HasPrefix(volName, ".") {
+				if volName != "" && !strings.HasPrefix(volName, "/") && !strings.HasPrefix(volName, ".") && canDeleteConfiguredVolume(volByName, volName, s) {
 					if err := d.podmanClient.DeleteVolume(teardownCtx, volName, true); err != nil {
 						log.Printf("[teardown] failed to remove quadlet volume %s: %v", volName, err)
 					}
@@ -541,4 +529,33 @@ func (d *Deployer) TeardownService(ctx context.Context, s Service, deleteVolumes
 		map[string]any{"service": s.Name, "units": len(candUnits), "containers": len(candContainers), "files": len(filesToDelete), "deleteVolumes": deleteVolumes})
 
 	return nil
+}
+
+func volumeDeletableByService(v podman.VolumeItem, s Service, candContainers []string) bool {
+	if volumeOwnedBy(v, s) {
+		return true
+	}
+	if v.Labels != nil && (v.Labels["io.gopod.service"] != "" || v.Labels["io.gopod.project"] != "") {
+		return false
+	}
+	for _, cand := range candContainers {
+		if cand == "" || cand == s.Name {
+			continue
+		}
+		if v.Name == cand || strings.HasPrefix(v.Name, cand+"_") {
+			return true
+		}
+	}
+	return false
+}
+
+func canDeleteConfiguredVolume(volByName map[string]podman.VolumeItem, name string, s Service) bool {
+	v, exists := volByName[name]
+	if !exists {
+		return true
+	}
+	if volumeOwnedBy(v, s) {
+		return true
+	}
+	return v.Labels == nil || (v.Labels["io.gopod.service"] == "" && v.Labels["io.gopod.project"] == "")
 }

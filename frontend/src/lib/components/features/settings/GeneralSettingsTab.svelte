@@ -61,7 +61,7 @@
 				variant: 'default'
 			});
 		} catch (err: any) {
-			toast.add(errorToastOptions(err, 'Failed to update panel ingress settings'));
+			toast.add(errorToastOptions('Failed to update panel ingress settings', err?.message));
 		} finally {
 			savingPanel = false;
 		}

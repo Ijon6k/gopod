@@ -258,3 +258,13 @@ func (s *sleepTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	time.Sleep(s.d)
 	return s.next.RoundTrip(req)
 }
+
+func TestPingNilHTTPClientDoesNotPanic(t *testing.T) {
+	c := &Client{}
+	if c.Ping() {
+		t.Fatal("expected false from Ping with nil httpClient")
+	}
+	if _, _, ok := c.ping("http://d/_ping"); ok {
+		t.Fatal("expected false from ping with nil httpClient")
+	}
+}

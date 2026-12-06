@@ -24,4 +24,6 @@ type Repository interface {
 	// unbounded: cancel/reset sweeps must never skip an in-flight row that
 	// aged out of a LIMIT window.
 	ListRunningDeployments(ctx context.Context, serviceID string) ([]Deployment, error)
+	DeleteDeployment(ctx context.Context, id string) error
+	ClearServiceDeployments(ctx context.Context, serviceID, keepDeploymentID string) error
 }

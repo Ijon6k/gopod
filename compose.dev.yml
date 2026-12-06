@@ -31,6 +31,7 @@ services:
       - "${HOME}/.config/containers/systemd:/root/.config/containers/systemd:z"
       - "${XDG_RUNTIME_DIR:-/run/user/1000}/bus:/run/host-run/bus"
       - "gopod-caddy-admin-dev:/run/gopod-caddy:z"
+      - "./caddy/Caddyfile:/root/.config/gopod/caddy/Caddyfile:z"
     networks:
       - gopod-internal
     security_opt:
@@ -44,11 +45,11 @@ services:
       - "${HTTP_PORT:-8080}:80"
       - "${HTTPS_PORT:-8443}:443"
     environment:
-      - CADDY_INGRESS_NETWORK=gopod-net
+      - CADDY_INGRESS_NETWORK=gopod-net-dev
     volumes:
-      - "./caddy/Caddyfile:/etc/caddy/Caddyfile:Z"
-      - "./caddy/data:/data:Z"
-      - "./caddy/config:/config:Z"
+      - "./caddy/Caddyfile:/etc/caddy/Caddyfile:z"
+      - "./caddy/data:/data:z"
+      - "./caddy/config:/config:z"
       - "./caddy/logs:/var/log/caddy:z"
       - "gopod-caddy-admin-dev:/run/gopod-caddy:z"
     networks:

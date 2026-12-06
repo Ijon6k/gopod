@@ -99,6 +99,7 @@ func (c *Client) GetImages(ctx context.Context) ([]ImageItem, error) {
 	}
 
 	cmd := exec.CommandContext(ctx, "podman", "images", "--format", "json")
+	c.SetupCmdEnv(cmd)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
@@ -143,8 +144,8 @@ type DanglingImageStat struct {
 // GetDanglingImages counts untagged images and their total byte size.
 func (c *Client) GetDanglingImages(ctx context.Context) (*DanglingImageStat, error) {
 	if c.httpClient != nil {
-		url := fmt.Sprintf(`http://d/%s/libpod/images/json?filters={"dangling":{"true":true}}`, c.libpodVersion())
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		u := fmt.Sprintf("http://d/%s/libpod/images/json?filters=%s", c.libpodVersion(), url.QueryEscape(`{"dangling":["true"]}`))
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -175,6 +176,7 @@ func (c *Client) GetDanglingImages(ctx context.Context) (*DanglingImageStat, err
 	}
 
 	cmd := exec.CommandContext(ctx, "podman", "images", "--filter", "dangling=true", "--format", "json")
+	c.SetupCmdEnv(cmd)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {

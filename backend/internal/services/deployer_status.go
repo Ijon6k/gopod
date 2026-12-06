@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"fmt"
 	"os/exec"
 	"strings"
 
@@ -69,21 +68,15 @@ func (d *Deployer) GetRuntimeStatus(ctx context.Context, s Service) string {
 			}
 		}
 
-		// 3. Podman Pods (if runtimeTarget == 'pod' or InPod)
-		pods, err := d.podmanClient.GetPods(ctx)
-		if err == nil {
-			podSlug := SanitizeQuadletSlug(strings.TrimPrefix(strings.TrimSpace(s.PodID), "pod_"))
-			expectedPod := ""
-			if podSlug != "" {
-				expectedPod = fmt.Sprintf("pod_%s", podSlug)
-			}
-			for _, p := range pods {
-				pName := p.Name
-				if pName == s.ID || pName == s.Name || pName == fmt.Sprintf("pod_%s", s.ID) ||
-					pName == fmt.Sprintf("pod_%s", s.Name) || pName == fmt.Sprintf("pod_%s", SanitizeQuadletSlug(s.Name)) ||
-					pName == fmt.Sprintf("%s-%s", s.ProjectID, s.Name) ||
-					(expectedPod != "" && pName == expectedPod) ||
-					(s.PodID != "" && (pName == s.PodID || pName == fmt.Sprintf("pod_%s", s.PodID))) {
+		// 3. Podman Pods (only for pod services/targets; member failures must not inherit pod running state)
+		if s.Type == "pod" || s.RuntimeTarget == "pod" {
+			pods, err := d.podmanClient.GetPods(ctx)
+			if err == nil {
+				canonicalPod := PodNameForService(s)
+				for _, p := range pods {
+					if !podOwnedBy(p, s) && p.Name != canonicalPod && !podLegacyCandidateOwned(p, s) {
+						continue
+					}
 					pSt := strings.ToLower(p.Status)
 					if pSt == "degraded" {
 						return "degraded"
@@ -201,21 +194,15 @@ func (d *Deployer) BatchRuntimeStatus(ctx context.Context, svcs []Service) map[s
 			continue
 		}
 
-		// 3. Match Pods
+		// 3. Match Pods (only for pod services/targets; member failures must not inherit pod running state)
 		podMatched := false
 		podStatus := ""
-		podSlug := SanitizeQuadletSlug(strings.TrimPrefix(strings.TrimSpace(s.PodID), "pod_"))
-		expectedPod := ""
-		if podSlug != "" {
-			expectedPod = fmt.Sprintf("pod_%s", podSlug)
-		}
-		for _, p := range pods {
-			pName := p.Name
-			if pName == s.ID || pName == s.Name || pName == fmt.Sprintf("pod_%s", s.ID) ||
-				pName == fmt.Sprintf("pod_%s", s.Name) || pName == fmt.Sprintf("pod_%s", SanitizeQuadletSlug(s.Name)) ||
-				pName == fmt.Sprintf("%s-%s", s.ProjectID, s.Name) ||
-				(expectedPod != "" && pName == expectedPod) ||
-				(s.PodID != "" && (pName == s.PodID || pName == fmt.Sprintf("pod_%s", s.PodID))) {
+		if s.Type == "pod" || s.RuntimeTarget == "pod" {
+			canonicalPod := PodNameForService(s)
+			for _, p := range pods {
+				if !podOwnedBy(p, s) && p.Name != canonicalPod && !podLegacyCandidateOwned(p, s) {
+					continue
+				}
 				podMatched = true
 				pSt := strings.ToLower(p.Status)
 				if pSt == "degraded" {

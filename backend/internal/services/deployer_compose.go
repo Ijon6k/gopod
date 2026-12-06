@@ -12,6 +12,194 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func isGitCompose(s Service) bool {
+	if s.Type != "compose" {
+		return false
+	}
+	st := strings.ToLower(strings.TrimSpace(s.SourceType))
+	if st == "compose" || st == "raw" {
+		return false
+	}
+	if st == "git" || st == "github" || strings.TrimSpace(s.GithubAppID) != "" {
+		return true
+	}
+	return isGitSource(s)
+}
+
+func validateComposeRelPath(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "docker-compose.yml", nil
+	}
+	if strings.ContainsRune(trimmed, '\x00') || strings.Contains(trimmed, "\\") {
+		return "", errors.New("invalid compose path: illegal characters")
+	}
+	if filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "/") {
+		return "", errors.New("compose path must be relative to the repository root")
+	}
+	cleaned := filepath.Clean(trimmed)
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+		return "", errors.New("compose path escapes repository directory")
+	}
+	return cleaned, nil
+}
+
+func resolveSafeComposePath(codeDir, rawRelPath string) (string, error) {
+	relPath, err := validateComposeRelPath(rawRelPath)
+	if err != nil {
+		return "", err
+	}
+	absCode, err := filepath.Abs(filepath.Clean(codeDir))
+	if err != nil {
+		return "", fmt.Errorf("resolve repository directory: %w", err)
+	}
+	realCode, err := filepath.EvalSymlinks(absCode)
+	if err != nil {
+		realCode = absCode
+	}
+	candidate := filepath.Join(realCode, relPath)
+	info, err := os.Lstat(candidate)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("compose file %q not found in repository", relPath)
+		}
+		return "", fmt.Errorf("inspect compose file %q: %w", relPath, err)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("compose path %q points to a directory, expected a YAML file", relPath)
+	}
+	realFile, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		return "", fmt.Errorf("resolve compose file %q: %w", relPath, err)
+	}
+	relCheck, err := filepath.Rel(realCode, realFile)
+	if err != nil || relCheck == "." || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("compose file %q escapes repository root via symlink", relPath)
+	}
+	return realFile, nil
+}
+
+func (d *Deployer) fetchComposeFromGitToDir(ctx context.Context, s Service, codeDir string, logLine func(string)) (workingDir, rawYAML, commitHash, commitMsg string, err error) {
+	secretsDir, mkSecErr := os.MkdirTemp(os.TempDir(), ".gopod-compose-secrets-")
+	if mkSecErr != nil {
+		return "", "", "", "", fmt.Errorf("create temporary git secrets dir: %w", mkSecErr)
+	}
+	defer os.RemoveAll(secretsDir)
+
+	if logLine == nil {
+		logLine = func(string) {}
+	}
+	cloneOut, cloneErr := d.cloneRepoToDir(ctx, s, codeDir, secretsDir, logLine)
+	if cloneErr != nil {
+		return "", "", "", "", cloneErr
+	}
+
+	resolvedFile, resErr := resolveSafeComposePath(codeDir, s.ComposePath)
+	if resErr != nil {
+		return "", "", "", "", resErr
+	}
+	rawBytes, readErr := os.ReadFile(resolvedFile)
+	if readErr != nil {
+		return "", "", "", "", fmt.Errorf("read compose file: %w", readErr)
+	}
+	rawYAML = string(rawBytes)
+	if strings.TrimSpace(rawYAML) == "" {
+		return "", "", "", "", errors.New("compose file in repository is empty")
+	}
+	var parsedCheck map[string]any
+	if yErr := yaml.Unmarshal(rawBytes, &parsedCheck); yErr != nil || parsedCheck == nil {
+		return "", "", "", "", fmt.Errorf("invalid Compose YAML in %q: %v", s.ComposePath, yErr)
+	}
+	if _, hasServices := parsedCheck["services"]; !hasServices {
+		return "", "", "", "", fmt.Errorf("compose file %q must define top-level 'services:'", s.ComposePath)
+	}
+	if s.RestrictPrivileged && composeContainsUnsafeDirectives(rawYAML) {
+		return "", "", "", "", errors.New("non-admin policy violation: compose manifest cannot use privileged, host networking/namespaces, cap_add, or host devices")
+	}
+
+	return filepath.Dir(resolvedFile), rawYAML, cloneOut.CommitHash, cloneOut.CommitMsg, nil
+}
+
+func (d *Deployer) fetchComposeFromGit(ctx context.Context, s Service, logLine func(string)) (composeDir, workingDir, rawYAML, commitHash, commitMsg string, err error) {
+	projectName := s.ID
+	if projectName == "" {
+		projectName = GenerateContainerName(s.ProjectID, s.Name)
+	}
+	if s.ID != "" {
+		if vErr := ValidateIdentifier("service id", s.ID); vErr != nil {
+			return "", "", "", "", "", fmt.Errorf("refusing compose git sync: %w", vErr)
+		}
+	}
+	if s.ProjectID != "" {
+		if vErr := ValidateIdentifier("project id", s.ProjectID); vErr != nil {
+			return "", "", "", "", "", fmt.Errorf("refusing compose git sync: %w", vErr)
+		}
+	}
+
+	composeDir = filepath.Join(d.dataDir, "compose", s.ProjectID, projectName)
+	if abs, absErr := filepath.Abs(composeDir); absErr == nil {
+		composeDir = abs
+	}
+	if mkErr := os.MkdirAll(composeDir, 0755); mkErr != nil {
+		return "", "", "", "", "", fmt.Errorf("create compose workspace dir: %w", mkErr)
+	}
+
+	codeDir := filepath.Join(composeDir, "code")
+	workingDir, rawYAML, commitHash, commitMsg, err = d.fetchComposeFromGitToDir(ctx, s, codeDir, logLine)
+	if err != nil {
+		return "", "", "", "", "", err
+	}
+	return composeDir, workingDir, rawYAML, commitHash, commitMsg, nil
+}
+
+func swapGitComposeWorkspace(composeDir, codeDir, stagingCodeDir, relWorkDir, rawYAML string, freshVolumes bool) error {
+	finalWorkDir := filepath.Join(codeDir, relWorkDir)
+	preserveDir := filepath.Join(composeDir, ".preserve-tmp")
+	_ = os.RemoveAll(preserveDir)
+	defer os.RemoveAll(preserveDir)
+
+	var preserved []string
+	if !freshVolumes {
+		if _, err := os.Stat(finalWorkDir); err == nil {
+			entries, _ := extractComposeVolumeSources(rawYAML)
+			for _, entry := range entries {
+				if !isRelativeWorkspaceSource(entry.Source, entry.Type) || entry.Source == "." {
+					continue
+				}
+				cleanRel := filepath.Clean(entry.Source)
+				oldPath := filepath.Join(finalWorkDir, cleanRel)
+				if _, stErr := os.Lstat(oldPath); stErr != nil {
+					continue
+				}
+				// Skip if repo itself already tracks this path unless existing differs.
+				if _, repoErr := os.Lstat(filepath.Join(stagingCodeDir, relWorkDir, cleanRel)); repoErr == nil {
+					continue
+				}
+				dstPreserve := filepath.Join(preserveDir, cleanRel)
+				if err := os.MkdirAll(filepath.Dir(dstPreserve), 0755); err == nil {
+					if err := os.Rename(oldPath, dstPreserve); err == nil {
+						preserved = append(preserved, cleanRel)
+					}
+				}
+			}
+		}
+	}
+
+	_ = os.RemoveAll(codeDir)
+	if err := os.Rename(stagingCodeDir, codeDir); err != nil {
+		return err
+	}
+	for _, rel := range preserved {
+		srcPreserve := filepath.Join(preserveDir, rel)
+		dstFinal := filepath.Join(finalWorkDir, rel)
+		if _, err := os.Lstat(dstFinal); os.IsNotExist(err) {
+			_ = os.MkdirAll(filepath.Dir(dstFinal), 0755)
+			_ = os.Rename(srcPreserve, dstFinal)
+		}
+	}
+	return nil
+}
+
 // deployCompose manages Docker/Podman Compose deployment via CLI with -p project name flag.
 func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger string, logLine func(string)) (*DeployResult, error) {
 	projectName := s.ID
@@ -28,22 +216,70 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		return nil, err
 	}
 
-	composeFile := filepath.Join(composeDir, "docker-compose.yml")
+	workingDir := composeDir
+	composeFile := filepath.Join(workingDir, "docker-compose.yml")
+	var content, commitHash, commitMsg, syncedYAML string
+	gitBacked := isGitCompose(s)
+
+	if gitBacked {
+		if s.ID != "" {
+			if vErr := ValidateIdentifier("service id", s.ID); vErr != nil {
+				return nil, fmt.Errorf("refusing compose git deploy: %w", vErr)
+			}
+		}
+		if s.ProjectID != "" {
+			if vErr := ValidateIdentifier("project id", s.ProjectID); vErr != nil {
+				return nil, fmt.Errorf("refusing compose git deploy: %w", vErr)
+			}
+		}
+		stagingCodeDir := filepath.Join(composeDir, ".clone-tmp")
+		_ = os.RemoveAll(stagingCodeDir)
+		defer os.RemoveAll(stagingCodeDir)
+
+		tmpWorkDir, tmpYAML, ch, cm, err := d.fetchComposeFromGitToDir(ctx, s, stagingCodeDir, logLine)
+		if err != nil {
+			logLine(fmt.Sprintf("❌ Git compose preparation failed: %v", err))
+			return nil, err
+		}
+		if vErr := validateOrPrepareComposeVolumes(tmpWorkDir, tmpYAML, false, logLine); vErr != nil {
+			logLine(fmt.Sprintf("❌ %v", vErr))
+			return nil, vErr
+		}
+		relWorkDir, err := filepath.Rel(stagingCodeDir, tmpWorkDir)
+		if err != nil || relWorkDir == ".." || strings.HasPrefix(relWorkDir, ".."+string(filepath.Separator)) {
+			return nil, errors.New("compose working directory escapes repository checkout")
+		}
+		codeDir := filepath.Join(composeDir, "code")
+		fresh := trigger == "fresh-volumes" || trigger == "fresh_volumes"
+		if err := swapGitComposeWorkspace(composeDir, codeDir, stagingCodeDir, relWorkDir, tmpYAML, fresh); err != nil {
+			logLine(fmt.Sprintf("❌ Failed to prepare compose workspace: %v", err))
+			return nil, err
+		}
+		workingDir = filepath.Join(codeDir, relWorkDir)
+		syncedYAML = tmpYAML
+		commitHash = ch
+		commitMsg = cm
+		composeFile = filepath.Join(workingDir, ".gopod.compose.yml")
+		content = syncedYAML
+		logLine(fmt.Sprintf("📄 Loaded Compose manifest from repo (%s)", filepath.Base(composeFile)))
+	} else {
+		content = strings.TrimSpace(s.ComposeYaml)
+		if content == "" {
+			content = fmt.Sprintf("version: '3.8'\nservices:\n  %s:\n    image: %s\n    restart: always\n", s.Name, s.Image)
+		}
+	}
+
 	if abs, err := filepath.Abs(composeFile); err == nil {
 		composeFile = abs
 	}
-	content := strings.TrimSpace(s.ComposeYaml)
-	if content == "" {
-		content = fmt.Sprintf("version: '3.8'\nservices:\n  %s:\n    image: %s\n    restart: always\n", s.Name, s.Image)
-	}
 	content = injectGopodNetworkToCompose(content)
 
-	if err := prepareComposeVolumes(composeDir, content, logLine); err != nil {
+	if err := prepareComposeVolumes(workingDir, content, logLine); err != nil {
 		logLine(fmt.Sprintf("❌ %v", err))
 		return nil, err
 	}
 
-	writeContent := resolveHostComposeContent(d.dataDir, composeDir, content)
+	writeContent := resolveHostComposeContent(d.dataDir, workingDir, content)
 	if err := os.WriteFile(composeFile, []byte(writeContent), 0644); err != nil {
 		logLine(fmt.Sprintf("❌ Failed to write compose file: %v", err))
 		return nil, err
@@ -51,8 +287,8 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 
 	logLine(fmt.Sprintf("📄 Compose file written to %s (project: %s)", composeFile, projectName))
 
-	// Write .env file from service environment variables
-	envFile := filepath.Join(composeDir, ".env")
+	// Write .env file from service environment variables inside the compose working dir
+	envFile := filepath.Join(workingDir, ".env")
 	if len(s.EnvVars) > 0 {
 		var envBuf strings.Builder
 		countVars := 0
@@ -77,9 +313,10 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		_ = os.Remove(envFile)
 	}
 
-	if trigger == "fresh-volumes" {
+	if trigger == "fresh-volumes" || trigger == "fresh_volumes" {
 		logLine("🧹 Fresh Volumes requested: purging ephemeral containers and volumes (down -v)...")
 		downCmd := exec.CommandContext(ctx, "podman-compose", "-p", projectName, "-f", composeFile, "down", "-v")
+		downCmd.Dir = workingDir
 		d.setupCmdEnv(downCmd)
 		dStdout, _ := downCmd.StdoutPipe()
 		dStderr, _ := downCmd.StderrPipe()
@@ -99,6 +336,10 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	var runner string
 	var args []string
 	usePod := s.InPod || s.RuntimeTarget == "pod"
+	buildArgs := []string{"up", "-d"}
+	if gitBacked {
+		buildArgs = append(buildArgs, "--build", "--remove-orphans")
+	}
 
 	if _, err := exec.LookPath("podman-compose"); err == nil {
 		runner = "podman-compose"
@@ -106,16 +347,19 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		if usePod {
 			podVal = "true"
 		}
-		args = []string{"--in-pod", podVal, "-p", projectName, "-f", composeFile, "up", "-d"}
+		args = append([]string{"--in-pod", podVal, "-p", projectName, "-f", composeFile}, buildArgs...)
+		if gitBacked && trigger == "rebuild" {
+			args = append(args, "--no-cache")
+		}
 	} else {
 		runner = "podman"
-		args = []string{"compose", "-p", projectName, "-f", composeFile, "up", "-d"}
+		args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
 	}
 
 	logLine(fmt.Sprintf("⏳ Executing: %s %s...", runner, strings.Join(args, " ")))
 
 	cmd := exec.CommandContext(ctx, runner, args...)
-	cmd.Dir = composeDir
+	cmd.Dir = workingDir
 	d.setupCmdEnv(cmd)
 	for _, env := range s.EnvVars {
 		if env.Key != "" && !strings.HasPrefix(env.Key, "#") {
@@ -129,13 +373,16 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		logLine(fmt.Sprintf("⚠️ %s start error: %v. Retrying with alternate runner...", runner, err))
 		if runner == "podman-compose" {
 			runner = "podman"
-			args = []string{"compose", "-p", projectName, "-f", composeFile, "up", "-d"}
+			args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
 		} else {
 			runner = "podman-compose"
-			args = []string{"-p", projectName, "-f", composeFile, "up", "-d"}
+			args = append([]string{"-p", projectName, "-f", composeFile}, buildArgs...)
+			if gitBacked && trigger == "rebuild" {
+				args = append(args, "--no-cache")
+			}
 		}
 		cmd = exec.CommandContext(ctx, runner, args...)
-		cmd.Dir = composeDir
+		cmd.Dir = workingDir
 		d.setupCmdEnv(cmd)
 		for _, env := range s.EnvVars {
 			if env.Key != "" && !strings.HasPrefix(env.Key, "#") {
@@ -265,11 +512,21 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		}
 	}
 
+	ver := "compose"
+	msg := "Compose stack rollout"
+	if commitHash != "" {
+		ver = commitHash
+	}
+	if commitMsg != "" {
+		msg = commitMsg
+	}
+
 	return &DeployResult{
-		ContainerName: projectName,
-		CommitHash:    "",
-		CommitMessage: "Compose stack rollout",
-		Version:       "compose",
+		ContainerName:     projectName,
+		CommitHash:        commitHash,
+		CommitMessage:     msg,
+		Version:           ver,
+		SyncedComposeYaml: syncedYAML,
 	}, nil
 }
 

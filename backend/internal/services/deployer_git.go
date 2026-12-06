@@ -19,51 +19,54 @@ var ErrDockerfileNotFound = errors.New("dockerfile not found")
 // ErrGitCredentialMissing marks a configured HTTPS credential that cannot be loaded.
 var ErrGitCredentialMissing = errors.New("git credential not found")
 
-// deployGit clones repository, builds image with Podman, and starts container.
-func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigger string, logLine func(string)) (*DeployResult, error) {
-	containerName := s.ID
-	if containerName == "" {
-		containerName = GenerateContainerName(s.ProjectID, s.Name)
+type gitCloneOutput struct {
+	CommitHash string
+	CommitMsg  string
+	StreamLine func(string)
+}
+
+func resolveGitRepoAndBranch(s Service) (string, string, error) {
+	repoUrl := strings.TrimSpace(s.Source)
+	if repoUrl == "" || ValidateGitURL(repoUrl) != nil {
+		if gr := strings.TrimSpace(s.GitRepo); gr != "" {
+			repoUrl = gr
+		}
 	}
-	repoUrl := s.GitRepo
-	if repoUrl == "" {
-		repoUrl = s.Source
+	if repoUrl == "" && s.GithubOwner != "" && s.GithubRepo != "" {
+		repoUrl = fmt.Sprintf("https://github.com/%s/%s.git", strings.TrimSpace(s.GithubOwner), strings.TrimSpace(s.GithubRepo))
 	}
 	if err := ValidateGitURL(repoUrl); err != nil {
-		return nil, fmt.Errorf("refusing git deploy: %w", err)
+		return "", "", fmt.Errorf("refusing git deploy: %w", err)
 	}
-	branch := strings.TrimSpace(s.GitBranch)
+	branch := strings.TrimSpace(s.Branch)
 	if branch == "" {
-		branch = strings.TrimSpace(s.Branch)
+		branch = strings.TrimSpace(s.GitBranch)
 	}
 	if branch == "" {
 		branch = "main"
 	}
 	if err := ValidateGitBranch(branch); err != nil {
-		return nil, err
+		return "", "", err
 	}
+	return repoUrl, branch, nil
+}
 
-	tmpDir := filepath.Join(os.TempDir(), "gopod-builds", fmt.Sprintf("%s-%s", s.ID, depID))
-	// Belt-and-braces sink guard: identifiers created before the create-time
-	// validation (or hand-inserted rows) must never escape the build tmpdir
-	// with the pre-clone RemoveAll below.
-	if err := ValidateIdentifier("service id", s.ID); err != nil {
-		return nil, fmt.Errorf("refusing git deploy: %w", err)
-	}
-	_ = os.RemoveAll(tmpDir)
-	if err := os.MkdirAll(tmpDir, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create build temp dir: %w", err)
-	}
-	defer os.RemoveAll(tmpDir)
-
-	// Clone credentials live outside the build context. A Dockerfile that does
-	// `COPY . .` must never be able to bake an SSH private key or askpass helper
-	// into the produced image.
-	secretsDir, err := os.MkdirTemp(filepath.Dir(tmpDir), ".git-secrets-")
+// cloneRepoToDir performs a shallow, authenticated clone (GitHub App installation
+// token, HTTPS credential via GIT_ASKPASS, or SSH key) into targetDir while keeping
+// credentials isolated in secretsDir and redacting secrets from logs.
+func (d *Deployer) cloneRepoToDir(ctx context.Context, s Service, targetDir, secretsDir string, logLine func(string)) (gitCloneOutput, error) {
+	repoUrl, branch, err := resolveGitRepoAndBranch(s)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create git secret dir: %w", err)
+		return gitCloneOutput{StreamLine: logLine}, err
 	}
-	defer os.RemoveAll(secretsDir)
+
+	_ = os.RemoveAll(targetDir)
+	if err := os.MkdirAll(filepath.Dir(targetDir), 0755); err != nil {
+		return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("failed to create build parent dir: %w", err)
+	}
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("failed to create build temp dir: %w", err)
+	}
 
 	cloneURL := repoUrl
 	cloneEnv := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
@@ -72,19 +75,19 @@ func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigg
 	// GitHub App installation token (when repository is connected via GitHub App)
 	if s.GithubAppID != "" && isHTTPSRepoURL(repoUrl) {
 		if d.githubAppTokenProvider == nil {
-			return nil, errors.New("github app token provider is not configured")
+			return gitCloneOutput{StreamLine: logLine}, errors.New("github app token provider is not configured")
 		}
 		tok, err := d.githubAppTokenProvider.GetCloneToken(ctx, s.GithubAppID)
 		if err != nil || strings.TrimSpace(tok) == "" {
-			return nil, fmt.Errorf("mint github app token: %w", err)
+			return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("mint github app token: %w", err)
 		}
 		askpassPath := filepath.Join(secretsDir, ".git-askpass-ghapp")
 		if err := os.WriteFile(askpassPath, []byte("#!/bin/sh\nprintf '%s\\n' \"$GOPOD_GIT_ASKPASS_TOKEN\"\n"), 0700); err != nil {
-			return nil, fmt.Errorf("write git askpass helper: %w", err)
+			return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("write git askpass helper: %w", err)
 		}
 		cloneURL, err = withGitUsername(repoUrl, "x-access-token")
 		if err != nil {
-			return nil, fmt.Errorf("prepare authenticated GitHub App clone URL: %w", err)
+			return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("prepare authenticated GitHub App clone URL: %w", err)
 		}
 		cloneEnv = append(cloneEnv,
 			"GIT_ASKPASS="+askpassPath,
@@ -99,22 +102,22 @@ func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigg
 			logLine("⚠️ Git access token applies to HTTPS repositories only; continuing with the configured SSH key")
 		} else {
 			if d.gitTokenProvider == nil {
-				return nil, errors.New("git credential provider is not configured")
+				return gitCloneOutput{StreamLine: logLine}, errors.New("git credential provider is not configured")
 			}
 			cred, err := d.gitTokenProvider.GetGitToken(ctx, s.GitCredentialID)
 			if err != nil || cred == nil {
 				if err == nil {
 					err = ErrGitCredentialMissing
 				}
-				return nil, fmt.Errorf("load git credential %s: %w", s.GitCredentialID, err)
+				return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("load git credential %s: %w", s.GitCredentialID, err)
 			}
 			askpassPath := filepath.Join(secretsDir, ".git-askpass")
 			if err := os.WriteFile(askpassPath, []byte("#!/bin/sh\nprintf '%s\\n' \"$GOPOD_GIT_ASKPASS_TOKEN\"\n"), 0700); err != nil {
-				return nil, fmt.Errorf("write git askpass helper: %w", err)
+				return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("write git askpass helper: %w", err)
 			}
 			cloneURL, err = withGitUsername(repoUrl, gitCredentialUsername(cred))
 			if err != nil {
-				return nil, fmt.Errorf("prepare authenticated clone URL: %w", err)
+				return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("prepare authenticated clone URL: %w", err)
 			}
 			cloneEnv = append(cloneEnv,
 				"GIT_ASKPASS="+askpassPath,
@@ -131,25 +134,25 @@ func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigg
 	var sshKeyFile string
 	if s.SSHKeyID != "" {
 		if d.sshKeyProvider == nil {
-			return nil, errors.New("ssh key provider is not configured")
+			return gitCloneOutput{StreamLine: logLine}, errors.New("ssh key provider is not configured")
 		}
 		privKey, err := d.sshKeyProvider.GetPrivateKey(ctx, s.SSHKeyID)
 		if err != nil {
-			return nil, fmt.Errorf("load ssh key %s: %w", s.SSHKeyID, err)
+			return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("load ssh key %s: %w", s.SSHKeyID, err)
 		}
 		if strings.TrimSpace(privKey) == "" {
-			return nil, fmt.Errorf("ssh key %s is empty", s.SSHKeyID)
+			return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("ssh key %s is empty", s.SSHKeyID)
 		}
 		keyPath := filepath.Join(secretsDir, "deploy_id_ed25519")
 		if err := os.WriteFile(keyPath, []byte(strings.TrimSpace(privKey)+"\n"), 0600); err != nil {
-			return nil, fmt.Errorf("write ssh key: %w", err)
+			return gitCloneOutput{StreamLine: logLine}, fmt.Errorf("write ssh key: %w", err)
 		}
 		sshKeyFile = keyPath
 	}
 
 	safeRepoURL := redactCloneURL(repoUrl)
 	logLine(fmt.Sprintf("📥 Cloning %s (branch: %s)...", safeRepoURL, branch))
-	cloneCmd := exec.CommandContext(ctx, "git", "clone", "--depth", "1", "-b", branch, "--", cloneURL, tmpDir)
+	cloneCmd := exec.CommandContext(ctx, "git", "clone", "--depth", "1", "-b", branch, "--", cloneURL, targetDir)
 	if sshKeyFile != "" {
 		cloneEnv = append(cloneEnv, fmt.Sprintf("GIT_SSH_COMMAND=ssh -i %s -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new", sshKeyFile))
 	}
@@ -164,24 +167,63 @@ func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigg
 	stderr, _ := cloneCmd.StderrPipe()
 	if err := cloneCmd.Start(); err != nil {
 		logLine(fmt.Sprintf("❌ Git clone start failed: %v", err))
-		return nil, err
+		return gitCloneOutput{StreamLine: streamLine}, err
 	}
 	d.streamPipes(stdout, stderr, streamLine)
 	if err := cloneCmd.Wait(); err != nil {
 		logLine(fmt.Sprintf("❌ Git clone failed: %v", err))
-		return nil, err
+		return gitCloneOutput{StreamLine: streamLine}, err
 	}
 
-	// Extract real Git commit SHA, message, and author
 	commitHash := ""
 	commitMsg := ""
-	if out, err := exec.CommandContext(ctx, "git", "-C", tmpDir, "rev-parse", "--short", "HEAD").Output(); err == nil {
+	if out, err := exec.CommandContext(ctx, "git", "-C", targetDir, "rev-parse", "--short", "HEAD").Output(); err == nil {
 		commitHash = strings.TrimSpace(string(out))
 	}
-	if out, err := exec.CommandContext(ctx, "git", "-C", tmpDir, "log", "-1", "--pretty=%s").Output(); err == nil {
+	if out, err := exec.CommandContext(ctx, "git", "-C", targetDir, "log", "-1", "--pretty=%s").Output(); err == nil {
 		commitMsg = strings.TrimSpace(string(out))
 	}
 	logLine(fmt.Sprintf("📌 Git HEAD: %s (%s)", commitHash, commitMsg))
+	return gitCloneOutput{
+		CommitHash: commitHash,
+		CommitMsg:  commitMsg,
+		StreamLine: streamLine,
+	}, nil
+}
+
+// deployGit clones repository, builds image with Podman, and starts container.
+func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigger string, logLine func(string)) (*DeployResult, error) {
+	containerName := s.ID
+	if containerName == "" {
+		containerName = GenerateContainerName(s.ProjectID, s.Name)
+	}
+
+	// Belt-and-braces sink guard: identifiers created before the create-time
+	// validation (or hand-inserted rows) must never escape the build tmpdir
+	// with the pre-clone RemoveAll below.
+	if err := ValidateIdentifier("service id", s.ID); err != nil {
+		return nil, fmt.Errorf("refusing git deploy: %w", err)
+	}
+	tmpDir := filepath.Join(os.TempDir(), "gopod-builds", fmt.Sprintf("%s-%s", s.ID, depID))
+	_ = os.MkdirAll(filepath.Dir(tmpDir), 0755)
+	defer os.RemoveAll(tmpDir)
+
+	// Clone credentials live outside the build context. A Dockerfile that does
+	// `COPY . .` must never be able to bake an SSH private key or askpass helper
+	// into the produced image.
+	secretsDir, err := os.MkdirTemp(filepath.Dir(tmpDir), ".git-secrets-")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create git secret dir: %w", err)
+	}
+	defer os.RemoveAll(secretsDir)
+
+	cloneOut, err := d.cloneRepoToDir(ctx, s, tmpDir, secretsDir, logLine)
+	if err != nil {
+		return nil, err
+	}
+	commitHash := cloneOut.CommitHash
+	commitMsg := cloneOut.CommitMsg
+	streamLine := cloneOut.StreamLine
 	result := gitResult(commitHash, commitMsg)
 
 	projSlug := strings.ToLower(SanitizeQuadletSlug(s.ProjectID))

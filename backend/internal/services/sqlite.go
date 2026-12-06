@@ -21,7 +21,7 @@ func NewSQLiteRepository(db *sql.DB) *SQLiteRepository {
 	return &SQLiteRepository{db: db}
 }
 
-const serviceSelectCols = "id, project_id, name, type, status, source, branch, image, port, COALESCE(host_port, 0), COALESCE(host_ip, ''), cpu_limit, memory_limit, restart_policy, description, quadlet_config, compose_yaml, k8s_yaml, runtime_target, in_pod, webhook_token, git_repo, git_branch, dockerfile_path, ssh_key_id, COALESCE(git_credential_id, ''), COALESCE(build_args, '[]'), COALESCE(webhook_provider, ''), COALESCE(webhook_secret, ''), COALESCE(source_type, 'git'), COALESCE(build_type, 'dockerfile'), COALESCE(build_path, '/'), COALESCE(publish_dir, 'dist'), COALESCE(install_cmd, ''), COALESCE(build_cmd, ''), COALESCE(start_cmd, ''), COALESCE(spa_output, 0), COALESCE(github_app_id, ''), COALESCE(github_owner, ''), COALESCE(github_repo, ''), COALESCE(pod_id, ''), COALESCE(registry_id, ''), COALESCE(auto_deploy, 1), COALESCE(watch_paths, ''), COALESCE(command, ''), COALESCE(entrypoint, ''), env_vars, COALESCE(advanced, '{}'), created_at"
+const serviceSelectCols = "id, project_id, name, type, status, source, branch, image, port, COALESCE(host_port, 0), COALESCE(host_ip, ''), cpu_limit, memory_limit, restart_policy, description, quadlet_config, compose_yaml, COALESCE(compose_path, 'docker-compose.yml'), k8s_yaml, runtime_target, in_pod, COALESCE(restrict_privileged, 0), webhook_token, git_repo, git_branch, dockerfile_path, ssh_key_id, COALESCE(git_credential_id, ''), COALESCE(build_args, '[]'), COALESCE(webhook_provider, ''), COALESCE(webhook_secret, ''), COALESCE(source_type, 'git'), COALESCE(build_type, 'dockerfile'), COALESCE(build_path, '/'), COALESCE(publish_dir, 'dist'), COALESCE(install_cmd, ''), COALESCE(build_cmd, ''), COALESCE(start_cmd, ''), COALESCE(spa_output, 0), COALESCE(github_app_id, ''), COALESCE(github_owner, ''), COALESCE(github_repo, ''), COALESCE(pod_id, ''), COALESCE(registry_id, ''), COALESCE(auto_deploy, 1), COALESCE(watch_paths, ''), COALESCE(command, ''), COALESCE(entrypoint, ''), env_vars, COALESCE(advanced, '{}'), created_at"
 
 // hydrateService decodes the encrypted and JSON-backed service columns.
 func hydrateService(s *Service, envJSON, advJSON, buildArgsJSON, webhookSecretEnc string) {
@@ -75,7 +75,7 @@ func (r *SQLiteRepository) List(ctx context.Context, projectID string) ([]Servic
 		if err := rows.Scan(
 			&s.ID, &s.ProjectID, &s.Name, &s.Type, &s.Status, &s.Source, &s.Branch, &s.Image,
 			&s.Port, &s.HostPort, &s.HostIP, &s.CPULimit, &s.MemoryLimit, &s.RestartPolicy, &s.Description,
-			&s.QuadletConfig, &s.ComposeYaml, &s.K8sYaml, &s.RuntimeTarget, &s.InPod, &s.WebhookToken,
+			&s.QuadletConfig, &s.ComposeYaml, &s.ComposePath, &s.K8sYaml, &s.RuntimeTarget, &s.InPod, &s.RestrictPrivileged, &s.WebhookToken,
 			&s.GitRepo, &s.GitBranch, &s.DockerfilePath, &s.SSHKeyID, &s.GitCredentialID, &buildArgsJSON,
 			&s.WebhookProvider, &webhookSecretEnc, &s.SourceType, &s.BuildType,
 			&s.BuildPath, &s.PublishDir, &s.InstallCmd, &s.BuildCmd, &s.StartCmd, &s.SPAOutput,
@@ -103,7 +103,7 @@ func (r *SQLiteRepository) Get(ctx context.Context, id string) (*Service, error)
 		Scan(
 			&s.ID, &s.ProjectID, &s.Name, &s.Type, &s.Status, &s.Source, &s.Branch, &s.Image,
 			&s.Port, &s.HostPort, &s.HostIP, &s.CPULimit, &s.MemoryLimit, &s.RestartPolicy, &s.Description,
-			&s.QuadletConfig, &s.ComposeYaml, &s.K8sYaml, &s.RuntimeTarget, &s.InPod, &s.WebhookToken,
+			&s.QuadletConfig, &s.ComposeYaml, &s.ComposePath, &s.K8sYaml, &s.RuntimeTarget, &s.InPod, &s.RestrictPrivileged, &s.WebhookToken,
 			&s.GitRepo, &s.GitBranch, &s.DockerfilePath, &s.SSHKeyID, &s.GitCredentialID, &buildArgsJSON,
 			&s.WebhookProvider, &webhookSecretEnc, &s.SourceType, &s.BuildType,
 			&s.BuildPath, &s.PublishDir, &s.InstallCmd, &s.BuildCmd, &s.StartCmd, &s.SPAOutput,
@@ -172,15 +172,15 @@ func (r *SQLiteRepository) Create(ctx context.Context, s Service) error {
 		`INSERT INTO services (
 			id, project_id, name, type, status, source, branch, image, port, host_port, host_ip,
 			cpu_limit, memory_limit, restart_policy, description, quadlet_config,
-			compose_yaml, k8s_yaml, runtime_target, in_pod, webhook_token, git_repo,
+			compose_yaml, compose_path, k8s_yaml, runtime_target, in_pod, restrict_privileged, webhook_token, git_repo,
 			git_branch, dockerfile_path, ssh_key_id, git_credential_id, build_args,
 			webhook_provider, webhook_secret, source_type, build_type, build_path,
 			publish_dir, install_cmd, build_cmd, start_cmd, spa_output, github_app_id, github_owner, github_repo,
 			pod_id, registry_id, auto_deploy, watch_paths, command, entrypoint, env_vars, advanced, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, s.ProjectID, s.Name, s.Type, s.Status, s.Source, s.Branch, s.Image, s.Port, s.HostPort, s.HostIP,
 		s.CPULimit, s.MemoryLimit, s.RestartPolicy, s.Description, s.QuadletConfig,
-		s.ComposeYaml, s.K8sYaml, s.RuntimeTarget, s.InPod, s.WebhookToken, s.GitRepo,
+		s.ComposeYaml, s.ComposePath, s.K8sYaml, s.RuntimeTarget, s.InPod, s.RestrictPrivileged, s.WebhookToken, s.GitRepo,
 		s.GitBranch, s.DockerfilePath, s.SSHKeyID, s.GitCredentialID, buildArgsJSON,
 		s.WebhookProvider, encWebhookSecret, s.SourceType, s.BuildType, s.BuildPath,
 		s.PublishDir, s.InstallCmd, s.BuildCmd, s.StartCmd, s.SPAOutput, s.GithubAppID, s.GithubOwner, s.GithubRepo,
@@ -242,8 +242,8 @@ func (r *SQLiteRepository) Update(ctx context.Context, s Service) error {
 		`UPDATE services SET
 			name = ?, type = ?, status = ?, source = ?, branch = ?, image = ?,
 			port = ?, host_port = ?, host_ip = ?, cpu_limit = ?, memory_limit = ?, restart_policy = ?,
-			description = ?, quadlet_config = ?, compose_yaml = ?, k8s_yaml = ?,
-			runtime_target = ?, in_pod = ?, webhook_token = COALESCE(NULLIF(webhook_token, ''), ?),
+			description = ?, quadlet_config = ?, compose_yaml = ?, compose_path = ?, k8s_yaml = ?,
+			runtime_target = ?, in_pod = ?, restrict_privileged = ?, webhook_token = COALESCE(NULLIF(webhook_token, ''), ?),
 			git_repo = ?, git_branch = ?, dockerfile_path = ?, ssh_key_id = ?,
 			git_credential_id = ?, build_args = ?, webhook_provider = ?,
 			webhook_secret = COALESCE(NULLIF(webhook_secret, ''), ?),
@@ -255,8 +255,8 @@ func (r *SQLiteRepository) Update(ctx context.Context, s Service) error {
 		WHERE id = ?`,
 		s.Name, s.Type, s.Status, s.Source, s.Branch, s.Image,
 		s.Port, s.HostPort, s.HostIP, s.CPULimit, s.MemoryLimit, s.RestartPolicy,
-		s.Description, s.QuadletConfig, s.ComposeYaml, s.K8sYaml,
-		s.RuntimeTarget, s.InPod, s.WebhookToken, s.GitRepo, s.GitBranch,
+		s.Description, s.QuadletConfig, s.ComposeYaml, s.ComposePath, s.K8sYaml,
+		s.RuntimeTarget, s.InPod, s.RestrictPrivileged, s.WebhookToken, s.GitRepo, s.GitBranch,
 		s.DockerfilePath, s.SSHKeyID, s.GitCredentialID, buildArgsJSON, s.WebhookProvider,
 		encWebhookSecret, s.SourceType, s.BuildType, s.BuildPath,
 		s.PublishDir, s.InstallCmd, s.BuildCmd, s.StartCmd, s.SPAOutput,
@@ -315,7 +315,7 @@ func (r *SQLiteRepository) GetByWebhookToken(ctx context.Context, token string) 
 		Scan(
 			&s.ID, &s.ProjectID, &s.Name, &s.Type, &s.Status, &s.Source, &s.Branch, &s.Image,
 			&s.Port, &s.HostPort, &s.HostIP, &s.CPULimit, &s.MemoryLimit, &s.RestartPolicy, &s.Description,
-			&s.QuadletConfig, &s.ComposeYaml, &s.K8sYaml, &s.RuntimeTarget, &s.InPod, &s.WebhookToken,
+			&s.QuadletConfig, &s.ComposeYaml, &s.ComposePath, &s.K8sYaml, &s.RuntimeTarget, &s.InPod, &s.RestrictPrivileged, &s.WebhookToken,
 			&s.GitRepo, &s.GitBranch, &s.DockerfilePath, &s.SSHKeyID, &s.GitCredentialID, &buildArgsJSON,
 			&s.WebhookProvider, &webhookSecretEnc, &s.SourceType, &s.BuildType,
 			&s.BuildPath, &s.PublishDir, &s.InstallCmd, &s.BuildCmd, &s.StartCmd, &s.SPAOutput,
@@ -442,4 +442,24 @@ func (r *SQLiteRepository) ListRunningDeployments(ctx context.Context, serviceID
 		list = []Deployment{}
 	}
 	return list, rows.Err()
+}
+
+func (r *SQLiteRepository) DeleteDeployment(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, "DELETE FROM deployments WHERE id = ?", id)
+	return err
+}
+
+func (r *SQLiteRepository) ClearServiceDeployments(ctx context.Context, serviceID, keepDeploymentID string) error {
+	if strings.TrimSpace(keepDeploymentID) != "" {
+		_, err := r.db.ExecContext(ctx,
+			"DELETE FROM deployments WHERE service_id = ? AND id != ? AND status NOT IN ('building', 'deploying')",
+			serviceID, keepDeploymentID,
+		)
+		return err
+	}
+	_, err := r.db.ExecContext(ctx,
+		"DELETE FROM deployments WHERE service_id = ? AND status NOT IN ('building', 'deploying')",
+		serviceID,
+	)
+	return err
 }

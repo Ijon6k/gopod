@@ -158,4 +158,11 @@ func TestContainerBindsHostPort(t *testing.T) {
 			t.Fatalf("containerBindsHostPort(%q, %d) = %v, want %v", tc.ports, tc.hostPort, got, tc.want)
 		}
 	}
+
+	// Internal databases and stateful volume services must use stop-then-create
+	// even when HostPort == 0 so volume file locks do not crash replacement.
+	dbPredecessor := []podman.ContainerItem{{ID: "db-1", State: "running", Labels: map[string]string{"io.gopod.service": "db-svc"}}}
+	if plan := selectRedeployPlan(Service{ID: "db-svc", Type: "database"}, dbPredecessor, "db-svc", nil); plan.mode != redeployStopThenCreate {
+		t.Fatalf("database redeploy must be stop-then-create, got %q", plan.mode)
+	}
 }

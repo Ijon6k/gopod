@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"net"
@@ -480,7 +481,7 @@ func (s *Service) sendProvider(ctx context.Context, provider string, cfg Channel
 
 	case "telegram":
 		var b strings.Builder
-		fmt.Fprintf(&b, "*%s*\n%s", title, message)
+		fmt.Fprintf(&b, "<b>%s</b>\n%s", html.EscapeString(title), html.EscapeString(message))
 		keys := make([]string, 0, len(fields))
 		for k := range fields {
 			keys = append(keys, k)
@@ -488,14 +489,14 @@ func (s *Service) sendProvider(ctx context.Context, provider string, cfg Channel
 		sort.Strings(keys)
 		for _, k := range keys {
 			if strings.TrimSpace(fields[k]) != "" {
-				fmt.Fprintf(&b, "\n• %s: `%s`", k, fields[k])
+				fmt.Fprintf(&b, "\n• %s: <code>%s</code>", html.EscapeString(k), html.EscapeString(fields[k]))
 			}
 		}
 		endpoint := fmt.Sprintf("%s/bot%s/sendMessage", strings.TrimRight(s.telegramAPIBase, "/"), cfg.BotToken)
 		payload := map[string]any{
 			"chat_id":    cfg.ChatID,
 			"text":       b.String(),
-			"parse_mode": "Markdown",
+			"parse_mode": "HTML",
 		}
 		return s.postJSON(ctx, endpoint, payload)
 

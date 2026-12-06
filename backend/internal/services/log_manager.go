@@ -85,6 +85,15 @@ func (m *LogManager) CloseLog(deploymentID string) {
 	}
 }
 
+// RemoveLog closes any active writer and deletes the deployment's persisted log file.
+func (m *LogManager) RemoveLog(deploymentID string) {
+	if !ValidDeploymentLogID(deploymentID) {
+		return
+	}
+	m.CloseLog(deploymentID)
+	_ = os.Remove(filepath.Join(m.baseDir, deploymentID+".log"))
+}
+
 // LogLine writes a single log line to disk with timestamp and broadcasts to live listeners.
 func (m *LogManager) LogLine(deploymentID, line string) {
 	timeStr := time.Now().Format("15:04:05")

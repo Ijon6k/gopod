@@ -88,8 +88,12 @@
 		dataStore.cancelDeployment(dep.id);
 	}
 
-	function handleDelete(dep: Deployment) {
-		dataStore.deleteDeployment(dep.id);
+	async function handleDelete(dep: Deployment) {
+		try {
+			await dataStore.deleteDeployment(dep.id);
+		} catch (err) {
+			console.error('Delete deployment failed:', err);
+		}
 	}
 </script>
 

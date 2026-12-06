@@ -27,10 +27,21 @@
 	const existingCreds = $derived(extractDatabaseCredentials(service));
 
 	let selectedEngineId = $state<DatabaseEngine>('postgres');
+	let syncedFromServiceId = $state('');
 
 	$effect(() => {
-		if (service.image && existingCreds.engine) {
+		if (service.id !== syncedFromServiceId && service.image && existingCreds.engine) {
+			syncedFromServiceId = service.id;
 			selectedEngineId = existingCreds.engine;
+			const def = DATABASE_ENGINES.find((e) => e.id === existingCreds.engine);
+			if (def) {
+				selectedTag = existingCreds.image || def.popularTags[0] || def.defaultImage;
+				if (existingCreds.engine === 'custom') customImageInput = existingCreds.image;
+				dbUser = existingCreds.user || def.defaultUser;
+				dbName = existingCreds.databaseName || def.defaultDbName;
+				internalPortInput = String(existingCreds.port || def.defaultPort);
+				storagePathInput = def.defaultStoragePath;
+			}
 		}
 	});
 

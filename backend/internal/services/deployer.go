@@ -41,12 +41,13 @@ type RegistryProvider interface {
 
 // DeployResult holds metadata about a completed deployment.
 type DeployResult struct {
-	ContainerName string
-	CommitHash    string
-	CommitMessage string
-	Image         string
-	Version       string
-	PodRecreated  bool
+	ContainerName     string
+	CommitHash        string
+	CommitMessage     string
+	Image             string
+	Version           string
+	PodRecreated      bool
+	SyncedComposeYaml string
 }
 
 // Deployer manages container lifecycle, rolling updates, compose stacks, and source builds.
@@ -59,6 +60,7 @@ type Deployer struct {
 	logManager             *LogManager
 	dataDir                string
 	repo                   Repository
+	buildkitMu             sync.Mutex
 
 	// Optional overrides used in unit tests for readiness gating.
 	readinessInspectFn    func(ctx context.Context, idOrName string) (*podman.ContainerInspectState, error)

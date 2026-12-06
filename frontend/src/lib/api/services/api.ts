@@ -102,6 +102,29 @@ export const servicesApi = {
 		return res.data;
 	},
 
+	async deleteDeployment(id: string): Promise<void> {
+		await apiClient.delete(`/deployments/${id}`);
+	},
+
+	async clearDeployments(serviceId: string, keepActive = true): Promise<void> {
+		await apiClient.delete(`/services/${serviceId}/deployments`, {
+			params: { keepActive: keepActive ? 'true' : 'false' }
+		});
+	},
+
+	async uploadDropArchive(
+		serviceId: string,
+		file: File
+	): Promise<{ filesCount: number; directory: string }> {
+		const formData = new FormData();
+		formData.append('file', file);
+		const res = await apiClient.post<{ filesCount: number; directory: string }>(
+			`/services/${serviceId}/drop-upload`,
+			formData
+		);
+		return res.data;
+	},
+
 	getWebhookUrl(token: string): string {
 		if (typeof window === 'undefined') return `/api/deploy/webhook/${token}`;
 		return `${window.location.protocol}//${window.location.host}/api/deploy/webhook/${token}`;
@@ -155,7 +178,7 @@ export const servicesApi = {
 			}
 		};
 		apiClient
-			.get<{ grant: string }>('/auth/stream-grant')
+			.post<{ grant: string }>('/auth/stream-grant')
 			.then((res) => connect(res.data?.grant))
 			.catch(() => connect());
 		return () => {
@@ -207,6 +230,11 @@ export const servicesApi = {
 
 	async ungroupFromPod(id: string): Promise<Service> {
 		const res = await apiClient.post<Service>(`/services/${id}/ungroup-pod`);
+		return res.data;
+	},
+
+	async syncCompose(id: string): Promise<Service> {
+		const res = await apiClient.post<Service>(`/services/${id}/compose/sync`);
 		return res.data;
 	}
 };

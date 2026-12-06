@@ -223,6 +223,13 @@ func (s *WorkloadService) CreateService(ctx context.Context, svc Service) (*Serv
 			return nil, err
 		}
 	}
+	if strings.TrimSpace(svc.ComposePath) != "" {
+		cleanPath, err := validateComposeRelPath(svc.ComposePath)
+		if err != nil {
+			return nil, err
+		}
+		svc.ComposePath = cleanPath
+	}
 
 	if strings.TrimSpace(svc.ComposeYaml) != "" {
 		var raw map[string]interface{}
@@ -522,6 +529,26 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 			return err
 		}
 	}
+	if strings.TrimSpace(svc.ComposePath) != "" {
+		cleanPath, err := validateComposeRelPath(svc.ComposePath)
+		if err != nil {
+			return err
+		}
+		svc.ComposePath = cleanPath
+	}
+
+	// Keep legacy GitRepo / GitBranch columns synchronized with UI edits to Source / Branch
+	// so GitHub App webhook matching and push branch filters stay consistent.
+	if st := strings.ToLower(strings.TrimSpace(svc.SourceType)); st == "compose" || st == "raw" || st == "image" || st == "drop" || st == "pod" {
+		svc.GitRepo = ""
+	} else {
+		if src := strings.TrimSpace(svc.Source); src != "" && ValidateGitURL(src) == nil {
+			svc.GitRepo = src
+		}
+		if br := strings.TrimSpace(svc.Branch); br != "" {
+			svc.GitBranch = br
+		}
+	}
 
 	if strings.TrimSpace(svc.ComposeYaml) != "" {
 		var raw map[string]interface{}
@@ -546,19 +573,26 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 	// not make the repository preserve the old blob: the user may have entered
 	// a full replacement list (the UI round-trips the flag from GET).
 	svc.EnvDecryptionError = false
+
+	// Validate Quadlet unit files BEFORE persisting to SQLite so malformed unit
+	// configs are rejected without leaving broken state stored in DB.
+	var quadletFiles map[string]string
+	if (svc.Type == "quadlet" || svc.RuntimeTarget == "quadlet" || strings.TrimSpace(svc.QuadletConfig) != "") && s.deployer != nil {
+		cleanName := QuadletUnitName(svc)
+		content := s.deployer.prepareQuadletContent(ctx, svc, cleanName)
+		quadletFiles = SplitQuadletUnits(content, cleanName)
+		if valid, dryOut, vErr := ValidateQuadletFiles(quadletFiles); !valid || vErr != nil {
+			return fmt.Errorf("invalid quadlet configuration: %v (%s)", vErr, strings.TrimSpace(dryOut))
+		}
+	}
+
 	if err := s.repo.Update(ctx, svc); err != nil {
 		return err
 	}
 
 	// Real Quadlet unit compilation to disk and systemd daemon-reload
-	if (svc.Type == "quadlet" || svc.RuntimeTarget == "quadlet" || strings.TrimSpace(svc.QuadletConfig) != "") && s.deployer != nil {
-		cleanName := QuadletUnitName(svc)
-		content := s.deployer.prepareQuadletContent(ctx, svc, cleanName)
-		files := SplitQuadletUnits(content, cleanName)
-
-		if valid, dryOut, vErr := ValidateQuadletFiles(files); !valid || vErr != nil {
-			return fmt.Errorf("invalid quadlet configuration: %v (%s)", vErr, strings.TrimSpace(dryOut))
-		}
+	if len(quadletFiles) > 0 && s.deployer != nil {
+		files := quadletFiles
 
 		quadletDir := filepath.Join(s.deployer.dataDir, "quadlets")
 		_ = os.MkdirAll(quadletDir, 0755)
@@ -617,7 +651,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 					}
 				}
 				if len(restartUnits) == 0 {
-					restartUnits = append(restartUnits, fmt.Sprintf("%s.service", cleanName))
+					restartUnits = append(restartUnits, fmt.Sprintf("%s.service", QuadletUnitName(svc)))
 				}
 				for _, u := range restartUnits {
 					_, _ = s.deployer.systemctlUser(ctx, "restart", u)
@@ -633,6 +667,54 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		fmt.Sprintf("Service '%s' updated (type=%s)", svc.Name, svc.Type), "127.0.0.1")
 
 	return nil
+}
+
+// SyncComposeFromGit clones the service's configured Git repository, validates
+// and loads the Compose file at ComposePath, and persists the synced YAML snapshot
+// so stack inspection, Domains, and Quadlet promotion work immediately.
+func (s *WorkloadService) SyncComposeFromGit(ctx context.Context, serviceID string) (*Service, error) {
+	if s.repo == nil || s.deployer == nil {
+		return nil, errors.New("service manager not initialized")
+	}
+	syncLockID := fmt.Sprintf("compose-sync-%d", time.Now().UnixNano())
+	if holder := s.tryAcquireDeploy(serviceID, syncLockID); holder != "" {
+		return nil, fmt.Errorf("%w: deployment %s is still running for this service", ErrDeployInProgress, holder)
+	}
+	defer s.releaseDeploy(serviceID, syncLockID)
+
+	svc, err := s.repo.Get(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	if svc == nil {
+		return nil, errors.New("service not found")
+	}
+	if svc.Type != "compose" {
+		return nil, errors.New("compose sync is only valid for compose services")
+	}
+	if !isGitCompose(*svc) {
+		return nil, errors.New("service is configured for inline YAML, not a Git repository")
+	}
+
+	tmpSyncDir, mkErr := os.MkdirTemp(os.TempDir(), "gopod-compose-sync-*")
+	if mkErr != nil {
+		return nil, fmt.Errorf("create compose sync temp dir: %w", mkErr)
+	}
+	defer os.RemoveAll(tmpSyncDir)
+
+	workingDir, rawYAML, _, _, err := s.deployer.fetchComposeFromGitToDir(ctx, *svc, tmpSyncDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateOrPrepareComposeVolumes(workingDir, rawYAML, false, nil); err != nil {
+		return nil, err
+	}
+
+	svc.ComposeYaml = rawYAML
+	if err := s.repo.Update(ctx, *svc); err != nil {
+		return nil, err
+	}
+	return svc, nil
 }
 
 // DeleteService removes a service, stopping and tearing down all running workloads.
@@ -1029,9 +1111,15 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 		}
 	}
 
+	groupDepID := fmt.Sprintf("group-pod-%d", time.Now().UnixNano())
+	if holder := s.tryAcquireDeploy(svc.ID, groupDepID); holder != "" {
+		return nil, fmt.Errorf("%w: deployment %s is still running for this service", ErrDeployInProgress, holder)
+	}
+	defer s.releaseDeploy(svc.ID, groupDepID)
+
 	if s.deployer != nil && s.deployer.podmanClient != nil {
-		// Ensure pod exists before placing container inside it
-		if _, err := s.deployer.podmanClient.InspectPod(ctx, cleanPodName); err != nil {
+		// Ensure pod exists before placing container inside it, and verify same-project ownership.
+		if existingPod, err := s.deployer.podmanClient.InspectPod(ctx, cleanPodName); err != nil {
 			log.Printf("[GroupPod] Resolved target pod '%s' for service '%s' (requested %q); auto-creating with ports %v...", cleanPodName, svc.Name, podName, podPorts)
 			_, err := s.deployer.podmanClient.CreatePod(ctx, podman.CreatePodOptions{
 				Name:    cleanPodName,
@@ -1041,16 +1129,25 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 					"io.gopod.project": svc.ProjectID,
 				},
 			})
-			if err != nil && !strings.Contains(err.Error(), "already exists") {
-				return nil, fmt.Errorf("failed to create pod: %w", err)
+			if err != nil {
+				if strings.Contains(err.Error(), "already exists") {
+					if existingPod, inspectErr := s.deployer.podmanClient.InspectPod(ctx, cleanPodName); inspectErr != nil || existingPod == nil || existingPod.Labels["io.gopod.project"] != svc.ProjectID {
+						return nil, fmt.Errorf("pod %q belongs to another project or is unmanaged", cleanPodName)
+					}
+				} else {
+					return nil, fmt.Errorf("failed to create pod: %w", err)
+				}
 			}
 			activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "pod.autocreate",
 				fmt.Sprintf("Pod '%s' auto-created with ports %v for group-pod of '%s'", cleanPodName, podPorts, svc.Name), map[string]any{"pod": cleanPodName, "ports": podPorts, "service": svc.Name})
+		} else if existingPod == nil || existingPod.Labels["io.gopod.project"] != svc.ProjectID {
+			return nil, fmt.Errorf("pod %q belongs to another project or is unmanaged", cleanPodName)
 		} else {
 			log.Printf("[GroupPod] Resolved target pod '%s' for service '%s' (requested %q); pod exists, joining.", cleanPodName, svc.Name, podName)
 		}
 	}
 
+	origInPod, origPodID, origTarget := svc.InPod, svc.PodID, svc.RuntimeTarget
 	svc.InPod = true
 	svc.PodID = cleanPodName
 	svc.RuntimeTarget = "pod"
@@ -1060,11 +1157,14 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 	}
 
 	if s.deployer != nil {
-		groupDepID := fmt.Sprintf("group-pod-%d", time.Now().Unix())
 		if s.logManager != nil {
 			s.logManager.LogLine(groupDepID, fmt.Sprintf("🔗 Group-into-pod: service '%s' resolved target pod '%s' (requested %q, ports %v).", svc.Name, cleanPodName, podName, podPorts))
 		}
-		_, _ = s.deployer.DeployService(ctx, *svc, groupDepID, "group-pod")
+		if _, depErr := s.deployer.DeployService(ctx, *svc, groupDepID, "group-pod"); depErr != nil {
+			svc.InPod, svc.PodID, svc.RuntimeTarget = origInPod, origPodID, origTarget
+			_ = s.repo.Update(ctx, *svc)
+			return nil, fmt.Errorf("group into pod deploy failed: %w", depErr)
+		}
 		svc.Status = s.deployer.GetRuntimeStatus(ctx, *svc)
 		_ = s.repo.Update(ctx, *svc)
 
@@ -1104,7 +1204,13 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 		return nil, errors.New("service not found")
 	}
 
-	prevPodID := svc.PodID
+	ungroupDepID := fmt.Sprintf("ungroup-pod-%d", time.Now().UnixNano())
+	if holder := s.tryAcquireDeploy(svc.ID, ungroupDepID); holder != "" {
+		return nil, fmt.Errorf("%w: deployment %s is still running for this service", ErrDeployInProgress, holder)
+	}
+	defer s.releaseDeploy(svc.ID, ungroupDepID)
+
+	prevInPod, prevPodID, prevTarget := svc.InPod, svc.PodID, svc.RuntimeTarget
 	svc.InPod = false
 	svc.PodID = ""
 	if svc.RuntimeTarget == "pod" {
@@ -1115,9 +1221,6 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 	}
 
 	// Remove the stale copy from the pod before starting the standalone one.
-	// deployImage's preflight cleanup targets the same candidate names, so a
-	// plain redeploy relocates the container; do an explicit best-effort
-	// removal first for immediate truthfulness.
 	if s.deployer != nil {
 		s.deployer.cleanPreflightConflicts(ctx, *svc, nil)
 		// Refresh parent pod Quadlet artifacts so the ungrouped member unit is removed
@@ -1137,12 +1240,15 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 				}
 			}
 		}
-		ungroupDepID := fmt.Sprintf("ungroup-pod-%d", time.Now().Unix())
 		if s.logManager != nil {
 			s.logManager.LogLine(ungroupDepID, fmt.Sprintf("🔗 Ungroup-from-pod: service '%s' detached to standalone; redeploying outside pod.", svc.Name))
 		}
 		log.Printf("[UngroupPod] Service '%s' detached from pod; redeploying as standalone...", svc.Name)
-		_, _ = s.deployer.DeployService(ctx, *svc, ungroupDepID, "ungroup-pod")
+		if _, depErr := s.deployer.DeployService(ctx, *svc, ungroupDepID, "ungroup-pod"); depErr != nil {
+			svc.InPod, svc.PodID, svc.RuntimeTarget = prevInPod, prevPodID, prevTarget
+			_ = s.repo.Update(ctx, *svc)
+			return nil, fmt.Errorf("ungroup from pod deploy failed: %w", depErr)
+		}
 		svc.Status = s.deployer.GetRuntimeStatus(ctx, *svc)
 		_ = s.repo.Update(ctx, *svc)
 	}

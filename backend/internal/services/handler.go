@@ -48,7 +48,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/services/{id}/stop", h.middleware.RequireAuth(h.handleStop))
 	mux.HandleFunc("POST /api/services/{id}/restart", h.middleware.RequireAuth(h.handleRestart))
 	mux.HandleFunc("GET /api/services/{id}/deployments", h.middleware.RequireAuth(h.handleListDeployments))
+	mux.HandleFunc("DELETE /api/services/{id}/deployments", h.middleware.RequireAuth(h.handleClearDeployments))
 	mux.HandleFunc("GET /api/deployments/{id}", h.middleware.RequireAuth(h.handleGetDeployment))
+	mux.HandleFunc("DELETE /api/deployments/{id}", h.middleware.RequireAuth(h.handleDeleteDeployment))
 	mux.HandleFunc("GET /api/deployments/{id}/logs", h.middleware.RequireAuth(h.handleGetDeploymentLogs))
 	// Streaming clients (EventSource) cannot set an Authorization header and
 	// the URL query token is scoped to exactly these routes.
@@ -70,6 +72,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/services/{id}/drop-upload", h.middleware.RequireAuth(h.handleDropUpload))
 	mux.HandleFunc("POST /api/services/validate-manifest", h.middleware.RequireAuth(h.handleValidateManifest))
 	mux.HandleFunc("POST /api/services/{id}/validate-manifest", h.middleware.RequireAuth(h.handleValidateManifest))
+	mux.HandleFunc("POST /api/services/{id}/compose/sync", h.middleware.RequireAuth(h.handleSyncCompose))
 	mux.HandleFunc("GET /api/system/linger", h.middleware.RequireAdmin(h.handleGetLinger))
 
 	// On-demand secret access. List/get responses never carry secret env
@@ -92,42 +95,46 @@ func (h *Handler) ensureProjectAccess(w http.ResponseWriter, r *http.Request, pr
 	return true
 }
 
-func (h *Handler) rejectPrivilegedNonAdminWorkload(w http.ResponseWriter, r *http.Request, s Service, existing *Service) bool {
-	if h.middleware == nil || h.middleware.IsAdmin(r) {
-		return false
-	}
-	deny := func(reason string) bool {
-		httputil.WriteError(w, http.StatusForbidden, reason)
-		return true
-	}
+func unsafeWorkloadReason(s Service, existing *Service) string {
 	if strings.EqualFold(strings.TrimSpace(s.Type), "quadlet") || strings.EqualFold(strings.TrimSpace(s.RuntimeTarget), "quadlet") {
-		return deny("Administrator privileges required to create or run Quadlet services")
+		return "Administrator privileges required to create or run Quadlet services"
 	}
 	if strings.TrimSpace(s.QuadletConfig) != "" {
 		if existing == nil || !strings.EqualFold(strings.TrimSpace(s.Type), "pod") ||
 			strings.TrimSpace(s.QuadletConfig) != strings.TrimSpace(existing.QuadletConfig) {
-			return deny("Administrator privileges required to configure raw Quadlet units")
+			return "Administrator privileges required to configure raw Quadlet units"
 		}
 	}
 	if s.Advanced != nil {
 		if s.Advanced.Security.Privileged {
-			return deny("Administrator privileges required for privileged containers")
+			return "Administrator privileges required for privileged containers"
 		}
 		if len(s.Advanced.Security.CapAdd) > 0 {
-			return deny("Administrator privileges required to add Linux capabilities")
+			return "Administrator privileges required to add Linux capabilities"
 		}
 		if len(s.Advanced.Runtime.Devices) > 0 {
-			return deny("Administrator privileges required to pass host devices")
+			return "Administrator privileges required to pass host devices"
 		}
 		if strings.EqualFold(strings.TrimSpace(s.Advanced.Runtime.UserNamespace), "host") {
-			return deny("Administrator privileges required for host user namespace")
+			return "Administrator privileges required for host user namespace"
 		}
 	}
 	if k8sContainsUnsafeHostAccess(s.K8sYaml) {
-		return deny("Administrator privileges required for Kubernetes hostPath, host network/PID/IPC, or privileged securityContext")
+		return "Administrator privileges required for Kubernetes hostPath, host network/PID/IPC, or privileged securityContext"
 	}
 	if composeContainsUnsafeDirectives(s.ComposeYaml) {
-		return deny("Administrator privileges required for Compose privileged, host networking/namespaces, capabilities, or devices")
+		return "Administrator privileges required for Compose privileged, host networking/namespaces, capabilities, or devices"
+	}
+	return ""
+}
+
+func (h *Handler) rejectPrivilegedNonAdminWorkload(w http.ResponseWriter, r *http.Request, s Service, existing *Service) bool {
+	if h.middleware == nil || h.middleware.IsAdmin(r) {
+		return false
+	}
+	if reason := unsafeWorkloadReason(s, existing); reason != "" {
+		httputil.WriteError(w, http.StatusForbidden, reason)
+		return true
 	}
 	return false
 }
@@ -208,9 +215,18 @@ func composeContainsUnsafeDirectives(raw string) bool {
 		if priv, ok := svcMap["privileged"].(bool); ok && priv {
 			return true
 		}
-		for _, nsKey := range []string{"network_mode", "pid", "ipc", "userns_mode"} {
-			if mode, ok := svcMap[nsKey].(string); ok && strings.EqualFold(strings.TrimSpace(mode), "host") {
+		if privStr, ok := svcMap["privileged"].(string); ok {
+			t := strings.TrimSpace(privStr)
+			if strings.EqualFold(t, "true") || strings.Contains(t, "$") {
 				return true
+			}
+		}
+		for _, nsKey := range []string{"network_mode", "pid", "ipc", "userns_mode"} {
+			if mode, ok := svcMap[nsKey].(string); ok {
+				t := strings.TrimSpace(mode)
+				if strings.EqualFold(t, "host") || strings.Contains(t, "$") {
+					return true
+				}
 			}
 		}
 		for _, listKey := range []string{"cap_add", "devices"} {
@@ -312,6 +328,7 @@ func (h *Handler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if h.rejectPrivilegedNonAdminWorkload(w, r, s, nil) {
 		return
 	}
+	s.RestrictPrivileged = h.middleware != nil && !h.middleware.IsAdmin(r)
 
 	created, err := h.service.CreateService(r.Context(), s)
 	if err != nil {
@@ -356,6 +373,7 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if h.rejectPrivilegedNonAdminWorkload(w, r, s, existing) {
 		return
 	}
+	s.RestrictPrivileged = h.middleware != nil && !h.middleware.IsAdmin(r)
 
 	if err := h.service.UpdateService(r.Context(), s); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
@@ -454,6 +472,34 @@ func (h *Handler) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, dep)
+}
+
+func (h *Handler) handleDeleteDeployment(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !h.ensurePermission(w, r, auth.PermissionDeployServices) {
+		return
+	}
+	if _, ok := h.ensureDeploymentAccess(w, r, id); !ok {
+		return
+	}
+	if err := h.service.DeleteDeployment(r.Context(), id); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Deployment deleted"})
+}
+
+func (h *Handler) handleClearDeployments(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !h.ensureServicePermission(w, r, id, auth.PermissionDeployServices) {
+		return
+	}
+	keepActive := r.URL.Query().Get("keepActive") != "false"
+	if err := h.service.ClearServiceDeployments(r.Context(), id, keepActive); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Deployment history cleared"})
 }
 
 func (h *Handler) handleGetDeploymentLogs(w http.ResponseWriter, r *http.Request) {
@@ -926,6 +972,19 @@ type gcRunRequest struct {
 	Scope          string   `json:"scope"`
 	IncludeVolumes bool     `json:"includeVolumes"`
 	Volumes        []string `json:"volumes"`
+}
+
+func (h *Handler) handleSyncCompose(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !h.ensureServicePermission(w, r, id, auth.PermissionDeployServices) {
+		return
+	}
+	updated, err := h.service.SyncComposeFromGit(r.Context(), id)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, RedactService(*updated))
 }
 
 // handleRunGC executes one cleanup pass. A run that finds a deployment in

@@ -27,14 +27,14 @@ func NewHandler(service *Service, mw *auth.Middleware) *Handler {
 
 // RegisterRoutes registers GitHub App routes onto the mux.
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/github-apps", h.middleware.RequireAuth(h.handleList))
+	mux.HandleFunc("GET /api/github-apps", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleList))
 	mux.HandleFunc("POST /api/github-apps/manifest", h.middleware.RequireAdmin(h.handleCreateManifest))
 	mux.HandleFunc("GET /api/github-app/callback", h.middleware.RequireAdmin(h.handleManifestCallback))
 	mux.HandleFunc("GET /api/github-app/install-callback", h.middleware.RequireAdmin(h.handleInstallCallback))
 	mux.HandleFunc("POST /api/github-apps/{id}/sync", h.middleware.RequireAdmin(h.handleSync))
 	mux.HandleFunc("DELETE /api/github-apps/{id}", h.middleware.RequireAdmin(h.handleDelete))
-	mux.HandleFunc("GET /api/github-apps/{id}/repositories", h.middleware.RequireAuth(h.handleListRepos))
-	mux.HandleFunc("GET /api/github-apps/{id}/branches", h.middleware.RequireAuth(h.handleListBranches))
+	mux.HandleFunc("GET /api/github-apps/{id}/repositories", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleListRepos))
+	mux.HandleFunc("GET /api/github-apps/{id}/branches", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleListBranches))
 
 	// Public GitHub App webhook receiver (authenticated via X-Hub-Signature-256 HMAC).
 	mux.HandleFunc("POST /api/webhooks/github-app", h.handleWebhook)
@@ -85,12 +85,19 @@ func (h *Handler) handleManifestCallback(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) handleInstallCallback(w http.ResponseWriter, r *http.Request) {
 	instStr := strings.TrimSpace(r.URL.Query().Get("installation_id"))
+	setupAction := strings.TrimSpace(r.URL.Query().Get("setup_action"))
 	instID, _ := strconv.ParseInt(instStr, 10, 64)
-	if instID > 0 {
-		if err := h.service.AttachInstallationByID(r.Context(), instID); err != nil {
-			http.Redirect(w, r, "/credentials?tab=github&error=install_sync_failed", http.StatusFound)
+	if instID <= 0 {
+		if setupAction == "request" {
+			http.Redirect(w, r, "/credentials?tab=github&pending=1", http.StatusFound)
 			return
 		}
+		http.Redirect(w, r, "/credentials?tab=github&error=missing_installation_id", http.StatusFound)
+		return
+	}
+	if err := h.service.AttachInstallationByID(r.Context(), instID); err != nil {
+		http.Redirect(w, r, "/credentials?tab=github&error=install_sync_failed", http.StatusFound)
+		return
 	}
 	http.Redirect(w, r, "/credentials?tab=github&connected=1", http.StatusFound)
 }

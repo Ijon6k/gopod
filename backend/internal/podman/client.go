@@ -172,6 +172,9 @@ func (c *Client) invalidateVersion() {
 // disturb the handshake retry logic. Bounded to healthProbeTimeout so a dead
 // socket cannot stall a health response.
 func (c *Client) Ping() bool {
+	if c == nil || c.httpClient == nil {
+		return false
+	}
 	probeCtx, cancel := context.WithTimeout(context.Background(), healthProbeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, "http://d/_ping", nil)
@@ -199,6 +202,9 @@ func (c *Client) probeVersion() (prefix, ver string, ok bool) {
 }
 
 func (c *Client) ping(url string) (ver, prefix string, found bool) {
+	if c == nil || c.httpClient == nil {
+		return "", "", false
+	}
 	probeCtx, cancel := context.WithTimeout(context.Background(), pingTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, url, nil)

@@ -59,7 +59,7 @@
 			onrestored?.(msg);
 			onclose();
 		} catch (err: any) {
-			toast.add(errorToastOptions(err, 'Restore failed'));
+			toast.add(errorToastOptions('Restore failed', err?.message));
 		} finally {
 			isRestoring = false;
 		}

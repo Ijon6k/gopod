@@ -76,11 +76,10 @@ func (d *Deployer) deployDrop(ctx context.Context, s Service, depID, trigger str
 	}
 	_ = os.Chmod(absDistDir, 0755)
 	if !hasDistMount {
-		s.Advanced.Storage.Volumes = append(s.Advanced.Storage.Volumes, VolumeMountConfig{
-			Source:  hostDistDir,
-			Target:  "/usr/share/nginx/html",
-			Options: "Z",
-		})
+		// Pass the engine-managed static dist directory via internalMounts so
+		// ValidateVolumeMount keeps blocking user-configured /app/data mounts
+		// without rejecting GOPOD's own static drop root.
+		s.internalMounts = append(s.internalMounts, fmt.Sprintf("%s:/usr/share/nginx/html:Z", hostDistDir))
 	}
 
 	res, err := d.deployImage(ctx, s, depID, trigger, logLine)

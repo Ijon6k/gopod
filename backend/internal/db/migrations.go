@@ -306,6 +306,8 @@ func (d *DB) migrate() error {
 		"ALTER TABLE services ADD COLUMN build_args TEXT DEFAULT '[]';",
 		"ALTER TABLE services ADD COLUMN webhook_provider TEXT DEFAULT '';",
 		"ALTER TABLE services ADD COLUMN webhook_secret TEXT DEFAULT '';",
+		"ALTER TABLE services ADD COLUMN compose_path TEXT DEFAULT 'docker-compose.yml';",
+		"ALTER TABLE services ADD COLUMN restrict_privileged BOOLEAN DEFAULT 0;",
 		"ALTER TABLE deployments ADD COLUMN commit_hash TEXT DEFAULT '';",
 		"ALTER TABLE deployments ADD COLUMN commit_message TEXT DEFAULT '';",
 		"ALTER TABLE deployments ADD COLUMN trigger TEXT DEFAULT 'manual';",

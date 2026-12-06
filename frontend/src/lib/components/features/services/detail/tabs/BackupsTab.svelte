@@ -416,7 +416,9 @@
 			{:else}
 				<div class="w-full overflow-x-auto md:overflow-x-visible">
 					<Table class="w-full border-collapse text-left text-xs">
-						<TableHeader class="border-b border-[var(--border)] bg-[var(--bg-table-header)]">
+						<TableHeader
+							class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
+						>
 							<TableRow>
 								<TableHead
 									class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"
@@ -508,7 +510,9 @@
 			{:else}
 				<div class="w-full overflow-x-auto md:overflow-x-visible">
 					<Table class="w-full border-collapse text-left text-xs">
-						<TableHeader class="border-b border-[var(--border)] bg-[var(--bg-table-header)]">
+						<TableHeader
+							class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
+						>
 							<TableRow>
 								<TableHead
 									class="px-3.5 py-2.5 text-[12px] font-semibold text-[var(--text-tertiary)]"

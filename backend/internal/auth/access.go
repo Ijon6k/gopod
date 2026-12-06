@@ -197,17 +197,16 @@ func (a *AccessChecker) SetUserProjects(ctx context.Context, userID string, proj
 	return a.SetUserScopes(ctx, userID, scopes)
 }
 
-func (a *AccessChecker) SetUserScopes(ctx context.Context, userID string, scopes []ProjectScope) error {
-	if a == nil || a.db == nil {
-		return errors.New("access database unavailable")
-	}
+type normalizedUserScope struct {
+	projectID string
+	svcsJSON  string
+}
 
-	// Validate normalized scopes outside write lock first.
-	type normalizedScope struct {
-		projectID string
-		svcsJSON  string
+func (a *AccessChecker) validateUserScopes(ctx context.Context, scopes []ProjectScope) ([]normalizedUserScope, error) {
+	if a == nil || a.db == nil {
+		return nil, errors.New("access database unavailable")
 	}
-	var cleaned []normalizedScope
+	var cleaned []normalizedUserScope
 	seenProj := make(map[string]bool, len(scopes))
 
 	for _, sc := range scopes {
@@ -217,9 +216,9 @@ func (a *AccessChecker) SetUserScopes(ctx context.Context, userID string, scopes
 		}
 		var exists int
 		if err := a.db.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE id = ? LIMIT 1`, pid).Scan(&exists); err == sql.ErrNoRows {
-			return fmt.Errorf("project '%s' does not exist", pid)
+			return nil, fmt.Errorf("project '%s' does not exist", pid)
 		} else if err != nil {
-			return err
+			return nil, err
 		}
 
 		var validSvcs []string
@@ -232,9 +231,9 @@ func (a *AccessChecker) SetUserScopes(ctx context.Context, userID string, scopes
 			var svcExists int
 			err := a.db.QueryRowContext(ctx, `SELECT 1 FROM services WHERE id = ? AND project_id = ? LIMIT 1`, cleanSvc, pid).Scan(&svcExists)
 			if err == sql.ErrNoRows {
-				return fmt.Errorf("service '%s' does not exist in project '%s'", cleanSvc, pid)
+				return nil, fmt.Errorf("service '%s' does not exist in project '%s'", cleanSvc, pid)
 			} else if err != nil {
-				return err
+				return nil, err
 			}
 			seenSvc[cleanSvc] = true
 			validSvcs = append(validSvcs, cleanSvc)
@@ -244,15 +243,13 @@ func (a *AccessChecker) SetUserScopes(ctx context.Context, userID string, scopes
 			svcsBytes = []byte("[]")
 		}
 		seenProj[pid] = true
-		cleaned = append(cleaned, normalizedScope{projectID: pid, svcsJSON: string(svcsBytes)})
+		cleaned = append(cleaned, normalizedUserScope{projectID: pid, svcsJSON: string(svcsBytes)})
 	}
+	return cleaned, nil
+}
 
-	tx, err := a.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
+func applyUserScopesTx(ctx context.Context, tx *sql.Tx, userID string, cleaned []normalizedUserScope) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM project_members WHERE user_id = ?`, userID); err != nil {
-		_ = tx.Rollback()
 		return err
 	}
 	for _, sc := range cleaned {
@@ -260,9 +257,25 @@ func (a *AccessChecker) SetUserScopes(ctx context.Context, userID string, scopes
 			`INSERT OR IGNORE INTO project_members (project_id, user_id, role, service_ids_json) VALUES (?, ?, 'member', ?)`,
 			sc.projectID, userID, sc.svcsJSON,
 		); err != nil {
-			_ = tx.Rollback()
 			return err
 		}
+	}
+	return nil
+}
+
+func (a *AccessChecker) SetUserScopes(ctx context.Context, userID string, scopes []ProjectScope) error {
+	cleaned, err := a.validateUserScopes(ctx, scopes)
+	if err != nil {
+		return err
+	}
+
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := applyUserScopesTx(ctx, tx, userID, cleaned); err != nil {
+		_ = tx.Rollback()
+		return err
 	}
 	return tx.Commit()
 }
@@ -449,13 +462,7 @@ func (a *AccessChecker) UpdateManagedUser(ctx context.Context, actorID, targetID
 		}
 	}
 
-	if _, err := a.db.ExecContext(ctx,
-		`UPDATE users SET name = ?, role = ?, permissions_json = ? WHERE id = ?`,
-		curName, curRole, curPerms.MarshalJSONString(), targetID,
-	); err != nil {
-		return nil, err
-	}
-
+	var passwordHash string
 	passwordChanged := false
 	if req.Password != "" {
 		if len(req.Password) < 8 || len(req.Password) > 128 {
@@ -465,25 +472,53 @@ func (a *AccessChecker) UpdateManagedUser(ctx context.Context, actorID, targetID
 		if herr != nil {
 			return nil, herr
 		}
-		if _, err := a.db.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, string(hash), targetID); err != nil {
-			return nil, err
-		}
+		passwordHash = string(hash)
 		passwordChanged = true
 	}
 
-	if curRole == "admin" {
-		_ = a.SetUserScopes(ctx, targetID, nil)
-	} else if req.ProjectScopes != nil || req.ProjectIDs != nil {
+	var validatedScopes []normalizedUserScope
+	updateScopes := curRole == "admin" || req.ProjectScopes != nil || req.ProjectIDs != nil
+	if curRole != "admin" && (req.ProjectScopes != nil || req.ProjectIDs != nil) {
 		scopes := resolveRequestedScopes(req.ProjectIDs, req.ProjectScopes)
-		if err := a.SetUserScopes(ctx, targetID, scopes); err != nil {
+		var verr error
+		validatedScopes, verr = a.validateUserScopes(ctx, scopes)
+		if verr != nil {
+			return nil, verr
+		}
+	}
+
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE users SET name = ?, role = ?, permissions_json = ? WHERE id = ?`,
+		curName, curRole, curPerms.MarshalJSONString(), targetID,
+	); err != nil {
+		return nil, err
+	}
+	if passwordChanged {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, passwordHash, targetID); err != nil {
+			return nil, err
+		}
+	}
+	if updateScopes {
+		if err := applyUserScopesTx(ctx, tx, targetID, validatedScopes); err != nil {
 			return nil, err
 		}
 	}
 
-	// Revoke active sessions on security-sensitive account changes (OWASP A07)
+	// Revoke active sessions atomically on security-sensitive account changes (OWASP A07)
 	// unless admin is editing their own account's non-credential details.
 	if passwordChanged || ((roleChanged || permsChanged) && targetID != actorID) {
-		_, _ = a.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, targetID)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, targetID); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 
 	users, err := a.ListAdminUsers(ctx)

@@ -215,10 +215,10 @@
 	<LayerCard class="overflow-hidden p-0">
 		<div class="w-full overflow-x-auto md:overflow-x-visible">
 			<Table class="w-full min-w-[700px] text-left">
-				<TableHeader class="sticky top-0 z-20">
-					<TableRow class="border-b border-kumo-line bg-kumo-base">
+				<TableHeader class="sticky top-0 z-20 bg-[var(--bg-table-header)]">
+					<TableRow class="border-b border-[var(--border)] bg-[var(--bg-table-header)]">
 						<TableHead
-							class="sticky top-0 z-20 cursor-pointer bg-kumo-base px-4 py-3 text-left text-[12px] font-semibold text-kumo-subtle normal-case transition-colors select-none hover:text-kumo-default"
+							class="sticky top-0 z-20 cursor-pointer bg-[var(--bg-table-header)] px-4 py-3 text-left text-[12px] font-semibold text-kumo-subtle normal-case transition-colors select-none hover:text-kumo-default"
 							onclick={() => handleSort('name')}
 							title="Click to sort by name"
 						>
@@ -235,13 +235,13 @@
 						</TableHead>
 
 						<TableHead
-							class="sticky top-0 z-20 w-24 bg-kumo-base px-4 py-3 text-left text-[12px] font-semibold text-kumo-subtle normal-case"
+							class="sticky top-0 z-20 w-24 bg-[var(--bg-table-header)] px-4 py-3 text-left text-[12px] font-semibold text-kumo-subtle normal-case"
 						>
 							Status
 						</TableHead>
 
 						<TableHead
-							class="sticky top-0 z-20 w-36 cursor-pointer bg-kumo-base px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case transition-colors select-none hover:text-kumo-default"
+							class="sticky top-0 z-20 w-36 cursor-pointer bg-[var(--bg-table-header)] px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case transition-colors select-none hover:text-kumo-default"
 							onclick={() => handleSort('cpu')}
 							title="Click to sort by CPU usage"
 						>
@@ -258,7 +258,7 @@
 						</TableHead>
 
 						<TableHead
-							class="sticky top-0 z-20 w-44 cursor-pointer bg-kumo-base px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case transition-colors select-none hover:text-kumo-default"
+							class="sticky top-0 z-20 w-44 cursor-pointer bg-[var(--bg-table-header)] px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case transition-colors select-none hover:text-kumo-default"
 							onclick={() => handleSort('memory')}
 							title="Click to sort by Memory usage"
 						>
@@ -275,13 +275,13 @@
 						</TableHead>
 
 						<TableHead
-							class="sticky top-0 z-20 w-24 bg-kumo-base px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case"
+							class="sticky top-0 z-20 w-24 bg-[var(--bg-table-header)] px-4 py-3 text-right text-[12px] font-semibold text-kumo-subtle normal-case"
 						>
 							Net I/O
 						</TableHead>
 
 						<TableHead
-							class="sticky top-0 z-20 w-16 cursor-pointer bg-kumo-base px-4 py-3 text-center text-[12px] font-semibold text-kumo-subtle normal-case transition-colors select-none hover:text-kumo-default"
+							class="sticky top-0 z-20 w-16 cursor-pointer bg-[var(--bg-table-header)] px-4 py-3 text-center text-[12px] font-semibold text-kumo-subtle normal-case transition-colors select-none hover:text-kumo-default"
 							onclick={() => handleSort('pids')}
 							title="Click to sort by PIDs"
 						>

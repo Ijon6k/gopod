@@ -139,4 +139,3 @@ func TestCancelServiceDeploymentReleasesLock(t *testing.T) {
 		t.Fatalf("expected cancelled deployment status, got %q", gotDep.Status)
 	}
 }
-

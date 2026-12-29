@@ -1,4 +1,4 @@
-package services
+package deploylog
 
 import (
 	"fmt"
@@ -10,7 +10,7 @@ import (
 )
 
 func TestLogManagerClosedDeploymentsBounded(t *testing.T) {
-	lm := NewLogManager(t.TempDir())
+	lm := NewManager(t.TempDir())
 
 	// Seed expired entry (> 1 hour ago)
 	lm.closedDeployments["expired-dep"] = time.Now().Add(-2 * time.Hour)
@@ -32,7 +32,7 @@ func TestLogManagerClosedDeploymentsBounded(t *testing.T) {
 
 func TestLogManagerRejectsPathTraversalAndCapsReadSize(t *testing.T) {
 	root := t.TempDir()
-	lm := NewLogManager(root)
+	lm := NewManager(root)
 
 	// Path traversal must never create files outside deployments/.
 	lm.LogLine("../../escape", "should not be written")

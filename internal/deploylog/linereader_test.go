@@ -1,4 +1,4 @@
-package services
+package deploylog
 
 import (
 	"io"
@@ -15,10 +15,10 @@ import (
 func streamInto(t *testing.T, input string) []string {
 	t.Helper()
 	var lines []string
-	if err := streamLines(strings.NewReader(input), func(s string) {
+	if err := StreamLines(strings.NewReader(input), func(s string) {
 		lines = append(lines, s)
 	}); err != nil {
-		t.Fatalf("streamLines returned error: %v", err)
+		t.Fatalf("StreamLines returned error: %v", err)
 	}
 	return lines
 }

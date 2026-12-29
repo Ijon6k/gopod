@@ -1,9 +1,10 @@
-package services
+package compose
 
 import (
 	"fmt"
 	"strings"
 
+	"github.com/ijon6k/gopod/internal/quadlet"
 	"gopkg.in/yaml.v3"
 )
 
@@ -61,11 +62,11 @@ func ExtractComposeWorkload(composeYaml string) ExtractedCompose {
 	}
 
 	for _, svc := range raw.Services {
-		if img := strings.TrimSpace(svc.Image); img != "" && ValidateContainerImage(img) == nil {
+		if img := strings.TrimSpace(svc.Image); img != "" && quadlet.ValidateContainerImage(img) == nil {
 			result.Image = img
 		}
 		if svc.ContainerName != "" {
-			result.ContainerName = SanitizeQuadletSlug(svc.ContainerName)
+			result.ContainerName = quadlet.SanitizeQuadletSlug(svc.ContainerName)
 		}
 		for _, p := range svc.Ports {
 			p = strings.TrimSpace(p)
@@ -152,9 +153,9 @@ func ExtractAllComposeServices(composeYaml string) []ExtractedCompose {
 		var item ExtractedCompose
 		item.Image = strings.TrimSpace(svc.Image)
 		if svc.ContainerName != "" {
-			item.ContainerName = SanitizeQuadletSlug(svc.ContainerName)
+			item.ContainerName = quadlet.SanitizeQuadletSlug(svc.ContainerName)
 		} else {
-			item.ContainerName = SanitizeQuadletSlug(name)
+			item.ContainerName = quadlet.SanitizeQuadletSlug(name)
 		}
 		for _, p := range svc.Ports {
 			if strings.TrimSpace(p) != "" {
@@ -222,14 +223,14 @@ func ExtractAllComposeWorkloadNames(composeYaml string) []string {
 	for key, svc := range raw.Services {
 		if k := strings.TrimSpace(key); k != "" {
 			names = append(names, k)
-			cleanKey := SanitizeQuadletSlug(k)
+			cleanKey := quadlet.SanitizeQuadletSlug(k)
 			if cleanKey != "" && cleanKey != k {
 				names = append(names, cleanKey)
 			}
 		}
 		if cName := strings.TrimSpace(svc.ContainerName); cName != "" {
 			names = append(names, cName)
-			cleanCName := SanitizeQuadletSlug(cName)
+			cleanCName := quadlet.SanitizeQuadletSlug(cName)
 			if cleanCName != "" && cleanCName != cName {
 				names = append(names, cleanCName)
 			}
@@ -251,7 +252,7 @@ func ExtractFirstImageFromCompose(composeYaml string) string {
 	}
 	if err := yaml.Unmarshal([]byte(trimmed), &raw); err == nil && raw.Services != nil {
 		for _, svc := range raw.Services {
-			if img := strings.TrimSpace(svc.Image); img != "" && ValidateContainerImage(img) == nil {
+			if img := strings.TrimSpace(svc.Image); img != "" && quadlet.ValidateContainerImage(img) == nil {
 				return img
 			}
 		}

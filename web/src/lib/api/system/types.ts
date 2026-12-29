@@ -191,7 +191,8 @@ export interface PodmanCompatibility {
 }
 
 export interface UpdateStatus {
-	state: 'idle' | 'updating' | 'succeeded' | 'rolled_back' | 'failed';
+	state: 'idle' | 'updating' | 'restarting' | 'succeeded' | 'rolled_back' | 'failed';
+	previousVersion?: string;
 	targetTag?: string;
 	targetRef?: string;
 	message?: string;

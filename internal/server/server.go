@@ -346,6 +346,10 @@ func NewServer(cfg Config) (http.Handler, error) {
 	activityHandler.RegisterRoutes(mux)
 	notifHandler.RegisterRoutes(mux)
 	updaterService := updater.NewService(podmanClient, dataDir, auditService, notifService)
+	updaterService.SetPreUpdateHook(func(ctx context.Context) error {
+		_, err := storageService.CreateSystemBackup(ctx, "")
+		return err
+	})
 	updaterHandler := updater.NewHandler(updaterService, authMiddleware)
 	updaterHandler.RegisterRoutes(mux)
 

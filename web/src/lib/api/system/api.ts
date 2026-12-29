@@ -18,7 +18,7 @@ import type {
 import type { SessionSummary, UserPermissions, ProjectScope } from '../auth/types';
 
 export const systemApi = {
-	async health(): Promise<{ status: string; timestamp: string; socket: string }> {
+	async health(): Promise<{ status: string; timestamp: string; socket: string; bootId?: string }> {
 		const res = await apiClient.get('/health');
 		return res.data;
 	},

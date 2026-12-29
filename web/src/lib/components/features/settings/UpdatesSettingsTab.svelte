@@ -18,7 +18,8 @@
 		CheckCircle,
 		Warning,
 		Package,
-		Cpu
+		Cpu,
+		ArrowSquareOut
 	} from 'phosphor-svelte';
 
 	const toast = useKumoToastManager();
@@ -52,6 +53,13 @@
 		if (!data || isUpdating) return;
 		showConfirmUpdate = false;
 		isUpdating = true;
+		let previousBootId: string | undefined;
+		try {
+			const h = await api.system.health().catch(() => null);
+			previousBootId = h?.bootId;
+		} catch {
+			// Best-effort snapshot before update starts.
+		}
 		try {
 			const targetTag = channel === 'edge' ? 'edge' : data.latestTag || 'latest';
 			await api.system.triggerUpdate({
@@ -65,21 +73,23 @@
 				variant: 'default'
 			});
 			isReconnecting = true;
-			void waitForHealthReconnect();
+			void waitForHealthReconnect(previousBootId);
 		} catch (err: any) {
 			isUpdating = false;
 			toast.add(errorToastOptions('Update aborted', err?.message));
 		}
 	}
 
-	async function waitForHealthReconnect() {
-		const deadline = Date.now() + 90_000;
-		// Give helper/systemd 3s to initiate swap before polling.
-		await new Promise((r) => setTimeout(r, 3000));
+	async function waitForHealthReconnect(previousBootId?: string) {
+		const deadline = Date.now() + 180_000;
+		let sawDisconnect = false;
+		// Give the updater a brief head start before polling.
+		await new Promise((r) => setTimeout(r, 2000));
 		while (Date.now() < deadline) {
 			try {
 				const h = await api.system.health();
-				if (h && h.status) {
+				const bootChanged = Boolean(h?.bootId && previousBootId && h.bootId !== previousBootId);
+				if (bootChanged || (sawDisconnect && h?.status)) {
 					await new Promise((r) => setTimeout(r, 800));
 					await checkUpdates(true);
 					isUpdating = false;
@@ -93,15 +103,37 @@
 						});
 					} else {
 						toast.add({
-							title: 'GOPOD is back online',
-							description: `Running version ${data?.currentVersion || 'updated'}.`,
+							title: 'GOPOD updated',
+							description: `Running version ${data?.currentVersion || 'updated'}. Reloading…`,
 							variant: 'success'
 						});
+						setTimeout(() => {
+							window.location.reload();
+						}, 1200);
 					}
 					return;
 				}
+				// Still on the previous process: refresh progress message live.
+				try {
+					const statusRes = await api.system.checkUpdates(channel, true);
+					data = statusRes;
+					const state = statusRes?.lastStatus?.state;
+					if (state === 'failed' || state === 'rolled_back') {
+						isUpdating = false;
+						isReconnecting = false;
+						toast.add({
+							title: state === 'rolled_back' ? 'Update rolled back' : 'Update failed',
+							description: statusRes?.lastStatus?.message || 'Previous container restored safely.',
+							variant: 'error'
+						});
+						return;
+					}
+				} catch {
+					// Transient error while process prepares to restart.
+				}
 			} catch {
-				// Expected briefly while container restarts
+				// Expected while container/service restarts.
+				sawDisconnect = true;
 			}
 			await new Promise((r) => setTimeout(r, 2000));
 		}
@@ -255,7 +287,7 @@
 					class="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] border p-3 text-xs {data
 						.lastStatus.state === 'failed' || data.lastStatus.state === 'rolled_back'
 						? 'border-[var(--status-red)]/30 bg-[var(--status-red-muted)] text-[var(--status-red)]'
-						: data.lastStatus.state === 'updating'
+						: data.lastStatus.state === 'updating' || data.lastStatus.state === 'restarting'
 							? 'border-[var(--accent)]/40 bg-[var(--accent-muted)] text-[var(--accent-text)]'
 							: 'border-[var(--status-green)]/30 bg-[var(--status-green-muted)] text-[var(--status-green)]'}"
 				>
@@ -275,13 +307,36 @@
 				</div>
 			{/if}
 
-			{#if data.releaseNotes}
+			{#if data.releaseUrl || data.latestVersion}
+				{@const releaseHref = data.releaseUrl || 'https://github.com/ijon6k/gopod/releases'}
+				{@const formattedDate = data.publishedAt
+					? new Date(data.publishedAt).toLocaleDateString('en-US', {
+							year: 'numeric',
+							month: 'short',
+							day: 'numeric'
+						})
+					: ''}
 				<div
-					class="flex flex-col gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3"
+					class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2.5 text-xs"
 				>
-					<span class="text-[11px] font-semibold text-[var(--text-tertiary)]">Release Notes</span>
-					<pre
-						class="m-0 max-h-40 overflow-auto font-sans text-xs leading-relaxed whitespace-pre-wrap text-[var(--text-secondary)]">{data.releaseNotes}</pre>
+					<div class="flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
+						<span class="font-medium text-[var(--text-primary)]">Release notes</span>
+						{#if data.latestVersion}
+							<Badge variant="neutral">{data.latestVersion}</Badge>
+						{/if}
+						{#if formattedDate}
+							<span class="text-[var(--text-tertiary)]">Published {formattedDate}</span>
+						{/if}
+					</div>
+					<a
+						href={releaseHref}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="inline-flex items-center gap-1.5 font-medium text-[var(--accent-text)] no-underline hover:underline"
+					>
+						<span>View on GitHub</span>
+						<ArrowSquareOut size={13} />
+					</a>
 				</div>
 			{/if}
 
@@ -293,8 +348,8 @@
 						{#if data.self.mode.startsWith('quadlet')}
 							Pulls image over Podman socket and performs safe unit restart via host systemd D-Bus.
 						{:else if data.self.mode === 'native'}
-							Downloads release binary, verifies SHA-256 against checksums.txt, and atomically swaps
-							executable.
+							Downloads release binary, verifies SHA-256 against SHA256SUMS.txt, and atomically
+							swaps executable.
 						{:else}
 							Pre-stages replacement container, verifies /api/health, and auto-rolls back on
 							failure.

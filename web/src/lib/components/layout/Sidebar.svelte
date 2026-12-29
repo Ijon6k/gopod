@@ -5,6 +5,7 @@
 	import { goto } from '$app/navigation';
 	import { dataStore } from '$lib/stores/data.svelte';
 	import { authStore } from '$lib/stores/auth.svelte';
+	import { api } from '$lib/api';
 	import { engineLabel } from '$lib/utils/engine';
 	import { cn } from '$lib/utils/cn';
 	import {
@@ -32,6 +33,25 @@
 	// Session profile, mirrored in the sidebar footer.
 	let userName = $derived(authStore.user?.name || 'Administrator');
 	let userInitial = $derived((authStore.user?.name || 'A').charAt(0).toUpperCase());
+
+	let hasUpdate = $state(false);
+	let latestVersion = $state('');
+	let checkedUpdatesOnce = false;
+
+	$effect(() => {
+		if (authStore.user?.role === 'admin' && !checkedUpdatesOnce) {
+			checkedUpdatesOnce = true;
+			api.system
+				.checkUpdates()
+				.then((res) => {
+					hasUpdate = Boolean(res.updateAvailable);
+					latestVersion = res.latestVersion || '';
+				})
+				.catch(() => {
+					// Quietly ignore update check failures in the sidebar.
+				});
+		}
+	});
 
 	function isActive(path: string): boolean {
 		const currentPath = page.url.pathname;
@@ -240,9 +260,18 @@
 						href="/settings"
 						active={isActive('/settings')}
 						icon={GearSix}
-						tooltip="Settings"
+						tooltip={hasUpdate
+							? `Settings — Update available${latestVersion ? ` (${latestVersion})` : ''}`
+							: 'Settings'}
 					>
-						Settings
+						<span class="min-w-0 flex-1 truncate">Settings</span>
+						{#if hasUpdate}
+							<span
+								class="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--status-amber)] group-data-[state=collapsed]/sidebar:hidden"
+								title={latestVersion ? `Update available: ${latestVersion}` : 'Update available'}
+								aria-hidden="true"
+							></span>
+						{/if}
 					</KumoSidebar.MenuButton>
 				</KumoSidebar.MenuItem>
 			</KumoSidebar.Menu>

@@ -136,7 +136,7 @@ jobs:
       - name: Run govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+          govulncheck ./cmd/... ./internal/... ./pkg/... ./test/... ./web
 
       - name: Shell script syntax check
         run: bash -n scripts/*.sh

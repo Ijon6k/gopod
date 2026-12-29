@@ -1,7 +1,10 @@
 package runtime
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,10 +26,18 @@ type Handler struct {
 	// churn ticket state (memory + CPU) and bloat audit logs.
 	ticketLimiter *ipWindowLimiter
 	activeStreams atomic.Int32
+	bootID        string
 }
 
 // NewHandler creates a new runtime domain handler.
 func NewHandler(service *Service, mw *auth.Middleware) *Handler {
+	var b [8]byte
+	bootID := ""
+	if _, err := rand.Read(b[:]); err == nil {
+		bootID = hex.EncodeToString(b[:])
+	} else {
+		bootID = fmt.Sprintf("%x", time.Now().UnixNano())
+	}
 	return &Handler{
 		service:       service,
 		middleware:    mw,
@@ -34,6 +45,7 @@ func NewHandler(service *Service, mw *auth.Middleware) *Handler {
 		// 20 ticket issuances per minute per IP: far above normal interactive
 		// use (one per terminal open), low enough to make bulk abuse futile.
 		ticketLimiter: newIPWindowLimiter(20, time.Minute),
+		bootID:        bootID,
 	}
 }
 
@@ -105,6 +117,7 @@ func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"timestamp":        time.Now().UTC().Format(time.RFC3339),
 		"socket":           h.service.SocketPath(),
 		"podman_socket_ok": socketOK,
+		"bootId":           h.bootID,
 	})
 }
 

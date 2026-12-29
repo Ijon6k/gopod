@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite" // registers the sqlite driver
 
 	"github.com/robfig/cron/v3"
 
@@ -101,7 +101,7 @@ func (s *Service) CreateSystemBackup(ctx context.Context, destinationID string) 
 		// a torn archive with status "completed" is the single worst outcome
 		// for a disaster-recovery feature.
 		escapedTarget := strings.ReplaceAll(targetDB, "'", "''")
-		vacuumStmt := fmt.Sprintf("VACUUM INTO '%s'", escapedTarget)
+		vacuumStmt := fmt.Sprintf("VACUUM INTO '%s'", escapedTarget) //nolint:gosec // VACUUM INTO cannot be parameterized; target is a quote-escaped temp path
 		for attempt := 0; attempt < 3; attempt++ {
 			if _, execErr := s.sqlDB.ExecContext(ctx, vacuumStmt); execErr == nil {
 				dbCopied = true
@@ -122,7 +122,7 @@ func (s *Service) CreateSystemBackup(ctx context.Context, destinationID string) 
 			var busy, logFrames, checkpointed int64
 			walErr := s.sqlDB.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logFrames, &checkpointed)
 			if walErr != nil || busy != 0 {
-				return nil, fmt.Errorf("%w (busy=%d, err=%v); free WAL readers and retry", ErrInconsistentDatabase, busy, walErr)
+				return nil, fmt.Errorf("%w (busy=%d, err=%w); free WAL readers and retry", ErrInconsistentDatabase, busy, walErr)
 			}
 			srcDB := filepath.Join(dataDir, "gopod.db")
 			if err := copyFile(srcDB, targetDB); err != nil {
@@ -387,6 +387,10 @@ type backupManifest struct {
 // report so a pathological archive cannot balloon the HTTP payload.
 const maxVerifyEntries = 100
 
+// maxVerifyDBBytes caps how much of one packaged database entry verification
+// will stage to disk, so a crafted archive cannot exhaust the temp filesystem.
+const maxVerifyDBBytes = 8 << 30
+
 // VerifySystemBackup streams one stored disaster recovery archive through a
 // full integrity inspection without trusting its metadata row: gzip/tar
 // structure is decompressed in-flight, the packaged gopod.db is extracted to a
@@ -494,7 +498,7 @@ func (s *Service) VerifySystemBackup(ctx context.Context, id string) (*SystemBac
 				if openErr != nil {
 					return nil, fmt.Errorf("stage packaged database copy: %w", openErr)
 				}
-				if _, copyErr := io.Copy(out, tr); copyErr != nil {
+				if _, copyErr := io.Copy(out, io.LimitReader(tr, maxVerifyDBBytes)); copyErr != nil {
 					out.Close()
 					report.Errors = append(report.Errors, fmt.Sprintf("Packaged database unreadable: %v", copyErr))
 					continue
@@ -509,7 +513,7 @@ func (s *Service) VerifySystemBackup(ctx context.Context, id string) (*SystemBac
 			case "gopod.db-wal":
 				out, openErr := os.Create(filepath.Join(tmpDir, "gopod.db-wal"))
 				if openErr == nil {
-					if _, copyErr := io.Copy(out, tr); copyErr == nil {
+					if _, copyErr := io.Copy(out, io.LimitReader(tr, maxVerifyDBBytes)); copyErr == nil {
 						report.DatabaseFound = true
 					}
 					out.Close()
@@ -706,11 +710,11 @@ func copyDirIfExists(srcDir, dstDir string) {
 	}
 	_ = filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // best-effort walk: unreadable entries are skipped by design
 		}
 		rel, err := filepath.Rel(srcDir, path)
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // best-effort walk: unreadable entries are skipped by design
 		}
 		target := filepath.Join(dstDir, rel)
 		if info.IsDir() {

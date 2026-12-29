@@ -7,7 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
-	_ "net/http/pprof" // developer pprof endpoints; only served when GOPOD_DEBUG=1
+	_ "net/http/pprof" //nolint:gosec // developer pprof endpoints; only served on loopback when GOPOD_DEBUG=1
 	"os"
 	"os/signal"
 	"strings"
@@ -103,7 +103,8 @@ func main() {
 				addr = "127.0.0.1:6060"
 			}
 			log.Printf("[DEBUG] pprof available at http://%s/debug/pprof/", addr)
-			if err := http.ListenAndServe(addr, nil); err != nil {
+			debugSrv := &http.Server{Addr: addr, Handler: http.DefaultServeMux, ReadHeaderTimeout: 10 * time.Second}
+			if err := debugSrv.ListenAndServe(); err != nil {
 				log.Printf("[DEBUG] pprof listener stopped: %v", err)
 			}
 		}()

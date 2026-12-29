@@ -316,7 +316,7 @@ func (d *Deployer) streamPipes(stdout, stderr io.Reader, logLine func(string)) [
 				}
 			}
 		})
-		if err != nil && err != io.EOF {
+		if err != nil && !errors.Is(err, io.EOF) {
 			logLine("[stream error] " + err.Error())
 		}
 		// Drain unconditionally: if the record loop ever stops early (an

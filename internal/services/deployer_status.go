@@ -205,11 +205,12 @@ func (d *Deployer) BatchRuntimeStatus(ctx context.Context, svcs []Service) map[s
 				}
 				podMatched = true
 				pSt := strings.ToLower(p.Status)
-				if pSt == "degraded" {
+				switch pSt {
+				case "degraded":
 					podStatus = "degraded"
-				} else if pSt == "running" {
+				case "running":
 					podStatus = "running"
-				} else {
+				default:
 					podStatus = "stopped"
 				}
 				break

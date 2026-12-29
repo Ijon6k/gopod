@@ -563,7 +563,7 @@ func demuxContainerLogs(raw []byte) string {
 			break
 		}
 		frameLen := binary.BigEndian.Uint32(hdr[4:8])
-		remaining := uint64(len(raw) - pos - 8)
+		remaining := uint64(len(raw) - pos - 8) //nolint:gosec // len(raw)-pos-8 is non-negative here (frame header was just read)
 		if uint64(frameLen) > remaining {
 			if decodedFrames == 0 {
 				return strings.ReplaceAll(string(raw), "\r\n", "\n")

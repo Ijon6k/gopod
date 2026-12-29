@@ -198,7 +198,7 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 			return
 		}
 		b.WriteString(indent + "basicauth {\n")
-		b.WriteString(fmt.Sprintf("%s    %s %s\n", indent, user, hash))
+		fmt.Fprintf(&b, "%s    %s %s\n", indent, user, hash)
 		b.WriteString(indent + "}\n")
 	}
 
@@ -241,11 +241,11 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 				if item.domain.StripPathPrefix {
 					stripOrHandle = "handle_path"
 				}
-				b.WriteString(fmt.Sprintf("    %s %s* {\n", stripOrHandle, path))
-				b.WriteString(fmt.Sprintf("        reverse_proxy %s\n", targetUpstream))
+				fmt.Fprintf(&b, "    %s %s* {\n", stripOrHandle, path)
+				fmt.Fprintf(&b, "        reverse_proxy %s\n", targetUpstream)
 				b.WriteString("    }\n")
 			} else {
-				b.WriteString(fmt.Sprintf("    reverse_proxy %s\n", targetUpstream))
+				fmt.Fprintf(&b, "    reverse_proxy %s\n", targetUpstream)
 			}
 		} else {
 			// Order specific path prefixes before catch-all "/" so Caddy evaluates
@@ -264,12 +264,12 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 					if item.domain.StripPathPrefix {
 						stripOrHandle = "handle_path"
 					}
-					b.WriteString(fmt.Sprintf("    %s %s* {\n", stripOrHandle, path))
+					fmt.Fprintf(&b, "    %s %s* {\n", stripOrHandle, path)
 				} else {
 					b.WriteString("    handle {\n")
 				}
 				writeBasicAuth("        ", item.basicAuthUser, item.basicAuthHash)
-				b.WriteString(fmt.Sprintf("        reverse_proxy %s\n", targetUpstream))
+				fmt.Fprintf(&b, "        reverse_proxy %s\n", targetUpstream)
 				b.WriteString("    }\n")
 			}
 		}

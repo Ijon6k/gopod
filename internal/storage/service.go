@@ -262,7 +262,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, snap VolumeSnapshot) (*Vol
 		// Honest status reporting: an export that failed, or that produced no
 		// bytes on disk, is a failed backup — never a completed one. The file
 		// is removed in both failure cases so nothing fake stays downloadable.
-		if fi, statErr := os.Stat(filePath); statErr == nil && fi.Size() > 0 {
+		if fi, statErr := os.Stat(filePath); exportErr == nil && statErr == nil && fi.Size() > 0 {
 			snap.SizeBytes = fi.Size()
 			snap.Size = formatSnapshotSize(fi.Size())
 			snap.Status = "completed"

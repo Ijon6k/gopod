@@ -348,7 +348,7 @@ func (d *Deployer) ensureBuildKitHost(ctx context.Context, streamLine func(strin
 	sockPath := filepath.Join(sockDir, "buildkitd.sock")
 	addr := "unix://" + sockPath
 
-	if conn, err := net.DialTimeout("unix", sockPath, 500*time.Millisecond); err == nil {
+	if conn, err := net.DialTimeout("unix", sockPath, 500*time.Millisecond); err == nil { //nolint:noctx // short local probe with its own timeout
 		_ = conn.Close()
 		return addr, nil
 	}
@@ -386,7 +386,7 @@ func (d *Deployer) ensureBuildKitHost(ctx context.Context, streamLine func(strin
 
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		if conn, err := net.DialTimeout("unix", sockPath, 300*time.Millisecond); err == nil {
+		if conn, err := net.DialTimeout("unix", sockPath, 300*time.Millisecond); err == nil { //nolint:noctx // short local probe with its own timeout
 			_ = conn.Close()
 			return addr, nil
 		}

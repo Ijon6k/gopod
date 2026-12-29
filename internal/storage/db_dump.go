@@ -624,7 +624,7 @@ func findContainerDataVolume(ctx context.Context, containerName string) (string,
 		} `json:"Mounts"`
 	}
 	if err := json.Unmarshal(out, &inspected); err != nil || len(inspected) == 0 {
-		return "", fmt.Errorf("parse redis mounts failed: %v", err)
+		return "", fmt.Errorf("parse redis mounts failed: %w", err)
 	}
 	for _, m := range inspected[0].Mounts {
 		if m.Destination == "/data" && m.Type == "volume" && m.Name != "" {

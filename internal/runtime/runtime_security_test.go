@@ -24,8 +24,8 @@ func TestPhase5_RuntimeRBACBlocksControlPlaneAndForeignContainers(t *testing.T) 
 	defer database.Close()
 
 	ctx := context.Background()
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO services (id, project_id, name, type) VALUES ('svc-a1', 'proj-a', 'alpha-web', 'container'), ('svc-b1', 'proj-b', 'beta-api', 'container')`)
+	_, _ = database.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
+	_, _ = database.ExecContext(ctx, `INSERT INTO services (id, project_id, name, type) VALUES ('svc-a1', 'proj-a', 'alpha-web', 'container'), ('svc-b1', 'proj-b', 'beta-api', 'container')`)
 
 	authRepo := auth.NewSQLiteRepository(database.DB)
 	authSvc := auth.NewService(authRepo)

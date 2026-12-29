@@ -20,13 +20,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-// remoteObject is one object in the remote mirror listing.
-type remoteObject struct {
-	Key          string    `json:"key"`
-	Size         int64     `json:"size"`
-	LastModified time.Time `json:"lastModified"`
-}
-
 // s3ClientFor builds a generic S3-compatible client for a destination. Every
 // S3-compatible provider (AWS, Cloudflare R2, MinIO, Wasabi, B2, Hetzner,
 // iDrive...) shares this shape: custom endpoint + credentials + optional
@@ -104,10 +97,12 @@ func uploadToDestination(ctx context.Context, d BackupDestination, localPath, re
 		return 0, "", fmt.Errorf("stat snapshot: %w", err)
 	}
 
+	//nolint:staticcheck // SA1019: migrate to feature/s3/transfermanager in a dedicated change
 	uploader := manager.NewUploader(client, func(u *manager.Uploader) {
 		u.Concurrency = 3
 		u.PartSize = 8 << 20
 	})
+	//nolint:staticcheck // SA1019: see NewUploader above
 	if _, err := uploader.Upload(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(d.Bucket),
 		Key:    aws.String(remoteKey),
@@ -167,38 +162,6 @@ func testDestination(ctx context.Context, d BackupDestination) error {
 		return fmt.Errorf("s3 reachable check: %w", err)
 	}
 	return nil
-}
-
-// listRemote lists mirrored snapshot objects for a snapshot-history view.
-func listRemote(ctx context.Context, d BackupDestination, prefix string, maxKeys int32) ([]remoteObject, error) {
-	client, err := s3ClientFor(ctx, d)
-	if err != nil {
-		return nil, err
-	}
-	if maxKeys <= 0 {
-		maxKeys = 100
-	}
-	prefix = strings.Trim(prefix, "/")
-	if prefix != "" {
-		prefix += "/"
-	}
-	out, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
-		Bucket:  aws.String(d.Bucket),
-		Prefix:  aws.String(prefix),
-		MaxKeys: aws.Int32(maxKeys),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("s3 list: %w", err)
-	}
-	objects := make([]remoteObject, 0, len(out.Contents))
-	for _, c := range out.Contents {
-		objects = append(objects, remoteObject{
-			Key:          aws.ToString(c.Key),
-			Size:         aws.ToInt64(c.Size),
-			LastModified: aws.ToTime(c.LastModified),
-		})
-	}
-	return objects, nil
 }
 
 // downloadFromDestination streams an object from S3-compatible storage into

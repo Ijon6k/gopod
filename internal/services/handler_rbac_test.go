@@ -23,7 +23,7 @@ func TestServiceAndDeploymentIDORProtection(t *testing.T) {
 	defer database.Close()
 
 	ctx := context.Background()
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
+	_, _ = database.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
 
 	svcRepo := NewSQLiteRepository(database.DB)
 	deployer := &Deployer{dataDir: tempDir}

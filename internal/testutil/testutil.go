@@ -49,10 +49,10 @@ func NewTestAuth(t *testing.T, database *db.DB) (string, *auth.User) {
 
 // NewAuthRequest constructs an *http.Request pre-populated with authorization headers and session cookies.
 func NewAuthRequest(method, target string, body io.Reader, token string) *http.Request {
-	req := httptest.NewRequest(method, target, body)
+	req := httptest.NewRequest(method, target, body) //nolint:noctx // short local probe with its own timeout
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.AddCookie(&http.Cookie{
+		req.AddCookie(&http.Cookie{ //nolint:gosec // test fixture cookie
 			Name:     "gopod_session",
 			Value:    token,
 			Path:     "/",

@@ -98,7 +98,7 @@ func validateWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, 
 		return "", fmt.Errorf("invalid webhook URL: %w", err)
 	}
 	scheme := strings.ToLower(u.Scheme)
-	if scheme != "https" && !(allowTestHTTP && scheme == "http") {
+	if scheme != "https" && (!allowTestHTTP || scheme != "http") {
 		return "", errors.New("webhook URL must use https://")
 	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
@@ -272,7 +272,7 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, req UpsertChanne
 		SELECT name, provider, config_enc, events_json, enabled
 		FROM notification_channels WHERE id = ?
 	`, id).Scan(&existingName, &existingProvider, &existingCfgEnc, &existingEventsJSON, &existingEnabled)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("notification channel not found")
 	}
 	if err != nil {
@@ -363,7 +363,7 @@ func (s *Service) TestChannel(ctx context.Context, id string) error {
 	err := s.db.QueryRowContext(ctx, `
 		SELECT name, provider, config_enc FROM notification_channels WHERE id = ?
 	`, id).Scan(&name, &provider, &cfgEnc)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return errors.New("notification channel not found")
 	}
 	if err != nil {
@@ -430,6 +430,10 @@ func (s *Service) NotifyAsync(event, title, message string, fields map[string]st
 				continue
 			}
 			targets = append(targets, target{name: name, provider: provider, cfg: cfg})
+		}
+		if err := rows.Err(); err != nil {
+			log.Printf("[notifications] channel listing failed: %v", err)
+			return
 		}
 
 		for _, t := range targets {

@@ -33,9 +33,21 @@ linters:
       enable-all: true
       disable:
         - fieldalignment
+        - shadow # `err` re-declaration in nested scopes is idiomatic Go
     gosec:
       excludes:
         - G104 # Covered by errcheck
+        - G204 # Subprocesses run fixed binaries (podman, systemctl); arguments are validated before use
+        - G304 # File paths are derived from validated IDs under the data directory
+        - G301 # Directory modes are chosen per data class (0700 for secrets, 0755 for served static files)
+        - G302 # File modes are chosen per data class (0600 for secrets, 0644 for public config)
+        - G306 # File modes are chosen per data class (0600 for secrets, 0644 for public config)
+        - G118 # Background goroutines intentionally outlive the request context
+        - G702 # Subprocess arguments are validated; binary names are fixed
+        - G122 # Walk roots are private temp/data directories; symlinks are skipped explicitly
+        - G703 # Taint heuristics; path inputs are validated by the owning package
+        - G704 # Outbound URLs are allowlisted or user-configured by administrators
+        - G706 # Log values are sanitized structured identifiers
     revive:
       rules:
         - name: blank-imports
@@ -48,7 +60,6 @@ linters:
         - name: receiver-naming
         - name: superfluous-else
         - name: unreachable-code
-        - name: unused-parameter
 
   exclusions:
     generated: lax

@@ -20,8 +20,8 @@ func TestRequireAdminAndProjectIsolation(t *testing.T) {
 	defer database.Close()
 
 	ctx := context.Background()
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
-	_, _ = database.DB.ExecContext(ctx, `
+	_, _ = database.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
+	_, _ = database.ExecContext(ctx, `
 		INSERT INTO services (id, project_id, name, type) VALUES
 			('svc-a1', 'proj-a', 'api', 'container'),
 			('svc-a2', 'proj-a', 'worker', 'container'),

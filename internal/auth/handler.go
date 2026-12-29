@@ -237,7 +237,7 @@ func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxA
 		(isTrusted && (strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") ||
 			strings.EqualFold(r.Header.Get("X-Forwarded-Scheme"), "https") ||
 			strings.EqualFold(r.Header.Get("X-Forwarded-Ssl"), "on"))))
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure is conditional so plain-HTTP LAN installs still log in; HttpOnly and SameSite are always set
 		Name:     "gopod_session",
 		Value:    token,
 		Path:     "/",

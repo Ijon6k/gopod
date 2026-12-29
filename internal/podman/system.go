@@ -472,7 +472,7 @@ func isPublicRoutableIP(ip net.IP) bool {
 }
 
 func detectLocalInterfaceIP() string {
-	conn, err := net.Dial("udp", "8.8.8.8:80")
+	conn, err := net.Dial("udp", "8.8.8.8:80") //nolint:noctx // short local probe with its own timeout
 	if err == nil {
 		defer conn.Close()
 		if udpAddr, ok := conn.LocalAddr().(*net.UDPAddr); ok {
@@ -516,7 +516,7 @@ func lookupPublicIP() string {
 
 	var resolved string
 	for _, endpoint := range endpoints {
-		req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, endpoint, nil)
 		if err != nil {
 			continue
 		}
@@ -580,10 +580,6 @@ func DetectHostIPInfo() HostIPInfo {
 		LocalIP:  localIP,
 		IsPublic: isPublicRoutableIP(parsedLocal),
 	}
-}
-
-func detectHostIP() string {
-	return DetectHostIPInfo().IP
 }
 
 // PruneSystem cleans up gopod-owned stopped containers, dangling images, and

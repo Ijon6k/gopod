@@ -207,7 +207,7 @@ func (s *Service) ListQuadlets(ctx context.Context) ([]QuadletUnit, error) {
 						break
 					}
 				}
-			} else if podmanContainers != nil {
+			} else {
 				// Fallback: consult the cached container list (fetched once
 				// above). Pulling the full libpod container list inside this
 				// per-file loop was an N+1: one HTTP round-trip + JSON decode

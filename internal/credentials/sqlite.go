@@ -3,6 +3,7 @@ package credentials
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/ijon6k/gopod/pkg/crypto"
@@ -170,7 +171,7 @@ func (r *SQLiteRepository) GetRegistry(ctx context.Context, id string) (*Contain
 	var reg ContainerRegistry
 	err := r.db.QueryRowContext(ctx, "SELECT id, name, url, username, token, created_at FROM container_registries WHERE id = ?", id).
 		Scan(&reg.ID, &reg.Name, &reg.URL, &reg.Username, &reg.Token, &reg.CreatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -231,7 +232,7 @@ func (r *SQLiteRepository) GetSecret(ctx context.Context, id string) (*Secret, e
 	var s Secret
 	err := r.db.QueryRowContext(ctx, "SELECT id, name, value, driver, created_at FROM secrets WHERE id = ?", id).
 		Scan(&s.ID, &s.Name, &s.Value, &s.Driver, &s.CreatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

@@ -3,6 +3,7 @@ package githubapp
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -108,7 +109,7 @@ func (r *SQLiteRepository) List(ctx context.Context) ([]GitHubApp, error) {
 func (r *SQLiteRepository) Get(ctx context.Context, id string) (*GitHubApp, error) {
 	row := r.db.QueryRowContext(ctx, "SELECT "+selectCols+" FROM github_apps WHERE id = ?", id)
 	app, err := scanApp(row.Scan)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -120,7 +121,7 @@ func (r *SQLiteRepository) Get(ctx context.Context, id string) (*GitHubApp, erro
 func (r *SQLiteRepository) GetByAppID(ctx context.Context, appID int64) (*GitHubApp, error) {
 	row := r.db.QueryRowContext(ctx, "SELECT "+selectCols+" FROM github_apps WHERE app_id = ? LIMIT 1", appID)
 	app, err := scanApp(row.Scan)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -132,7 +133,7 @@ func (r *SQLiteRepository) GetByAppID(ctx context.Context, appID int64) (*GitHub
 func (r *SQLiteRepository) GetByInstallationID(ctx context.Context, installationID int64) (*GitHubApp, error) {
 	row := r.db.QueryRowContext(ctx, "SELECT "+selectCols+" FROM github_apps WHERE installation_id = ? LIMIT 1", installationID)
 	app, err := scanApp(row.Scan)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -210,7 +211,7 @@ func (r *SQLiteRepository) ConsumeState(ctx context.Context, state string) (bool
 	}
 	var expiresAt time.Time
 	err = tx.QueryRowContext(ctx, "SELECT expires_at FROM github_app_states WHERE state = ?", state).Scan(&expiresAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		_ = tx.Rollback()
 		return false, nil
 	}

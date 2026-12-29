@@ -22,8 +22,8 @@ func TestPhase5_RestoreSnapshotBlocksCrossProjectServiceOverrideIDOR(t *testing.
 	defer database.Close()
 
 	ctx := context.Background()
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO services (id, project_id, name, type) VALUES ('svc-a-db', 'proj-a', 'alpha-db', 'database'), ('svc-b-db', 'proj-b', 'beta-db', 'database')`)
+	_, _ = database.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
+	_, _ = database.ExecContext(ctx, `INSERT INTO services (id, project_id, name, type) VALUES ('svc-a-db', 'proj-a', 'alpha-db', 'database'), ('svc-b-db', 'proj-b', 'beta-db', 'database')`)
 
 	repo := NewSQLiteRepository(database.DB)
 	svc := NewService(repo)

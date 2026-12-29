@@ -331,10 +331,10 @@ func (r *SQLiteRepository) MigrateSessionIDs(ctx context.Context) (int, error) {
 			tokens = append(tokens, tok)
 		}
 	}
-	rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	_ = rows.Close() //nolint:sqlclosecheck // must release the single pooled connection before the follow-up writes
 
 	updated := 0
 	for _, tok := range tokens {
@@ -364,12 +364,12 @@ func (r *SQLiteRepository) MigrateSessionTokens(ctx context.Context) (int, error
 	for rows.Next() {
 		var tok string
 		if err := rows.Scan(&tok); err != nil {
-			rows.Close()
+			_ = rows.Close() //nolint:sqlclosecheck // must release the single pooled connection before follow-up writes
 			return 0, err
 		}
 		tokens = append(tokens, tok)
 	}
-	rows.Close()
+	_ = rows.Close() //nolint:sqlclosecheck // must release the single pooled connection before the follow-up writes
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}

@@ -21,7 +21,7 @@ func newDeployRepoTest(t *testing.T) (*SQLiteRepository, context.Context) {
 	return NewSQLiteRepository(database.DB), context.Background()
 }
 
-func seedWorkload(t *testing.T, repo *SQLiteRepository, ctx context.Context, serviceID string) {
+func seedWorkload(ctx context.Context, t *testing.T, repo *SQLiteRepository, serviceID string) {
 	t.Helper()
 	if _, err := repo.db.Exec("INSERT INTO projects (id, name) VALUES ('proj-seq', 'Seq Project')"); err != nil {
 		t.Fatalf("failed to insert project: %v", err)
@@ -36,7 +36,7 @@ func seedWorkload(t *testing.T, repo *SQLiteRepository, ctx context.Context, ser
 // UI-facing list length.
 func TestNextDeploymentNumberPassesFiftyRowWindow(t *testing.T) {
 	repo, ctx := newDeployRepoTest(t)
-	seedWorkload(t, repo, ctx, "svc-seq")
+	seedWorkload(ctx, t, repo, "svc-seq")
 
 	now := time.Now()
 	for i := 1; i <= 65; i++ {
@@ -75,7 +75,7 @@ func TestNextDeploymentNumberPassesFiftyRowWindow(t *testing.T) {
 // sequence must start at 1 rather than error.
 func TestNextDeploymentNumberWithLegacyNullNumbers(t *testing.T) {
 	repo, ctx := newDeployRepoTest(t)
-	seedWorkload(t, repo, ctx, "svc-legacy")
+	seedWorkload(ctx, t, repo, "svc-legacy")
 
 	if _, err := repo.db.Exec(`INSERT INTO deployments (id, project_id, service_id, number, trigger, status, started_at)
 		VALUES ('dep-old', 'proj-seq', 'svc-legacy', NULL, 'manual', 'success', '2026-01-01T00:00:00Z')`); err != nil {
@@ -95,7 +95,7 @@ func TestNextDeploymentNumberWithLegacyNullNumbers(t *testing.T) {
 // row regardless of position, while terminal rows must be ignored.
 func TestListRunningDeploymentsIsUnboundedAndExact(t *testing.T) {
 	repo, ctx := newDeployRepoTest(t)
-	seedWorkload(t, repo, ctx, "svc-sweep")
+	seedWorkload(ctx, t, repo, "svc-sweep")
 
 	now := time.Now().Add(-time.Hour)
 	// 60 "building" rows — far beyond the old LIMIT 50 sweep window.

@@ -58,7 +58,7 @@ func TestSSRFRedirectBlocked(t *testing.T) {
 	tr := redirector.Client().Transport
 	client.Transport = tr
 
-	if _, err := client.Get(redirector.URL + "/releases"); err == nil {
+	if _, err := client.Get(redirector.URL + "/releases"); err == nil { //nolint:bodyclose // test asserts the redirect is blocked, so no response exists
 		t.Fatal("expected redirect to non-allowlisted HTTP server to be blocked")
 	}
 }

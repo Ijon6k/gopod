@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -11,7 +12,7 @@ import (
 var migrationFS embed.FS
 
 func (d *DB) migrate() error {
-	if _, err := d.Exec(`
+	if _, err := d.ExecContext(context.Background(), `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version TEXT PRIMARY KEY,
 			applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -28,7 +29,7 @@ func (d *DB) migrate() error {
 
 	for _, entry := range entries {
 		var exists int
-		if err := d.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, entry).Scan(&exists); err != nil {
+		if err := d.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, entry).Scan(&exists); err != nil {
 			return fmt.Errorf("check migration %s: %w", entry, err)
 		}
 		if exists > 0 {
@@ -40,15 +41,15 @@ func (d *DB) migrate() error {
 			return fmt.Errorf("read migration %s: %w", entry, err)
 		}
 
-		tx, err := d.Begin()
+		tx, err := d.BeginTx(context.Background(), nil)
 		if err != nil {
 			return fmt.Errorf("begin migration %s: %w", entry, err)
 		}
-		if _, err := tx.Exec(string(sqlBytes)); err != nil {
+		if _, err := tx.ExecContext(context.Background(), string(sqlBytes)); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("apply migration %s: %w", entry, err)
 		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (version) VALUES (?)`, entry); err != nil {
+		if _, err := tx.ExecContext(context.Background(), `INSERT INTO schema_migrations (version) VALUES (?)`, entry); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("record migration %s: %w", entry, err)
 		}
@@ -79,14 +80,14 @@ var dataMigrations = []string{
 
 func (d *DB) migrateData() error {
 	var version int
-	if err := d.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+	if err := d.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("read PRAGMA user_version: %w", err)
 	}
 	for i := version; i < len(dataMigrations); i++ {
-		if _, err := d.Exec(dataMigrations[i]); err != nil {
+		if _, err := d.ExecContext(context.Background(), dataMigrations[i]); err != nil {
 			return fmt.Errorf("data migration %d %q: %w", i, dataMigrations[i], err)
 		}
-		if _, err := d.Exec(fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
+		if _, err := d.ExecContext(context.Background(), fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
 			return fmt.Errorf("advance PRAGMA user_version to %d: %w", i+1, err)
 		}
 	}

@@ -1,6 +1,7 @@
 package deploylog
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -253,7 +254,7 @@ func (m *Manager) Subscribe(deploymentID string) (<-chan string, func()) {
 func (m *Manager) PipeReader(deploymentID string, r io.Reader) {
 	if err := StreamLines(r, func(text string) {
 		m.LogLine(deploymentID, text)
-	}); err != nil && err != io.EOF {
+	}); err != nil && !errors.Is(err, io.EOF) {
 		m.LogLine(deploymentID, "[log error] "+err.Error())
 	}
 	_, _ = io.Copy(io.Discard, r)

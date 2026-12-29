@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -396,8 +397,8 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 					if jsonErr := json.Unmarshal(data, &rm); jsonErr == nil && rm.Type == "resize" {
 						if rm.Cols > 0 && rm.Rows > 0 {
 							_ = pty.Setsize(ptmx, &pty.Winsize{
-								Rows: uint16(rm.Rows),
-								Cols: uint16(rm.Cols),
+								Rows: clampUint16(rm.Rows),
+								Cols: clampUint16(rm.Cols),
 							})
 						}
 						continue
@@ -415,7 +416,7 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 	<-ptyReadDone
 	exitCode := 0
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			exitCode = exitErr.ExitCode()
 		} else {
 			exitCode = 1
@@ -427,4 +428,15 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 	} else {
 		_ = writer.message(websocket.TextMessage, fmt.Appendf(nil, "\r\n\x1b[33m[Session closed with exit code %d]\x1b[0m\r\n", exitCode))
 	}
+}
+
+// clampUint16 bounds a client-supplied terminal dimension to the uint16 range.
+func clampUint16(v int) uint16 {
+	if v < 0 {
+		return 0
+	}
+	if v > 0xFFFF {
+		return 0xFFFF
+	}
+	return uint16(v)
 }

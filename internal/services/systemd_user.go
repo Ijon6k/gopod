@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -228,7 +229,7 @@ func busUnitState(ctx context.Context, unit string) (loaded bool, st SystemdUnit
 		case uint32:
 			st.NRestarts = int(n)
 		case uint64:
-			st.NRestarts = int(n)
+			st.NRestarts = int(min(n, uint64(math.MaxInt32)))
 		}
 	}
 	return st.LoadState == "loaded", st
@@ -381,7 +382,10 @@ func parseSignal(name string) int32 {
 		return 15
 	}
 	if v, err := strconv.Atoi(n); err == nil {
-		return int32(v)
+		if v < 0 || v > 255 {
+			return 9
+		}
+		return int32(v) //nolint:gosec // range-checked to 0..255 above
 	}
 	return 9
 }

@@ -409,7 +409,7 @@ func (a *AccessChecker) UpdateManagedUser(ctx context.Context, actorID, targetID
 	var curName, curRole string
 	var curPermsRaw sql.NullString
 	err := a.db.QueryRowContext(ctx, `SELECT name, role, COALESCE(permissions_json, '{}') FROM users WHERE id = ?`, targetID).Scan(&curName, &curRole, &curPermsRaw)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("user not found")
 	}
 	if err != nil {
@@ -542,7 +542,7 @@ func (a *AccessChecker) DeleteManagedUser(ctx context.Context, actorID, targetID
 	}
 	var role string
 	err := a.db.QueryRowContext(ctx, `SELECT role FROM users WHERE id = ?`, targetID).Scan(&role)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return errors.New("user not found")
 	}
 	if err != nil {

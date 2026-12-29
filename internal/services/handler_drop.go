@@ -36,7 +36,7 @@ func (h *Handler) handleDropUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, int64(maxUploadMB)<<20+(1<<20))
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
+	if err := r.ParseMultipartForm(32 << 20); err != nil { //nolint:gosec // body is capped with http.MaxBytesReader above
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			httputil.WriteError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Upload exceeds the %d MB limit", maxUploadMB))
@@ -111,7 +111,7 @@ func (h *Handler) handleDropUpload(w http.ResponseWriter, r *http.Request) {
 
 	// Pre-scan: reject zip-slip path traversal early before any extraction or root analysis
 	for _, f := range validEntries {
-		rawTarget := filepath.Clean(filepath.Join(distDir, f.Name))
+		rawTarget := filepath.Clean(filepath.Join(distDir, f.Name)) //nolint:gosec // prefix check against the destination root follows
 		if !strings.HasPrefix(rawTarget, cleanDist+string(os.PathSeparator)) && rawTarget != cleanDist {
 			_ = os.RemoveAll(distDir)
 			httputil.WriteError(w, http.StatusBadRequest, fmt.Sprintf("Illegal zip path detected: %s", f.Name))
@@ -172,7 +172,7 @@ func (h *Handler) handleDropUpload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		targetPath := filepath.Join(distDir, relPath)
+		targetPath := filepath.Join(distDir, relPath) //nolint:gosec // prefix check against the destination root follows
 		cleanTarget := filepath.Clean(targetPath)
 
 		// Zip Slip security guard: ensure target is inside distDir

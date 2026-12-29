@@ -29,11 +29,12 @@ Launches the interactive setup wizard to select your preferred image tag (stable
 curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/custom-install.sh | bash
 ```
 
-### 4. Ephemeral Device Sandbox (Zero Footprint, Auto-Destroy)
-Runs a full installation trial inside an isolated virtual device container (`quay.io/podman/stable`), uses isolated internal ports `:80` & `:8085`, verifies health via CLI `curl`, and automatically destroys everything on exit:
+### 4. Disposable Lima VM Testing (Debian & RHEL/AlmaLinux)
+Runs installation and lifecycle checks inside a real Linux VM (QEMU + KVM) with systemd, rootless Podman, and SELinux (on AlmaLinux):
 
 ```bash
-./scripts/test-in-container.sh
+./test/vm/run-vm-test.sh debian         # Debian 13 (rootless)
+./test/vm/run-vm-test.sh rhel --root    # AlmaLinux 9 SELinux enforcing (rootful VPS mode)
 ```
 
 ---
@@ -44,9 +45,9 @@ Runs a full installation trial inside an isolated virtual device container (`qua
 | :--- | :--- | :--- | :--- |
 | [`install.sh`](file:///home/pixy/Projects/gopod/scripts/install.sh) | Universal core installer. Supports non-interactive flags, piped curl execution, and dry-run modes. | `:latest` (Stable) | `quadlet-pod` (Systemd Quadlet) |
 | [`uninstall.sh`](file:///home/pixy/Projects/gopod/scripts/uninstall.sh) | Clean uninstaller. Stops services, removes containers, networks, Quadlets, and data. | N/A | Full Teardown |
-| [`install-beta.sh`](file:///home/pixy/Projects/gopod/scripts/install-beta.sh) | Convenience shortcut for installing the latest beta development build. | `:dev` (Beta) | `quadlet-pod` (Systemd Quadlet) |
+| [`install-beta.sh`](install-beta.sh) | Convenience shortcut for installing the rolling edge build from `main`. | `:edge` (Preview) | `quadlet-pod` (Systemd Quadlet) |
 | [`custom-install.sh`](file:///home/pixy/Projects/gopod/scripts/custom-install.sh) | Interactive configuration wizard with full terminal prompts for custom setup. | User Choice | User Choice |
-| [`test-in-container.sh`](file:///home/pixy/Projects/gopod/scripts/test-in-container.sh) | Isolated Linux device sandbox. Uses internal ports `:80` & `:8085`, verifies via CLI `curl`, auto-cleans on exit. | `:dev` (Beta) | `container` (Podman Compose) |
+| [`../test/vm/run-vm-test.sh`](../test/vm/run-vm-test.sh) | Disposable Lima VM test harness for Debian latest and RHEL-family (AlmaLinux) with SELinux. | User Choice | Rootless / `--root` |
 
 ---
 

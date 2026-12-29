@@ -134,7 +134,7 @@ func NewReconciler(adminURL, caddyfilePath string) *Reconciler {
 
 	ctrlPort := os.Getenv("PORT")
 	if ctrlPort == "" {
-		ctrlPort = "8080"
+		ctrlPort = "8085"
 	}
 
 	return &Reconciler{
@@ -701,23 +701,10 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 		fmt.Fprintf(&b, "    reverse_proxy %s\n}\n\n", ctrlUpstream)
 	}
 
-	if panelHost != "" && panel.LockCatchall {
-		b.WriteString("# Catch-all :80 disabled because Panel Domain Lock is active\n:80 {\n    respond \"Not Found\" 404\n}\n\n")
-	} else {
-		fmt.Fprintf(&b, `# Default Control Plane Dashboard Proxy
-:80 {
-    log {
-        output file %s {
-            roll_size 20MiB
-            roll_keep 7
-        }
-        format json
-    }
-    reverse_proxy %s
-}
-
-`, caddyLogFile, ctrlUpstream)
-	}
+	// Unknown hosts on :80 always return 404 so scanner traffic or unmapped domains
+	// never reach the control plane dashboard. Access the panel via :8085 or a
+	// configured panel domain above.
+	b.WriteString("# Catch-all :80 returns 404 (control plane runs on :8085 or configured panel domain)\n:80 {\n    respond \"Not Found\" 404\n}\n\n")
 
 	type resolvedRoute struct {
 		domain        Domain

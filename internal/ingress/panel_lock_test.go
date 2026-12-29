@@ -13,24 +13,27 @@ func TestGenerateCaddyfilePanelDomainLock(t *testing.T) {
 	r := NewReconciler("unix:///tmp/caddy-admin.sock", filepath.Join(t.TempDir(), "Caddyfile"))
 	r.SetControlPort("8085")
 
-	// Default unlocked: :80 reverse proxy active
+	// Default: :80 catch-all returns 404 so unknown hosts never reach the dashboard
 	def := r.GenerateCaddyfile(nil)
-	if !strings.Contains(def, ":80 {") || !strings.Contains(def, "reverse_proxy") {
-		t.Fatalf("expected default :80 proxy in Caddyfile:\n%s", def)
+	if !strings.Contains(def, ":80 {") || !strings.Contains(def, `respond "Not Found" 404`) {
+		t.Fatalf("expected default :80 404 responder in Caddyfile:\n%s", def)
+	}
+	if strings.Contains(def, "reverse_proxy") {
+		t.Fatalf("expected default Caddyfile without panel domain to avoid reverse_proxy on :80:\n%s", def)
 	}
 
-	// Configured domain with LockCatchall=true: domain served cleanly and :80 returns 404
+	// Configured domain: panel domain served cleanly and :80 still returns 404
 	r.SetPanelSettings(PanelSettings{
 		Domain:       "panel.homelab.my.id",
 		TLS:          true,
 		LockCatchall: true,
 	})
 	locked := r.GenerateCaddyfile(nil)
-	if !strings.Contains(locked, "panel.homelab.my.id {") {
-		t.Fatalf("expected panel domain site block in locked Caddyfile:\n%s", locked)
+	if !strings.Contains(locked, "panel.homelab.my.id {") || !strings.Contains(locked, "reverse_proxy") {
+		t.Fatalf("expected panel domain site block in Caddyfile:\n%s", locked)
 	}
 	if !strings.Contains(locked, `respond "Not Found" 404`) {
-		t.Fatalf("expected :80 404 responder when lockCatchall=true:\n%s", locked)
+		t.Fatalf("expected :80 404 responder in Caddyfile:\n%s", locked)
 	}
 }
 

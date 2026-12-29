@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web build build-web build-backend test test-go test-web test-integration check lint fmt vuln clean
+.PHONY: help dev dev-backend dev-web build build-web build-backend test test-go test-web test-integration vm-test-debian vm-test-rhel check lint fmt vuln clean
 
 GO ?= go
 BUN ?= bun
@@ -37,6 +37,12 @@ test: test-go test-web ## Run all unit tests
 
 test-integration: ## Run Go integration tests (requires rootless Podman)
 	GOPOD_E2E=1 $(GO) test -v -race ./test/integration/...
+
+vm-test-debian: ## Smoke-test GOPOD installer inside a disposable Debian Lima VM
+	./test/vm/run-vm-test.sh debian
+
+vm-test-rhel: ## Smoke-test GOPOD installer inside a disposable AlmaLinux (RHEL/SELinux) Lima VM
+	./test/vm/run-vm-test.sh rhel
 
 check: ## Run Go vet and SvelteKit type/template check
 	$(GO) vet ./...

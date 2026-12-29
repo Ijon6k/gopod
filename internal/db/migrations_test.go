@@ -121,3 +121,31 @@ func TestConcurrentWritesNoBusyError(t *testing.T) {
 		t.Fatalf("expected %d rows, got %d", workers, count)
 	}
 }
+
+func TestSchemaMigrationsIdempotentAndTracked(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "tracked.db")
+	first, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("first open: %v", err)
+	}
+	var count int
+	if err := first.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = 'migrations/0001_init.sql'`).Scan(&count); err != nil {
+		t.Fatalf("query schema_migrations: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected 0001_init.sql recorded once, got %d", count)
+	}
+	_ = first.Close()
+
+	second, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("second open: %v", err)
+	}
+	defer second.Close()
+	if err := second.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = 'migrations/0001_init.sql'`).Scan(&count); err != nil {
+		t.Fatalf("query schema_migrations after reopen: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected idempotent migration count 1 after reopen, got %d", count)
+	}
+}

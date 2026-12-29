@@ -38,6 +38,21 @@
 	let isGithubModalOpen = $state(false);
 	let githubAppName = $state('');
 	let githubOrg = $state('');
+	let githubCallbackOrigin = $state('');
+	let isPrivateOrigin = $derived.by(() => {
+		const raw = (githubCallbackOrigin || '').trim();
+		if (!raw) return false;
+		try {
+			const h = new URL(raw).hostname;
+			if (/^192\.168\.\d+\.\d+$/.test(h)) return true;
+			if (/^10\.\d+\.\d+\.\d+$/.test(h)) return true;
+			const m = h.match(/^172\.(\d+)\.\d+\.\d+$/);
+			if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return true;
+			return /^169\.254\.\d+\.\d+$/.test(h);
+		} catch {
+			return false;
+		}
+	});
 	let isConnectingGithub = $state(false);
 	let githubApps = $state<GitHubApp[]>([]);
 	let loadingGithubApps = $state(false);
@@ -64,6 +79,7 @@
 	}
 
 	onMount(() => {
+		githubCallbackOrigin = window.location.origin;
 		const tabParam = page.url.searchParams.get('tab');
 		if (
 			tabParam === 'ssh' ||
@@ -91,7 +107,7 @@
 		isConnectingGithub = true;
 		try {
 			const setup = await api.githubApps.createManifest({
-				origin: window.location.origin,
+				origin: githubCallbackOrigin.trim() || window.location.origin,
 				name: githubAppName.trim() || undefined,
 				organization: githubOrg.trim() || undefined
 			});
@@ -721,6 +737,22 @@
 	subtitle="Register a private GitHub App via GitHub's official manifest flow."
 >
 	<div class="flex flex-col gap-4">
+		<Field
+			label="Public callback URL"
+			description="GitHub redirects here after creating the app. Use your public HTTPS domain or tunnel URL."
+		>
+			<Input
+				bind:value={githubCallbackOrigin}
+				placeholder="https://panel.example.com"
+				class="font-mono text-[13px]"
+			/>
+			{#if isPrivateOrigin}
+				<p class="mt-1.5 text-[12px] text-[var(--warning)]">
+					Private LAN IPs are rejected by GitHub. Enter your public panel domain or tunnel URL
+					before continuing.
+				</p>
+			{/if}
+		</Field>
 		<Field label="App name" description="Leave blank to auto-generate a unique name.">
 			<Input bind:value={githubAppName} placeholder="gopod-homelab" class="text-[13px]" />
 		</Field>

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"strings"
@@ -92,12 +93,26 @@ func (s *Service) GetCloneToken(ctx context.Context, appID string) (string, erro
 
 var orgSlugRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 
+func isPrivateLANIP(host string) bool {
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return false
+	}
+	return ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}
+
 // CreateManifest generates the GitHub App Manifest payload and
 // CSRF state token for submitting to GitHub's manifest registration page.
 func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, error) {
 	u, err := url.Parse(strings.TrimSpace(origin))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("valid public or local origin URL is required")
+	}
+	if isPrivateLANIP(u.Hostname()) {
+		return nil, errors.New("GitHub App requires a public domain or tunnel URL (private LAN IPs like 192.168.x.x are rejected by GitHub)")
 	}
 	baseOrigin := u.Scheme + "://" + u.Host
 
@@ -122,11 +137,13 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 	s.states[state] = now.Add(20 * time.Minute)
 	s.stateMu.Unlock()
 
+	callbackURL := baseOrigin + "/api/github-app/callback"
 	manifest := map[string]any{
 		"name":            name,
 		"url":             baseOrigin,
-		"redirect_url":    fmt.Sprintf("%s/api/github-app/callback?state=%s", baseOrigin, state),
-		"setup_url":       fmt.Sprintf("%s/api/github-app/install-callback", baseOrigin),
+		"redirect_url":    callbackURL,
+		"callback_urls":   []string{callbackURL},
+		"setup_url":       baseOrigin + "/api/github-app/install-callback",
 		"setup_on_update": true,
 		"public":          false,
 		"hook_attributes": map[string]any{
@@ -145,13 +162,13 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 	}
 
 	actionBase := strings.TrimRight(s.client.webBase, "/")
-	actionURL := actionBase + "/settings/apps/new"
+	actionURL := fmt.Sprintf("%s/settings/apps/new?state=%s", actionBase, url.QueryEscape(state))
 	cleanOrg := strings.TrimSpace(org)
 	if cleanOrg != "" {
 		if !orgSlugRe.MatchString(cleanOrg) {
 			return nil, errors.New("invalid GitHub organization name")
 		}
-		actionURL = fmt.Sprintf("%s/settings/organizations/%s/apps/new", actionBase, cleanOrg)
+		actionURL = fmt.Sprintf("%s/organizations/%s/settings/apps/new?state=%s", actionBase, url.PathEscape(cleanOrg), url.QueryEscape(state))
 	}
 
 	return &ManifestSetup{

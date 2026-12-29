@@ -1,7 +1,9 @@
 package db
 
 import (
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -80,5 +82,42 @@ func TestMigrateSystemProjectAndVolumeSnapshots(t *testing.T) {
 	`)
 	if err != nil {
 		t.Fatalf("inserting system schedule failed: %v", err)
+	}
+}
+
+func TestConcurrentWritesNoBusyError(t *testing.T) {
+	database, err := Open(filepath.Join(t.TempDir(), "concurrent.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer database.Close()
+
+	const workers = 20
+	errCh := make(chan error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			id := fmt.Sprintf("proj-%d", idx)
+			_, err := database.Exec(`INSERT INTO projects (id, name) VALUES (?, ?)`, id, id)
+			if err != nil {
+				errCh <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		t.Fatalf("concurrent insert failed: %v", err)
+	}
+
+	var count int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM projects WHERE id LIKE 'proj-%'`).Scan(&count); err != nil {
+		t.Fatalf("count projects: %v", err)
+	}
+	if count != workers {
+		t.Fatalf("expected %d rows, got %d", workers, count)
 	}
 }

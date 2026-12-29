@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -72,7 +73,7 @@ func (h *Handler) handleManifestCallback(w http.ResponseWriter, r *http.Request)
 	state := r.URL.Query().Get("state")
 	app, err := h.service.CompleteManifestCallback(r.Context(), code, state)
 	if err != nil {
-		http.Redirect(w, r, "/credentials?tab=github&error="+strings.ReplaceAll(err.Error(), " ", "+"), http.StatusFound)
+		http.Redirect(w, r, "/credentials?tab=github&error="+url.QueryEscape(err.Error()), http.StatusFound)
 		return
 	}
 	// If GitHub returned an install URL, send user straight to install or back to credentials tab.

@@ -54,6 +54,12 @@ func TestReconcilerUnixSocketCaddyfile(t *testing.T) {
 	if out := r.GenerateCaddyfile(nil); !strings.Contains(out, "admin unix//run/gopod-caddy/admin.sock") {
 		t.Errorf("expected Caddyfile to contain 'admin unix//run/gopod-caddy/admin.sock', got:\n%s", out)
 	}
+	if out := r.GenerateCaddyfile(nil); !strings.Contains(out, `respond "Not Found" 404`) {
+		t.Errorf("expected catch-all :80 to return 404 when no panel domain is set, got:\n%s", out)
+	}
+
+	// Configure a panel domain so we verify the dashboard upstream choice
+	r.SetPanelSettings(PanelSettings{Domain: "panel.example.com", TLS: true})
 
 	// In Pod mode (GOPOD_BIND_HOST=127.0.0.1), dashboard reverse_proxy must point to loopback
 	t.Setenv("GOPOD_BIND_HOST", "127.0.0.1")

@@ -93,9 +93,10 @@ git clone https://github.com/ijon6k/gopod.git
 cd gopod
 ./scripts/install.sh                   # Container stack (Default, Recommended)
 ./scripts/install.sh --mode=quadlet    # Systemd Quadlet user units (Experimental)
-./scripts/install.sh --channel=dev     # Beta dev channel
+./scripts/install.sh --channel=edge   # Rolling edge channel
 ./scripts/install.sh --tag=sha-xxxx    # Specific commit SHA or release tag
-./scripts/test-in-container.sh         # Isolated device sandbox (auto-deletes on exit)
+./test/vm/run-vm-test.sh debian        # Disposable Debian Lima VM test
+./test/vm/run-vm-test.sh rhel          # Disposable AlmaLinux (RHEL/SELinux) Lima VM test
 ```
 
 For detailed documentation on flags, storage layout, Quadlet vs Container architecture, and troubleshooting, see the [Scripts Documentation](scripts/README.md).

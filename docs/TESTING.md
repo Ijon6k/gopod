@@ -31,9 +31,18 @@ systemctl --user enable --now podman.socket
 make test-integration
 ```
 
-## 4. VM Testing (Lima)
+## 4. VM Testing (Lima — Debian & RHEL/AlmaLinux)
 
-To test the installer, rootless Podman, `systemd --user` Quadlets, and Caddy ingress on a clean Linux host without risking your workstation, use a disposable Lima VM (QEMU + KVM). A dedicated `test/vm/lima.yaml` harness will be added in the next phase so you can run install and lifecycle verification directly via `limactl shell`.
+To test the installer, rootless Podman, `systemd --user` Quadlets, SELinux, and Caddy ingress on clean Linux hosts without touching your workstation, use the disposable Lima VM harness in `test/vm/`:
+
+```bash
+make vm-test-debian                        # Debian 13 (rootless)
+make vm-test-rhel                          # AlmaLinux 9 SELinux enforcing (rootless)
+./test/vm/run-vm-test.sh debian --root     # Rootful VPS simulation
+./test/vm/run-vm-test.sh rhel --keep       # Keep VM running for browser/manual testing
+```
+
+When `--keep` is passed, you can inspect the instance via `limactl shell gopod-test-debian -- ...` and remove it later with `limactl delete -f gopod-test-debian`.
 
 ## 5. Security & Edge-Case Expectations
 

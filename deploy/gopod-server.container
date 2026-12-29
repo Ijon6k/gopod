@@ -16,10 +16,6 @@ Environment=GOPOD_DB_PATH=/app/data/gopod.db
 Environment=HOST_DATA_DIR=%h/.local/share/gopod/data
 Environment=GOPOD_USER_BUS=/run/host-run/bus
 SecurityLabelDisable=true
-# Pod hardening: bind the dashboard to pod-internal loopback only. The
-# ingress Caddy shares this netns (127.0.0.1:8085 upstream), while tenant
-# containers on gopod-net reach it only through Caddy.
-Environment=GOPOD_BIND_HOST=127.0.0.1
 Environment=TRUSTED_PROXIES=127.0.0.1/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 # Recommended transport: filesystem-socket managed by Caddy. Works with the
 # pod layout (shared netns) and with standalone containers sharing a volume.

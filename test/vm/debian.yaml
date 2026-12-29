@@ -1,0 +1,51 @@
+vmType: qemu
+cpus: 2
+memory: "2GiB"
+disk: "20GiB"
+
+images:
+  - location: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+    arch: "x86_64"
+  - location: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-arm64.qcow2"
+    arch: "aarch64"
+
+mounts:
+  - location: "{{.Param.repoDir}}"
+    mountPoint: "/workspace"
+    writable: false
+
+param:
+  repoDir: "/tmp"
+
+portForwards:
+  - guestPort: 8085
+    hostPort: 18085
+  - guestPort: 80
+    hostPort: 18080
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -euxo pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        dbus-user-session \
+        podman \
+        podman-compose \
+        slirp4netns \
+        systemd-container \
+        uidmap
+      # Enable lingering for the default non-root user so systemd --user persists
+      VM_USER="$(awk -F: '$3 >= 1000 && $3 < 60000 {print $1; exit}' /etc/passwd)"
+      if [ -n "$VM_USER" ]; then
+        loginctl enable-linger "$VM_USER" || true
+      fi
+  - mode: user
+    script: |
+      #!/bin/bash
+      set -euxo pipefail
+      systemctl --user enable --now podman.socket || true

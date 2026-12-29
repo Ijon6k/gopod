@@ -6,11 +6,11 @@ services:
     image: ${GOPOD_IMAGE:-ghcr.io/ijon6k/gopod:latest}
     container_name: gopod
     restart: unless-stopped
-    # The dashboard is reachable only from inside gopod-internal (Caddy
-    # proxies it). Direct tenant traffic on :8085 is intentionally not
-    # published: containers on gopod-net cannot reach gopod.
-    #expose:
-    #  - "8085"
+    # Dedicated control plane port (default :8085). Caddy :80/:443 only serves
+    # routed app domains and an explicitly configured panel domain; unknown hosts
+    # on :80 return 404.
+    ports:
+      - "${GOPOD_PORT:-8085}:8085"
     environment:
       - PORT=8085
       - PODMAN_SOCKET=/run/podman/podman.sock
@@ -28,8 +28,8 @@ services:
       - GOPOD_USER_BUS=/run/host-run/bus
     volumes:
       - "${PODMAN_SOCKET:-/run/user/1000/podman/podman.sock}:/run/podman/podman.sock:z"
-      - "./data:/app/data:Z"
-      - "./caddy/logs:/var/log/caddy:z"
+      - "gopod-data:/app/data:Z"
+      - "gopod-caddy-logs:/var/log/caddy:z"
       - "./caddy/Caddyfile:/root/.config/gopod/caddy/Caddyfile:z"
       - "${QUADLET_DIR:-${HOME}/.config/containers/systemd}:/root/.config/containers/systemd:z"
       - "${XDG_RUNTIME_DIR:-/run/user/1000}/bus:/run/host-run/bus"
@@ -54,9 +54,9 @@ services:
       - CADDY_INGRESS_NETWORK=gopod-net
     volumes:
       - "./caddy/Caddyfile:/etc/caddy/Caddyfile:z"
-      - "./caddy/data:/data:Z"
-      - "./caddy/config:/config:Z"
-      - "./caddy/logs:/var/log/caddy:z"
+      - "gopod-caddy-data:/data:Z"
+      - "gopod-caddy-config:/config:Z"
+      - "gopod-caddy-logs:/var/log/caddy:z"
       # Must be writable by Caddy: it creates the admin socket file. The
       # :z marker keeps SELinux enforcing satisfied on both consumers.
       - "gopod-caddy-admin:/run/gopod-caddy:z"
@@ -78,4 +78,8 @@ networks:
     driver: bridge
 
 volumes:
+  gopod-data:
+  gopod-caddy-data:
+  gopod-caddy-config:
+  gopod-caddy-logs:
   gopod-caddy-admin:

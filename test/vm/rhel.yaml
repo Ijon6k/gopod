@@ -1,0 +1,45 @@
+vmType: qemu
+cpus: 2
+memory: "2GiB"
+disk: "20GiB"
+
+images:
+  - location: "https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-latest.x86_64.qcow2"
+    arch: "x86_64"
+  - location: "https://repo.almalinux.org/almalinux/9/cloud/aarch64/images/AlmaLinux-9-GenericCloud-latest.aarch64.qcow2"
+    arch: "aarch64"
+
+mounts:
+  - location: "{{.Param.repoDir}}"
+    mountPoint: "/workspace"
+    writable: false
+
+param:
+  repoDir: "/tmp"
+
+portForwards:
+  - guestPort: 8085
+    hostPort: 18085
+  - guestPort: 80
+    hostPort: 18080
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -euxo pipefail
+      dnf install -y \
+        ca-certificates \
+        curl \
+        fuse-overlayfs \
+        podman \
+        slirp4netns
+      VM_USER="$(awk -F: '$3 >= 1000 && $3 < 60000 {print $1; exit}' /etc/passwd)"
+      if [ -n "$VM_USER" ]; then
+        loginctl enable-linger "$VM_USER" || true
+      fi
+  - mode: user
+    script: |
+      #!/bin/bash
+      set -euxo pipefail
+      systemctl --user enable --now podman.socket || true

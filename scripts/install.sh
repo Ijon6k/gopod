@@ -869,8 +869,8 @@ Security & User Context:
 
 Release Channels & Tags:
   --channel=latest      Install production stable release (:latest) [Default]
-  --channel=dev         Install development preview release (:dev)
-  --beta, --dev         Shortcut for --channel=dev
+  --channel=edge        Install rolling preview release (:edge)
+  --edge, --beta, --dev Shortcut for --channel=edge
   --tag=<TAG_OR_SHA>    Install a specific image tag or git SHA (e.g. --tag=sha-1a2b3c4)
 
 Network & Ports:
@@ -923,8 +923,8 @@ while [[ $# -gt 0 ]]; do
         --channel)
             RELEASE_CHANNEL="$2"; shift
             ;;
-        --beta|--dev)
-            RELEASE_CHANNEL="dev"
+        --edge|--beta|--dev)
+            RELEASE_CHANNEL="edge"
             ;;
         --tag=*)
             CUSTOM_TAG="${1#*=}"
@@ -1239,12 +1239,12 @@ if [ "$INTERACTIVE" = true ] && [ "$NON_INTERACTIVE" = false ]; then
         # 1. Release Channel / Tag
         echo -e "${BOLD}[1/4] Select Release Channel / Container Tag:${NC}"
         echo -e "  ${BOLD}1)${NC} ${GREEN}Stable${NC} (:latest) — Recommended for production"
-        echo -e "  ${BOLD}2)${NC} ${YELLOW}Beta / Dev${NC} (:dev) — Latest development features"
+        echo -e "  ${BOLD}2)${NC} ${YELLOW}Edge Preview${NC} (:edge) — Rolling build from main"
         echo -e "  ${BOLD}3)${NC} ${MAGENTA}Custom Tag / Git SHA${NC} — Specific build or commit"
         read -r -u 3 -p "Select channel [1-3] (default: 1): " CHOICE_CHANNEL
         case "$CHOICE_CHANNEL" in
-            2|beta|dev)
-                RELEASE_CHANNEL="dev"
+            2|edge|beta|dev)
+                RELEASE_CHANNEL="edge"
                 ;;
             3|custom)
                 read -r -u 3 -p "Enter custom image tag or git SHA (e.g. sha-xxxx or v1.0.0): " USER_TAG
@@ -1316,10 +1316,10 @@ elif [ -n "$CUSTOM_TAG" ]; then
         GOPOD_IMAGE="ghcr.io/ijon6k/gopod:${CUSTOM_TAG}"
     fi
     DISPLAY_TAG="${CUSTOM_TAG}"
-elif [ "$RELEASE_CHANNEL" = "dev" ] || [ "$RELEASE_CHANNEL" = "beta" ]; then
-    GOPOD_IMAGE="ghcr.io/ijon6k/gopod:dev"
-    DISPLAY_TAG="dev (Beta)"
-    echo -e "  ${YELLOW}Notice: Using mutable channel tag 'dev'. Pin to a release version or SHA for production.${NC}"
+elif [ "$RELEASE_CHANNEL" = "edge" ] || [ "$RELEASE_CHANNEL" = "dev" ] || [ "$RELEASE_CHANNEL" = "beta" ]; then
+    GOPOD_IMAGE="ghcr.io/ijon6k/gopod:edge"
+    DISPLAY_TAG="edge (Preview)"
+    echo -e "  ${YELLOW}Notice: Using mutable channel tag 'edge'. Pin to a release version or SHA for production.${NC}"
 else
     GOPOD_IMAGE="ghcr.io/ijon6k/gopod:latest"
     DISPLAY_TAG="latest (Stable)"
@@ -1339,8 +1339,8 @@ echo "=============================================================="
 echo -e "${NC}"
 echo -e " Target Image : ${CYAN}${GOPOD_IMAGE}${NC} (${DISPLAY_TAG})"
 echo -e " Deploy Mode  : ${BOLD}${RUN_MODE}${NC} $([ "$RUN_MODE" = "quadlet-pod" ] && echo "(Default - Recommended)" || ([ "$RUN_MODE" = "quadlet-standalone" ] && echo "(Independent systemd units)" || echo "(Container/Compose stack)"))"
-echo -e " Dashboard UI : ${BOLD}http://localhost:${CADDY_HTTP_PORT}${NC}"
-echo -e " Ingress Ports: HTTP :${CADDY_HTTP_PORT} | HTTPS :${CADDY_HTTPS_PORT}"
+echo -e " Dashboard UI : ${BOLD}http://localhost:${GOPOD_PORT}${NC}"
+echo -e " Ingress Ports: HTTP :${CADDY_HTTP_PORT} | HTTPS :${CADDY_HTTPS_PORT} (custom domains)"
 echo -e " Storage Path : ${DIM}${DATA_DIR}${NC}"
 echo -e " Config Path  : ${DIM}${CONFIG_DIR}${NC}"
 echo -e " User Context : ${BOLD}${CURRENT_USER}${NC} (UID: ${USER_UID}) $([ "$CURRENT_USER" = "root" ] && echo "${YELLOW}[Rootful]${NC}" || echo "${GREEN}[Rootless]${NC}")"
@@ -1572,14 +1572,7 @@ task_init_storage() {
 }
 
 :80 {
-    log {
-        output file /var/log/caddy/access.log {
-            roll_size 20MiB
-            roll_keep 7
-        }
-        format json
-    }
-    reverse_proxy ${caddy_upstream}
+    respond "Not Found" 404
 }
 EOF
     else
@@ -1661,6 +1654,8 @@ services:
     image: ${GOPOD_IMAGE}
     container_name: gopod
     restart: always
+    ports:
+      - "${GOPOD_PORT}:8085"
     environment:
       - PORT=8085
       - PODMAN_SOCKET=/run/podman/podman.sock
@@ -1738,6 +1733,7 @@ PodName=gopod
 Network=gopod-net.network
 PublishPort=${CADDY_HTTP_PORT}:80
 PublishPort=${CADDY_HTTPS_PORT}:443
+PublishPort=${GOPOD_PORT}:8085
 
 [Install]
 WantedBy=default.target
@@ -1764,7 +1760,8 @@ EOF
 Network=gopod-net.network
 PublishPort=${CADDY_HTTP_PORT}:80
 PublishPort=${CADDY_HTTPS_PORT}:443"
-        SERVER_STANDALONE_NET="Network=gopod-internal.network"
+        SERVER_STANDALONE_NET="Network=gopod-internal.network
+PublishPort=${GOPOD_PORT}:8085"
     fi
 
     cat <<EOF > "${QUADLET_DIR}/gopod-caddy.container"
@@ -1815,9 +1812,7 @@ SecurityLabelDisable=true
 EOF
 
     if [ "$RUN_MODE" = "quadlet-pod" ]; then
-        cat <<EOF >> "${QUADLET_DIR}/gopod-server.container"
-Environment=GOPOD_BIND_HOST=127.0.0.1
-EOF
+        : # Port ${GOPOD_PORT}:8085 is published by gopod.pod; listen on all interfaces inside the pod.
     fi
 
     local HOST_BUS_PATH=""
@@ -1912,10 +1907,11 @@ start_compose() {
             BUS_ARGS+=(-e "GOPOD_USER_BUS=/run/host-run/bus" -v "/run/user/${USER_UID}/bus:/run/host-run/bus")
         fi
         # Bare-metal fallback: two independent containers sharing internal bridge network
-        # and socket bind-mount. Port 8085 is NOT published to host (Caddy ingress only).
+        # and socket bind-mount. Control plane is published directly on GOPOD_PORT.
         podman run -d --name gopod \
             --restart=always \
             --network=gopod-internal \
+            -p "${GOPOD_PORT}:8085" \
             -e PORT=8085 \
             -e PODMAN_SOCKET=/run/podman/podman.sock \
             -e GOPOD_DB_PATH=/app/data/gopod.db \
@@ -1982,7 +1978,7 @@ task_verify_readiness() {
     if [ "$DRY_RUN" = true ]; then return 0; fi
     local retries=15
     while [ $retries -gt 0 ]; do
-        if curl -fsSL -o /dev/null "http://127.0.0.1:${CADDY_HTTP_PORT}" 2>/dev/null; then
+        if curl -fsSL -o /dev/null "http://127.0.0.1:${GOPOD_PORT}/api/auth/status" 2>/dev/null; then
             return 0
         fi
         sleep 1
@@ -1997,22 +1993,33 @@ task_install_cli_wrapper() {
 }
 run_task "Installing GOPOD CLI management wrapper (/usr/local/bin/gopod)" task_install_cli_wrapper
 
-# Detect Public IP for VPS or fallback to local IP
+# Detect both local LAN IP and optional Public IP so home-lab and VPS users see working URLs
+LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
 PUBLIC_IP=""
 if [ "${GOPOD_OFFLINE:-false}" != true ]; then
     PUBLIC_IP=$(curl -4s --max-time 2 https://api.ipify.org 2>/dev/null || curl -4s --max-time 2 https://ifconfig.me 2>/dev/null || true)
 fi
-if [ -n "$PUBLIC_IP" ] && [[ "$PUBLIC_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    SERVER_IP="$PUBLIC_IP"
-else
-    SERVER_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
+if ! [[ "$PUBLIC_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    PUBLIC_IP=""
+fi
+PRIMARY_URL="http://127.0.0.1:${GOPOD_PORT}"
+if [ -n "$LAN_IP" ] && [ "$LAN_IP" != "127.0.0.1" ]; then
+    PRIMARY_URL="http://${LAN_IP}:${GOPOD_PORT}"
+elif [ -n "$PUBLIC_IP" ]; then
+    PRIMARY_URL="http://${PUBLIC_IP}:${GOPOD_PORT}"
 fi
 
 echo -e "\n${GREEN}${BOLD}=============================================================="
 echo -e "          GOPOD Installation Completed Successfully!          "
 echo -e "==============================================================${NC}"
-echo -e " Web Dashboard : ${BOLD}http://${SERVER_IP}:${CADDY_HTTP_PORT}${NC}$([ "$SERVER_IP" != "127.0.0.1" ] && echo -e " ${DIM}(or http://localhost:${CADDY_HTTP_PORT})${NC}" || true)"
-echo -e " HTTPS Ingress : ${BOLD}https://${SERVER_IP}:${CADDY_HTTPS_PORT}${NC} ${DIM}(with custom domain)${NC}"
+echo -e " Localhost     : ${BOLD}http://127.0.0.1:${GOPOD_PORT}${NC}"
+if [ -n "$LAN_IP" ] && [ "$LAN_IP" != "127.0.0.1" ]; then
+    echo -e " LAN Network   : ${BOLD}http://${LAN_IP}:${GOPOD_PORT}${NC}"
+fi
+if [ -n "$PUBLIC_IP" ] && [ "$PUBLIC_IP" != "$LAN_IP" ]; then
+    echo -e " Public IP     : ${BOLD}http://${PUBLIC_IP}:${GOPOD_PORT}${NC}"
+fi
+echo -e " Caddy Ingress : ${BOLD}HTTP :${CADDY_HTTP_PORT} | HTTPS :${CADDY_HTTPS_PORT}${NC} ${DIM}(custom app & panel domains; unknown :80 returns 404)${NC}"
 echo -e " Release Tag   : ${CYAN}${DISPLAY_TAG}${NC} (${GOPOD_IMAGE})"
 echo -e " Running Mode  : ${BOLD}${RUN_MODE}${NC} (Auto-restart enabled)"
 echo -e " Service User  : ${BOLD}${CURRENT_USER}${NC} $([ "$CURRENT_USER" = "root" ] && echo "${YELLOW}(Rootful)${NC}" || echo "${GREEN}(Rootless, UID: ${USER_UID})${NC}")"
@@ -2036,4 +2043,4 @@ echo -e "  ${CYAN}gopod shell [caddy]${NC}    Open interactive shell inside cont
 echo -e "  ${CYAN}gopod update${NC}           Pull latest container images & restart stack"
 echo -e "  ${CYAN}gopod info${NC}             Show runtime environment & config paths"
 echo -e "  ${CYAN}gopod podman <args>${NC}   Run any podman command in rootless context"
-echo -e "\n${BLUE}Open your browser at ${BOLD}http://${SERVER_IP}:${CADDY_HTTP_PORT}${NC}${BLUE} to begin the setup wizard.${NC}\n"
+echo -e "\n${BLUE}Open your browser at ${BOLD}${PRIMARY_URL}${NC}${BLUE} to begin the setup wizard.${NC}\n"

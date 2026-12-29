@@ -1,4 +1,4 @@
-package services
+package deploylog
 
 import (
 	"bufio"
@@ -13,12 +13,12 @@ import (
 // per-line allocations.
 const maxStreamLine = 256 << 10
 
-// streamLines emits newline- or carriage-return-delimited records from r without
+// StreamLines emits newline- or carriage-return-delimited records from r without
 // bufio.Scanner's 64 KiB hard limit. Records longer than maxStreamLine are emitted once,
 // truncated, with an explicit marker suffix; the reader always keeps
 // consuming until EOF so a producer blocked on write() can never wedge the
 // pipeline. Unlike bufio.Scanner this never reports ErrTooLong.
-func streamLines(r io.Reader, emit func(string)) error {
+func StreamLines(r io.Reader, emit func(string)) error {
 	reader := bufio.NewReader(r)
 	var (
 		buf       []byte

@@ -1,4 +1,4 @@
-package services
+package deploylog
 
 import (
 	"fmt"
@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// LogManager handles deployment log file storage and real-time streaming subscriptions.
-type LogManager struct {
+// Manager handles deployment log file storage and real-time streaming subscriptions.
+type Manager struct {
 	baseDir string
 	mu      sync.RWMutex
 	filesMu sync.Mutex
@@ -30,11 +30,11 @@ type logWriter struct {
 	timer *time.Timer
 }
 
-// NewLogManager creates a new log manager storing logs in baseDir/deployments.
-func NewLogManager(baseDir string) *LogManager {
+// NewManager creates a new log manager storing logs in baseDir/deployments.
+func NewManager(baseDir string) *Manager {
 	dir := filepath.Join(baseDir, "deployments")
 	_ = os.MkdirAll(dir, 0755)
-	return &LogManager{
+	return &Manager{
 		baseDir:           dir,
 		writers:           make(map[string]*logWriter),
 		subscribers:       make(map[string][]chan string),
@@ -42,8 +42,8 @@ func NewLogManager(baseDir string) *LogManager {
 	}
 }
 
-func (m *LogManager) getWriter(deploymentID string) (*os.File, error) {
-	if !ValidDeploymentLogID(deploymentID) {
+func (m *Manager) getWriter(deploymentID string) (*os.File, error) {
+	if !ValidID(deploymentID) {
 		return nil, fmt.Errorf("invalid deployment id")
 	}
 	m.filesMu.Lock()
@@ -74,7 +74,7 @@ func (m *LogManager) getWriter(deploymentID string) (*os.File, error) {
 }
 
 // CloseLog safely flushes and closes open file handles for a deployment.
-func (m *LogManager) CloseLog(deploymentID string) {
+func (m *Manager) CloseLog(deploymentID string) {
 	m.filesMu.Lock()
 	defer m.filesMu.Unlock()
 
@@ -89,8 +89,8 @@ func (m *LogManager) CloseLog(deploymentID string) {
 }
 
 // RemoveLog closes any active writer and deletes the deployment's persisted log file.
-func (m *LogManager) RemoveLog(deploymentID string) {
-	if !ValidDeploymentLogID(deploymentID) {
+func (m *Manager) RemoveLog(deploymentID string) {
+	if !ValidID(deploymentID) {
 		return
 	}
 	m.CloseLog(deploymentID)
@@ -98,7 +98,7 @@ func (m *LogManager) RemoveLog(deploymentID string) {
 }
 
 // LogLine writes a single log line to disk with timestamp and broadcasts to live listeners.
-func (m *LogManager) LogLine(deploymentID, line string) {
+func (m *Manager) LogLine(deploymentID, line string) {
 	timeStr := time.Now().Format("15:04:05")
 	formatted := fmt.Sprintf("[%s] %s\n", timeStr, line)
 
@@ -122,10 +122,10 @@ func (m *LogManager) LogLine(deploymentID, line string) {
 const maxDeploymentLogReadBytes int64 = 4 << 20 // 4 MiB tail cap
 
 // GetLogs reads recorded logs for a given deployment, bounded to the trailing 4 MiB.
-func (m *LogManager) GetLogs(deploymentID string) (string, error) {
+func (m *Manager) GetLogs(deploymentID string) (string, error) {
 	// Backstop: the handler validates ids too, but the file path must never be
 	// reachable with a crafted id even if a new caller forgets.
-	if !ValidDeploymentLogID(deploymentID) {
+	if !ValidID(deploymentID) {
 		return "", fmt.Errorf("invalid deployment id")
 	}
 	logFilePath := filepath.Join(m.baseDir, fmt.Sprintf("%s.log", deploymentID))
@@ -174,7 +174,7 @@ const (
 // closes, so a returning handler's deferred cleanup cannot close them again.
 // LogLine sends stay race-free because senders hold the read lock while
 // CloseSubscribers takes the write lock.
-func (m *LogManager) CloseSubscribers(deploymentID string) {
+func (m *Manager) CloseSubscribers(deploymentID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -214,7 +214,7 @@ func (m *LogManager) CloseSubscribers(deploymentID string) {
 // unsubscribe function. Subscribing to a deployment whose stream already
 // ended returns a pre-closed channel; the SSE handler treats the first
 // `!ok` receive as end-of-stream.
-func (m *LogManager) Subscribe(deploymentID string) (<-chan string, func()) {
+func (m *Manager) Subscribe(deploymentID string) (<-chan string, func()) {
 	m.mu.Lock()
 	_, ended := m.closedDeployments[deploymentID]
 	var ch chan string
@@ -250,8 +250,8 @@ func (m *LogManager) Subscribe(deploymentID string) (<-chan string, func()) {
 // streamLines has no Scanner-style token limit and always drains the reader,
 // so an overlong build-output line can neither abort the pipe nor leave the
 // producer blocked on write().
-func (m *LogManager) PipeReader(deploymentID string, r io.Reader) {
-	if err := streamLines(r, func(text string) {
+func (m *Manager) PipeReader(deploymentID string, r io.Reader) {
+	if err := StreamLines(r, func(text string) {
 		m.LogLine(deploymentID, text)
 	}); err != nil && err != io.EOF {
 		m.LogLine(deploymentID, "[log error] "+err.Error())

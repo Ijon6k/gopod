@@ -47,18 +47,6 @@ func ValidateGitBranch(branch string) error {
 	return nil
 }
 
-// deploymentLogIDRe matches every deployment log identifier the engine
-// generates (dep-..., start-..., demote-..., group-pod-..., member-sync-...,
-// ungroup-pod-...). Dots, slashes, percent-escapes and leading dashes are
-// excluded, so a crafted id can never escape the deployment log directory.
-var deploymentLogIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
-
-// ValidDeploymentLogID reports whether a deployment id may be used to address
-// a log file.
-func ValidDeploymentLogID(id string) bool {
-	return deploymentLogIDRe.MatchString(id)
-}
-
 // serviceIdentifierRe bounds the identifiers clients may choose for entities
 // whose ids are composited into filesystem paths and unit names (git build
 // tmpdirs, compose/kube data dirs, static drop directories). One charset

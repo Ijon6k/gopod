@@ -7,58 +7,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/ijon6k/gopod/internal/compose"
 	"gopkg.in/yaml.v3"
 )
 
-var validComposeEnvKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-// formatComposeEnvFile serializes service environment variables safely for a
-// Compose .env file, validating key names and escaping values that could inject
-// additional KEY=VALUE lines or shell/interpolation characters.
+// formatComposeEnvFile delegates to internal/compose.FormatEnvFile.
 func formatComposeEnvFile(vars []EnvVar) (string, int, error) {
-	var envBuf strings.Builder
-	countVars := 0
-	for _, env := range vars {
-		if strings.HasPrefix(env.Key, "#") {
-			if strings.ContainsAny(env.Key, "\r\n\x00") {
-				return "", 0, fmt.Errorf("invalid comment line in environment variables")
-			}
-			envBuf.WriteString(env.Key)
-			envBuf.WriteByte('\n')
-			continue
-		}
-		if env.Key == "" && env.Value == "" {
-			envBuf.WriteByte('\n')
-			continue
-		}
-		if !validComposeEnvKeyRe.MatchString(env.Key) {
-			return "", 0, fmt.Errorf("invalid environment variable key %q", env.Key)
-		}
-		if strings.ContainsRune(env.Value, '\x00') {
-			return "", 0, fmt.Errorf("environment variable %q contains null byte", env.Key)
-		}
-		val := env.Value
-		needsQuote := strings.ContainsAny(val, "\r\n\"'$#\\") || strings.TrimSpace(val) != val
-		if needsQuote {
-			r := strings.NewReplacer(
-				`\`, `\\`,
-				`"`, `\"`,
-				"\n", `\n`,
-				"\r", `\r`,
-				`$`, `\$`,
-			)
-			val = `"` + r.Replace(val) + `"`
-		}
-		envBuf.WriteString(env.Key)
-		envBuf.WriteByte('=')
-		envBuf.WriteString(val)
-		envBuf.WriteByte('\n')
-		countVars++
+	entries := make([]compose.EnvEntry, len(vars))
+	for i, v := range vars {
+		entries[i] = compose.EnvEntry{Key: v.Key, Value: v.Value}
 	}
-	return envBuf.String(), countVars, nil
+	return compose.FormatEnvFile(entries)
 }
 
 func isGitCompose(s Service) bool {

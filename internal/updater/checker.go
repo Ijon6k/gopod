@@ -70,11 +70,19 @@ type Service struct {
 
 	updateMu   sync.Mutex
 	isUpdating bool
+
+	preUpdateHook func(ctx context.Context) error
+}
+
+// SetPreUpdateHook registers an optional best-effort callback (e.g. SQLite self-backup)
+// executed before applying an update.
+func (s *Service) SetPreUpdateHook(fn func(ctx context.Context) error) {
+	s.preUpdateHook = fn
 }
 
 // NewService constructs an updater service locked to github.com/ijon6k/gopod and ghcr.io/ijon6k/gopod.
 func NewService(pc *podman.Client, dataDir string, auditSvc *audit.Service, notifSvc *notifications.Service) *Service {
-	return &Service{
+	svc := &Service{
 		podmanClient:      pc,
 		dataDir:           dataDir,
 		audit:             auditSvc,
@@ -84,6 +92,10 @@ func NewService(pc *podman.Client, dataDir string, auditSvc *audit.Service, noti
 		githubDownloadURL: "https://github.com",
 		ghcrBaseURL:       "https://ghcr.io",
 	}
+	if dataDir != "" {
+		svc.ReconcileStatusOnBoot()
+	}
+	return svc
 }
 
 func (s *Service) validateOutboundURL(rawURL string) error {
@@ -150,6 +162,9 @@ func (s *Service) CheckForUpdates(ctx context.Context, channel string, force boo
 		res.ReleaseNotes = truncateNotes(rel.Body, 1800)
 	} else if err != nil {
 		checkErrs = append(checkErrs, err.Error())
+	}
+	if res.ReleaseURL == "" {
+		res.ReleaseURL = fmt.Sprintf("https://github.com/%s/%s/releases", GitHubOwner, GitHubRepo)
 	}
 
 	targetDigestTag := "latest"

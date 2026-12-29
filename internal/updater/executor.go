@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -25,6 +26,60 @@ var (
 	ErrDevBuildProtected = errors.New("instance is running a local dev source build; pass confirmSwitchFromDev=true to switch to GHCR release image")
 	ErrUpdateUnsupported = errors.New("in-panel update unavailable in current runtime environment")
 )
+
+// containerSwapScript runs inside a detached sibling helper container to swap
+// the staged replacement into place, verify /api/health, and auto-roll back on
+// failure. Zero user-supplied strings are interpolated; values arrive via env.
+const containerSwapScript = `
+set -e
+cleanup_fail() {
+  echo "{\"state\":\"rolled_back\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"New version failed startup health verification; automatically rolled back to previous container.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
+  podman rm -f "$OLD_NAME" >/dev/null 2>&1 || true
+  podman rename "$BACKUP_NAME" "$OLD_NAME" >/dev/null 2>&1 || true
+  podman start "$OLD_NAME" >/dev/null 2>&1 || true
+  exit 1
+}
+
+podman stop -t 15 "$OLD_NAME" >/dev/null 2>&1 || true
+if ! podman rename "$OLD_NAME" "$BACKUP_NAME"; then
+  echo "{\"state\":\"failed\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"Failed to rename active container before swap; restarted original container.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
+  podman start "$OLD_NAME" >/dev/null 2>&1 || true
+  exit 1
+fi
+if ! podman rename "$STAGING_NAME" "$OLD_NAME"; then
+  echo "{\"state\":\"rolled_back\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"Failed to swap staged container into place; restored previous container.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
+  podman rm -f "$STAGING_NAME" >/dev/null 2>&1 || true
+  podman rename "$BACKUP_NAME" "$OLD_NAME" >/dev/null 2>&1 || true
+  podman start "$OLD_NAME" >/dev/null 2>&1 || true
+  exit 1
+fi
+
+if ! podman start "$OLD_NAME"; then
+  cleanup_fail
+fi
+
+i=0
+healthy=0
+while [ "$i" -lt 25 ]; do
+  state=$(podman inspect --format '{{.State.Running}}' "$OLD_NAME" 2>/dev/null || echo "false")
+  if [ "$state" != "true" ]; then
+    break
+  fi
+  if podman exec "$OLD_NAME" wget -q -O /dev/null "http://127.0.0.1:${HEALTH_PORT}/api/health" 2>/dev/null; then
+    healthy=1
+    break
+  fi
+  i=$((i + 1))
+  sleep 1
+done
+
+if [ "$healthy" != "1" ]; then
+  cleanup_fail
+fi
+
+podman rm -f "$BACKUP_NAME" >/dev/null 2>&1 || true
+echo "{\"state\":\"succeeded\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"Updated cleanly to $TARGET_REF and verified live healthcheck.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
+`
 
 var safeContainerNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 
@@ -97,6 +152,21 @@ func (s *Service) StartUpdate(ctx context.Context, requestedTag, channel string,
 		runCtx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 		defer cancel()
 
+		if s.preUpdateHook != nil {
+			s.writeStatus(UpdateStatus{
+				State:     "updating",
+				TargetTag: cleanTag,
+				TargetRef: fullImage,
+				Message:   "Creating pre-update backup...",
+				StartedAt: startedAt,
+			})
+			bkCtx, bkCancel := context.WithTimeout(runCtx, 30*time.Second)
+			if bkErr := s.preUpdateHook(bkCtx); bkErr != nil {
+				log.Printf("[updater] WARNING: pre-update backup failed (continuing): %v", bkErr)
+			}
+			bkCancel()
+		}
+
 		var execErr error
 		switch self.Mode {
 		case ModeQuadletPod, ModeQuadletStandalone:
@@ -166,13 +236,14 @@ func (s *Service) executeQuadletUpdate(ctx context.Context, self SelfInspection,
 		unit = "gopod-pod.service"
 	}
 
+	curVer, _, _ := resolveBuildMetadata()
 	s.writeStatus(UpdateStatus{
-		State:      "succeeded",
-		TargetTag:  targetTag,
-		TargetRef:  fullImage,
-		Message:    fmt.Sprintf("Image %s pulled; restarting %s via systemd D-Bus.", fullImage, unit),
-		StartedAt:  startedAt,
-		FinishedAt: time.Now().UTC().Format(time.RFC3339),
+		State:           "restarting",
+		PreviousVersion: curVer,
+		TargetTag:       targetTag,
+		TargetRef:       fullImage,
+		Message:         fmt.Sprintf("Image %s pulled; restarting %s via systemd D-Bus.", fullImage, unit),
+		StartedAt:       startedAt,
 	})
 
 	// Delay slightly so status persists and any active UI poll reads it before SIGTERM.
@@ -272,59 +343,6 @@ func (s *Service) executeContainerSwapUpdate(ctx context.Context, self SelfInspe
 		healthPort = p
 	}
 
-	// Detached static sibling helper swaps containers, checks /api/health, and auto-rolls back on failure.
-	// Zero user-supplied strings are interpolated into this script; variables arrive via env.
-	const swapScript = `
-set -e
-cleanup_fail() {
-  echo "{\"state\":\"rolled_back\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"New version failed startup health verification; automatically rolled back to previous container.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
-  podman rm -f "$OLD_NAME" >/dev/null 2>&1 || true
-  podman rename "$BACKUP_NAME" "$OLD_NAME" >/dev/null 2>&1 || true
-  podman start "$OLD_NAME" >/dev/null 2>&1 || true
-  exit 1
-}
-
-podman stop -t 15 "$OLD_NAME" >/dev/null 2>&1 || true
-if !podman rename "$OLD_NAME" "$BACKUP_NAME"; then
-  echo "{\"state\":\"failed\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"Failed to rename active container before swap; restarted original container.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
-  podman start "$OLD_NAME" >/dev/null 2>&1 || true
-  exit 1
-fi
-if !podman rename "$STAGING_NAME" "$OLD_NAME"; then
-  echo "{\"state\":\"rolled_back\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"Failed to swap staged container into place; restored previous container.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
-  podman rm -f "$STAGING_NAME" >/dev/null 2>&1 || true
-  podman rename "$BACKUP_NAME" "$OLD_NAME" >/dev/null 2>&1 || true
-  podman start "$OLD_NAME" >/dev/null 2>&1 || true
-  exit 1
-fi
-
-if ! podman start "$OLD_NAME"; then
-  cleanup_fail
-fi
-
-i=0
-healthy=0
-while [ "$i" -lt 25 ]; do
-  state=$(podman inspect --format '{{.State.Running}}' "$OLD_NAME" 2>/dev/null || echo "false")
-  if [ "$state" != "true" ]; then
-    break
-  fi
-  if podman exec "$OLD_NAME" wget -q -O /dev/null "http://127.0.0.1:${HEALTH_PORT}/api/health" 2>/dev/null; then
-    healthy=1
-    break
-  fi
-  i=$((i + 1))
-  sleep 1
-done
-
-if [ "$healthy" != "1" ]; then
-  cleanup_fail
-fi
-
-podman rm -f "$BACKUP_NAME" >/dev/null 2>&1 || true
-echo "{\"state\":\"succeeded\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TARGET_REF\",\"message\":\"Updated cleanly to $TARGET_REF and verified live healthcheck.\",\"startedAt\":\"$STARTED_AT\",\"finishedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "$STATUS_FILE"
-`
-
 	sockHost := os.Getenv("PODMAN_SOCKET")
 	if sockHost == "" {
 		sockHost = "/run/podman/podman.sock"
@@ -368,7 +386,7 @@ echo "{\"state\":\"succeeded\",\"targetTag\":\"$TARGET_TAG\",\"targetRef\":\"$TA
 		"-e", "TARGET_REF="+fullImage,
 		"-e", "STARTED_AT="+startedAt,
 		"-e", "STATUS_FILE=/app/data/update-status.json",
-		"--", helperImage, "-c", swapScript,
+		"--", helperImage, "-c", containerSwapScript,
 	)
 
 	s.writeStatus(UpdateStatus{
@@ -399,8 +417,12 @@ func findHostMounts(cfg *podman.ContainerFullInspect) (sockSrc, dataSrc string) 
 		if m.Destination == "/run/podman/podman.sock" && m.Source != "" {
 			sockSrc = m.Source
 		}
-		if m.Destination == "/app/data" && m.Source != "" {
-			dataSrc = m.Source
+		if m.Destination == "/app/data" {
+			if m.Type == "volume" && m.Name != "" {
+				dataSrc = m.Name
+			} else if m.Source != "" {
+				dataSrc = m.Source
+			}
 		}
 	}
 	return sockSrc, dataSrc
@@ -536,17 +558,21 @@ func (s *Service) executeNativeBinaryUpdate(ctx context.Context, self SelfInspec
 		State:     "updating",
 		TargetTag: targetTag,
 		TargetRef: baseDL + "/" + binName,
-		Message:   "Downloading checksums.txt and verifying SHA256...",
+		Message:   "Downloading SHA256SUMS.txt and verifying SHA256...",
 		StartedAt: startedAt,
 	})
 
-	sumsRaw, err := s.downloadSmallText(ctx, baseDL+"/checksums.txt", 512<<10)
+	sumsRaw, err := s.downloadSmallText(ctx, baseDL+"/SHA256SUMS.txt", 512<<10)
 	if err != nil {
-		return fmt.Errorf("download checksums.txt: %w", err)
+		fallbackRaw, fbErr := s.downloadSmallText(ctx, baseDL+"/checksums.txt", 512<<10)
+		if fbErr != nil {
+			return fmt.Errorf("download SHA256SUMS.txt: %w", err)
+		}
+		sumsRaw = fallbackRaw
 	}
 	expectedSha, ok := parseChecksumForFile(sumsRaw, binName)
 	if !ok {
-		return fmt.Errorf("SHA256 entry for %s not found in checksums.txt", binName)
+		return fmt.Errorf("SHA256 entry for %s not found in SHA256SUMS.txt", binName)
 	}
 
 	tmpPath := self.ExecutablePath + ".new." + targetTag

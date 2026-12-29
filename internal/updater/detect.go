@@ -352,3 +352,36 @@ func (s *Service) writeStatus(st UpdateStatus) {
 		_ = os.WriteFile(s.statusFilePath(), b, 0600)
 	}
 }
+
+// ReconcileStatusOnBoot resolves persisted in-flight update states once the
+// process restarts so the UI reflects the actual post-restart outcome.
+func (s *Service) ReconcileStatusOnBoot() {
+	st := s.ReadStatus()
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	switch st.State {
+	case "restarting":
+		curVer, _, _ := resolveBuildMetadata()
+		st.State = "succeeded"
+		st.Message = fmt.Sprintf("Updated and restarted cleanly on %s.", curVer)
+		if st.TargetTag != "" {
+			curParts, _ := parseSemverParts(curVer)
+			targetParts, _ := parseSemverParts(st.TargetTag)
+			if curParts != nil && targetParts != nil && compareSemver(curVer, st.TargetTag) != 0 {
+				st.State = "rolled_back"
+				st.Message = fmt.Sprintf("Restarted on %s instead of target %s.", curVer, st.TargetTag)
+			}
+		}
+		st.FinishedAt = now
+		s.writeStatus(st)
+	case "updating":
+		if st.StartedAt != "" {
+			if started, err := time.Parse(time.RFC3339, st.StartedAt); err == nil && time.Since(started) > 10*time.Minute {
+				st.State = "failed"
+				st.Message = "Previous update did not complete before restart."
+				st.FinishedAt = now
+				s.writeStatus(st)
+			}
+		}
+	}
+}

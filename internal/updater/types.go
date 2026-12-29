@@ -96,12 +96,13 @@ type PodmanCompatibility struct {
 
 // UpdateStatus persists cross-restart update progress in dataDir.
 type UpdateStatus struct {
-	State      string `json:"state"` // "idle", "updating", "succeeded", "rolled_back", "failed"
-	TargetTag  string `json:"targetTag,omitempty"`
-	TargetRef  string `json:"targetRef,omitempty"`
-	Message    string `json:"message,omitempty"`
-	StartedAt  string `json:"startedAt,omitempty"`
-	FinishedAt string `json:"finishedAt,omitempty"`
+	State           string `json:"state"` // "idle", "updating", "restarting", "succeeded", "rolled_back", "failed"
+	PreviousVersion string `json:"previousVersion,omitempty"`
+	TargetTag       string `json:"targetTag,omitempty"`
+	TargetRef       string `json:"targetRef,omitempty"`
+	Message         string `json:"message,omitempty"`
+	StartedAt       string `json:"startedAt,omitempty"`
+	FinishedAt      string `json:"finishedAt,omitempty"`
 }
 
 // UpdateCheckResponse is returned to the Settings UI & version badge.

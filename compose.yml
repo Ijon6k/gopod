@@ -28,7 +28,7 @@ services:
       - GOPOD_USER_BUS=/run/host-run/bus
     volumes:
       - "${PODMAN_SOCKET:-/run/user/1000/podman/podman.sock}:/run/podman/podman.sock:z"
-      - "gopod-data:/app/data:Z"
+      - "gopod-data:/app/data:z"
       - "gopod-caddy-logs:/var/log/caddy:z"
       - "./caddy/Caddyfile:/root/.config/gopod/caddy/Caddyfile:z"
       - "${QUADLET_DIR:-${HOME}/.config/containers/systemd}:/root/.config/containers/systemd:z"

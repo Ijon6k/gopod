@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ijon6k/gopod/internal/auth"
 	"github.com/ijon6k/gopod/internal/db"
@@ -113,7 +115,15 @@ func TestExecuteNativeBinaryUpdateVerifiesSHA256AndRejectsTampering(t *testing.T
 	badBinary := []byte("tampered-evil-payload")
 	serveBad := true
 
+	serveSHA256Sums := true
 	dlMux := http.NewServeMux()
+	dlMux.HandleFunc("/ijon6k/gopod/releases/download/v0.2.0/SHA256SUMS.txt", func(w http.ResponseWriter, r *http.Request) {
+		if !serveSHA256Sums {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprintf(w, "%s  gopod-linux-amd64\n%s  gopod-linux-arm64\n", goodHex, goodHex)
+	})
 	dlMux.HandleFunc("/ijon6k/gopod/releases/download/v0.2.0/checksums.txt", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, "%s  gopod-linux-amd64\n%s  gopod-linux-arm64\n", goodHex, goodHex)
 	})
@@ -166,6 +176,19 @@ func TestExecuteNativeBinaryUpdateVerifiesSHA256AndRejectsTampering(t *testing.T
 	bak, _ := os.ReadFile(exePath + ".bak")
 	if string(bak) != string(originalPayload) {
 		t.Fatalf("backup binary mismatch: got %q", string(bak))
+	}
+
+	// 3. Fallback to checksums.txt when SHA256SUMS.txt returns 404
+	serveSHA256Sums = false
+	if err := os.WriteFile(exePath, originalPayload, 0755); err != nil {
+		t.Fatalf("reset original exe: %v", err)
+	}
+	if err := svc.executeNativeBinaryUpdate(context.Background(), self, "v0.2.0", "2026-11-26T00:00:00Z"); err != nil {
+		t.Fatalf("expected fallback native update via checksums.txt, got err: %v", err)
+	}
+	got, _ = os.ReadFile(exePath)
+	if string(got) != string(goodBinary) {
+		t.Fatalf("executable not replaced cleanly via fallback: got %q", string(got))
 	}
 }
 
@@ -230,5 +253,80 @@ func TestEvaluatePodmanCompatibilityAndHandlerAuth(t *testing.T) {
 	}
 	if compareSemver("v1.0.0", "v1.0.0-rc.1") <= 0 {
 		t.Fatalf("expected v1.0.0 > v1.0.0-rc.1")
+	}
+}
+
+func TestContainerSwapScriptValidPOSIXShell(t *testing.T) {
+	shPath, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh not available")
+	}
+	cmd := exec.Command(shPath, "-n")
+	cmd.Stdin = strings.NewReader(containerSwapScript)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("containerSwapScript failed POSIX syntax check: %v\n%s", err, string(out))
+	}
+}
+
+func TestFindHostMountsNamedVolumeAndBindMount(t *testing.T) {
+	cfg := &podman.ContainerFullInspect{
+		Mounts: []podman.InspectMount{
+			{Type: "bind", Source: "/run/user/1000/podman/podman.sock", Destination: "/run/podman/podman.sock"},
+			{Type: "volume", Name: "gopod-data", Source: "/home/user/.local/share/containers/storage/volumes/gopod-data/_data", Destination: "/app/data"},
+		},
+	}
+	sock, data := findHostMounts(cfg)
+	if sock != "/run/user/1000/podman/podman.sock" {
+		t.Fatalf("unexpected socket source: %q", sock)
+	}
+	if data != "gopod-data" {
+		t.Fatalf("expected named volume gopod-data, got %q", data)
+	}
+
+	bindCfg := &podman.ContainerFullInspect{
+		Mounts: []podman.InspectMount{
+			{Type: "bind", Source: "/srv/gopod/data", Destination: "/app/data"},
+		},
+	}
+	_, bindData := findHostMounts(bindCfg)
+	if bindData != "/srv/gopod/data" {
+		t.Fatalf("expected bind source /srv/gopod/data, got %q", bindData)
+	}
+}
+
+func TestReconcileStatusOnBoot(t *testing.T) {
+	origVersion := Version
+	Version = "v0.2.0"
+	defer func() { Version = origVersion }()
+
+	// 1. Restarting matching target -> succeeded
+	dir1 := t.TempDir()
+	s1 := NewService(nil, dir1, nil, nil)
+	s1.writeStatus(UpdateStatus{State: "restarting", TargetTag: "v0.2.0", PreviousVersion: "v0.1.0"})
+	s1.ReconcileStatusOnBoot()
+	if got := s1.ReadStatus(); got.State != "succeeded" || got.FinishedAt == "" {
+		t.Fatalf("expected restarting->succeeded, got %+v", got)
+	}
+
+	// 2. Restarting with mismatched semver -> rolled_back
+	dir2 := t.TempDir()
+	s2 := NewService(nil, dir2, nil, nil)
+	s2.writeStatus(UpdateStatus{State: "restarting", TargetTag: "v0.3.0", PreviousVersion: "v0.2.0"})
+	s2.ReconcileStatusOnBoot()
+	if got := s2.ReadStatus(); got.State != "rolled_back" || got.FinishedAt == "" {
+		t.Fatalf("expected restarting->rolled_back, got %+v", got)
+	}
+
+	// 3. Stale updating (>10m) -> failed
+	dir3 := t.TempDir()
+	s3 := NewService(nil, dir3, nil, nil)
+	s3.writeStatus(UpdateStatus{
+		State:     "updating",
+		TargetTag: "v0.3.0",
+		StartedAt: time.Now().UTC().Add(-15 * time.Minute).Format(time.RFC3339),
+	})
+	s3.ReconcileStatusOnBoot()
+	if got := s3.ReadStatus(); got.State != "failed" || got.FinishedAt == "" {
+		t.Fatalf("expected stale updating->failed, got %+v", got)
 	}
 }

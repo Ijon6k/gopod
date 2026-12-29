@@ -21,8 +21,8 @@ func TestPhase5_NonAdminBlockedFromControlPlaneAndCrossProjectTargetContainer(t 
 	defer database.Close()
 
 	ctx := context.Background()
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO services (id, project_id, name, type) VALUES ('svc-a1', 'proj-a', 'alpha-web', 'container'), ('svc-b1', 'proj-b', 'beta-api', 'container')`)
+	_, _ = database.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
+	_, _ = database.ExecContext(ctx, `INSERT INTO services (id, project_id, name, type) VALUES ('svc-a1', 'proj-a', 'alpha-web', 'container'), ('svc-b1', 'proj-b', 'beta-api', 'container')`)
 
 	reconciler := NewReconciler("http://127.0.0.1:2019", filepath.Join(tempDir, "Caddyfile"))
 	reconciler.SetServiceResolver(func(ctx context.Context, idOrName string) (*ServiceMeta, error) {

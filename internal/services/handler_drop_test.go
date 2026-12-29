@@ -60,7 +60,7 @@ func setupDropTest(t *testing.T) (*Handler, string, Service) {
 	}
 	t.Cleanup(func() { _ = database.Close() })
 
-	_, err = database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-1', 'Test Project')")
+	_, err = database.Exec("INSERT INTO projects (id, name) VALUES ('proj-1', 'Test Project')")
 	if err != nil {
 		t.Fatalf("failed to insert test project: %v", err)
 	}

@@ -100,7 +100,7 @@ func validateOrPrepareComposeVolumes(composeDir, composeYAML string, createDirs 
 	entries, err := extractComposeVolumeSources(composeYAML)
 	if err != nil {
 		// Let podman-compose report syntax errors directly if YAML is malformed.
-		return nil
+		return nil //nolint:nilerr // best-effort walk: unreadable entries are skipped by design
 	}
 
 	absBase, err := filepath.Abs(filepath.Clean(composeDir))

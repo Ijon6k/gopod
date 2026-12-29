@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"log"
 	"os"
 )
@@ -11,7 +12,7 @@ func (d *DB) seedIfEmpty() error {
 	}
 
 	var count int
-	err := d.QueryRow("SELECT COUNT(*) FROM projects WHERE id != 'system'").Scan(&count)
+	err := d.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM projects WHERE id != 'system'").Scan(&count)
 	if err != nil {
 		return err
 	}
@@ -21,14 +22,14 @@ func (d *DB) seedIfEmpty() error {
 
 	log.Println("🌱 Seeding initial AeroChat project and services in SQLite...")
 
-	tx, err := d.Begin()
+	tx, err := d.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	// Seed Project
-	_, err = tx.Exec(
+	_, err = tx.ExecContext(context.Background(),
 		"INSERT INTO projects (id, name, description) VALUES (?, ?, ?)",
 		"aerochat", "AeroChat", "Realtime chat application with web client, websocket gateway, and PostgreSQL.",
 	)
@@ -37,7 +38,7 @@ func (d *DB) seedIfEmpty() error {
 	}
 
 	// Seed Services
-	_, err = tx.Exec(`
+	_, err = tx.ExecContext(context.Background(), `
 		INSERT INTO services (id, project_id, name, type, status, source, branch, port)
 		VALUES 
 		('aerochat-web', 'aerochat', 'web', 'application', 'running', 'github.com/aerochat/web', 'main', 3000),
@@ -49,7 +50,7 @@ func (d *DB) seedIfEmpty() error {
 	}
 
 	// Seed Domain
-	_, err = tx.Exec(`
+	_, err = tx.ExecContext(context.Background(), `
 		INSERT INTO domains (id, project_id, service_id, hostname, container_port, tls, https_redirect, websocket, cors, hsts, dns_status)
 		VALUES 
 		('d-1', 'aerochat', 'aerochat-web', 'chat.example.com', 3000, 1, 1, 0, 1, 1, 'valid'),
@@ -60,7 +61,7 @@ func (d *DB) seedIfEmpty() error {
 	}
 
 	// Seed Volume Snapshot
-	_, err = tx.Exec(`
+	_, err = tx.ExecContext(context.Background(), `
 		INSERT INTO volume_snapshots (id, project_id, service_id, volume_name, filename, size, size_bytes, status, compression)
 		VALUES
 		('snap-1', 'aerochat', 'aerochat-db', 'aerochat-pgdata', 'aerochat-pgdata_2026-10-04_0200.tar.zst', '1.2 GB', 1288490188, 'completed', 'zstd')
@@ -70,7 +71,7 @@ func (d *DB) seedIfEmpty() error {
 	}
 
 	// Seed Volume Schedule
-	_, err = tx.Exec(`
+	_, err = tx.ExecContext(context.Background(), `
 		INSERT INTO volume_schedules (id, project_id, volume_name, cron, label, retention_count, enabled)
 		VALUES
 		('sched-1', 'aerochat', 'aerochat-pgdata', '0 2 * * *', 'Daily at 02:00 AM', 7, 1)
@@ -80,7 +81,7 @@ func (d *DB) seedIfEmpty() error {
 	}
 
 	// Seed Audit Logs
-	_, err = tx.Exec(`
+	_, err = tx.ExecContext(context.Background(), `
 		INSERT INTO audit_logs (id, action, actor, target, category, ip, status)
 		VALUES
 		('aud-1', 'system.daemon.init', 'system', 'podman.socket', 'runtime', '127.0.0.1', 'success'),

@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ijon6k/gopod/pkg/crypto"
 	_ "modernc.org/sqlite"
+
+	"github.com/ijon6k/gopod/pkg/crypto"
 )
 
 func setupTestDB(t *testing.T) (*sql.DB, func()) {

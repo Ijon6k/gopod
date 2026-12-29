@@ -122,7 +122,7 @@ func (s *Service) StartUpdate(ctx context.Context, requestedTag, channel string,
 		releaseLock()
 		return nil, ErrDevBuildProtected
 	}
-	if !self.CanAutoUpdate && !(self.Mode == ModeDevLocal && confirmSwitchFromDev && self.PodmanSocketOK && self.ContainerName != "") {
+	if !self.CanAutoUpdate && (self.Mode != ModeDevLocal || !confirmSwitchFromDev || !self.PodmanSocketOK || self.ContainerName == "") {
 		releaseLock()
 		reason := self.AutoUpdateReason
 		if reason == "" {
@@ -401,7 +401,7 @@ func (s *Service) executeContainerSwapUpdate(ctx context.Context, self SelfInspe
 	s.podmanClient.SetupCmdEnv(runHelper)
 	if out, herr := runHelper.CombinedOutput(); herr != nil {
 		// Clean up staged container since helper never launched.
-		cleanCmd := exec.Command("podman", "rm", "-f", "--", stagingName)
+		cleanCmd := exec.CommandContext(context.Background(), "podman", "rm", "-f", "--", stagingName)
 		s.podmanClient.SetupCmdEnv(cleanCmd)
 		_ = cleanCmd.Run()
 		return fmt.Errorf("launch updater helper: %w (%s)", herr, strings.TrimSpace(string(out)))

@@ -191,7 +191,7 @@ func TestSyncComposeFromGitAuthenticatedCustomPathAndRBAC(t *testing.T) {
 	defer database.Close()
 
 	ctx := context.Background()
-	if _, err := database.DB.Exec(`INSERT INTO projects (id, name) VALUES ('proj-gc', 'Git Compose')`); err != nil {
+	if _, err := database.Exec(`INSERT INTO projects (id, name) VALUES ('proj-gc', 'Git Compose')`); err != nil {
 		t.Fatalf("insert project: %v", err)
 	}
 

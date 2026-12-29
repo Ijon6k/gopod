@@ -9,8 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ijon6k/gopod/internal/compose"
 	"gopkg.in/yaml.v3"
+
+	"github.com/ijon6k/gopod/internal/compose"
 )
 
 // formatComposeEnvFile delegates to internal/compose.FormatEnvFile.
@@ -118,7 +119,7 @@ func (d *Deployer) fetchComposeFromGitToDir(ctx context.Context, s Service, code
 	}
 	var parsedCheck map[string]any
 	if yErr := yaml.Unmarshal(rawBytes, &parsedCheck); yErr != nil || parsedCheck == nil {
-		return "", "", "", "", fmt.Errorf("invalid Compose YAML in %q: %v", s.ComposePath, yErr)
+		return "", "", "", "", fmt.Errorf("invalid Compose YAML in %q: %w", s.ComposePath, yErr)
 	}
 	if _, hasServices := parsedCheck["services"]; !hasServices {
 		return "", "", "", "", fmt.Errorf("compose file %q must define top-level 'services:'", s.ComposePath)

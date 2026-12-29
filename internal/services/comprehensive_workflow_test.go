@@ -27,7 +27,7 @@ func TestDeploymentCancellation_Active(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Setup project & service
-	if _, err := database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-cancel', 'Cancel Project')"); err != nil {
+	if _, err := database.Exec("INSERT INTO projects (id, name) VALUES ('proj-cancel', 'Cancel Project')"); err != nil {
 		t.Fatalf("failed to insert project: %v", err)
 	}
 
@@ -106,7 +106,7 @@ func TestDeploymentCancellation_Idempotent(t *testing.T) {
 	ws := NewWorkloadService(repo, nil, lm)
 	ctx := context.Background()
 
-	if _, err := database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-idem', 'Idempotent Project')"); err != nil {
+	if _, err := database.Exec("INSERT INTO projects (id, name) VALUES ('proj-idem', 'Idempotent Project')"); err != nil {
 		t.Fatalf("failed to insert project: %v", err)
 	}
 
@@ -185,7 +185,7 @@ func TestServiceDeletion_CancelsActiveDeployment(t *testing.T) {
 	ws := NewWorkloadService(repo, nil, lm)
 	ctx := context.Background()
 
-	if _, err := database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-del', 'Delete Project')"); err != nil {
+	if _, err := database.Exec("INSERT INTO projects (id, name) VALUES ('proj-del', 'Delete Project')"); err != nil {
 		t.Fatalf("failed to insert project: %v", err)
 	}
 
@@ -248,7 +248,7 @@ func TestReconcileOrphanedDeployments_MultipleStatuses(t *testing.T) {
 	ws := NewWorkloadService(repo, nil, lm)
 	ctx := context.Background()
 
-	if _, err := database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-reconcile', 'Reconcile Project')"); err != nil {
+	if _, err := database.Exec("INSERT INTO projects (id, name) VALUES ('proj-reconcile', 'Reconcile Project')"); err != nil {
 		t.Fatalf("failed to insert project: %v", err)
 	}
 

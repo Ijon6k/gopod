@@ -844,14 +844,14 @@ func buildPodQuadletUnit(s Service, podName string, ports []string) string {
 		// Quadlet PublishPort accepts [[ip:]host:]container[/proto]:
 		// preserve a non-default bind IP, omit 0.0.0.0 (default).
 		if n := canonicalPortBinding(p); n != "" {
-			publishes.WriteString(fmt.Sprintf("PublishPort=%s\n", n))
+			fmt.Fprintf(&publishes, "PublishPort=%s\n", n)
 		}
 	}
 	var podLabels strings.Builder
 	if s.ID != "" {
-		podLabels.WriteString(fmt.Sprintf("Label=io.gopod.service=%s\n", s.ID))
+		fmt.Fprintf(&podLabels, "Label=io.gopod.service=%s\n", s.ID)
 		if s.ProjectID != "" {
-			podLabels.WriteString(fmt.Sprintf("Label=io.gopod.project=%s\n", s.ProjectID))
+			fmt.Fprintf(&podLabels, "Label=io.gopod.project=%s\n", s.ProjectID)
 		}
 	}
 	// NOTE: [Pod] has no InfraImage=/Share= keys in the Quadlet generator; an
@@ -886,9 +886,9 @@ func podMemberQuadletUnit(podName string, m Service) string {
 		restart = "always"
 	}
 	var labels strings.Builder
-	labels.WriteString(fmt.Sprintf("Label=io.gopod.service=%s\n", m.ID))
+	fmt.Fprintf(&labels, "Label=io.gopod.service=%s\n", m.ID)
 	if m.ProjectID != "" {
-		labels.WriteString(fmt.Sprintf("Label=io.gopod.project=%s\n", m.ProjectID))
+		fmt.Fprintf(&labels, "Label=io.gopod.project=%s\n", m.ProjectID)
 	}
 	return fmt.Sprintf("# File: %s.container\n[Unit]\nDescription=GoPod Pod Member %s\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Container]\nContainerName=%s\nImage=%s\nPod=%s.pod\n%s%s[Service]\nRestart=%s\nTimeoutStartSec=300\n\n[Install]\nWantedBy=default.target\n",
 		memberSlug, m.Name, memberSlug, image, podName, labels.String(), podMemberExtraDirectives(m), restart)
@@ -913,12 +913,12 @@ func podMemberExtraDirectives(m Service) string {
 	for _, env := range m.EnvVars {
 		key := sanitizeLine(env.Key)
 		if key != "" && !strings.HasPrefix(key, "#") && !strings.Contains(key, "=") {
-			b.WriteString(fmt.Sprintf("Environment=\"%s=%s\"\n", key, escapeQuoted(env.Value)))
+			fmt.Fprintf(&b, "Environment=\"%s=%s\"\n", key, escapeQuoted(env.Value))
 		}
 	}
 	if a := m.Advanced; a != nil {
 		if userNS := sanitizeLine(a.Runtime.UserNamespace); userNS != "" && userNS != "default" && userNS != "none" {
-			b.WriteString(fmt.Sprintf("UserNS=%s\n", userNS))
+			fmt.Fprintf(&b, "UserNS=%s\n", userNS)
 		}
 		for _, v := range a.Storage.Volumes {
 			if v.Source != "" && v.Target != "" {
@@ -934,25 +934,25 @@ func podMemberExtraDirectives(m Service) string {
 				targetPath := sanitizeLine(v.Target)
 				opts := sanitizeLine(v.Options)
 				if opts != "" {
-					b.WriteString(fmt.Sprintf("Volume=%s:%s:%s\n", volSource, targetPath, opts))
+					fmt.Fprintf(&b, "Volume=%s:%s:%s\n", volSource, targetPath, opts)
 				} else {
-					b.WriteString(fmt.Sprintf("Volume=%s:%s:Z\n", volSource, targetPath))
+					fmt.Fprintf(&b, "Volume=%s:%s:Z\n", volSource, targetPath)
 				}
 			}
 		}
 		for _, cap := range a.Security.CapAdd {
 			if cap != "" {
-				b.WriteString(fmt.Sprintf("AddCapability=%s\n", cap))
+				fmt.Fprintf(&b, "AddCapability=%s\n", cap)
 			}
 		}
 		for _, cap := range a.Security.CapDrop {
 			if cap != "" {
-				b.WriteString(fmt.Sprintf("DropCapability=%s\n", cap))
+				fmt.Fprintf(&b, "DropCapability=%s\n", cap)
 			}
 		}
 		for _, dev := range a.Runtime.Devices {
 			if dev != "" {
-				b.WriteString(fmt.Sprintf("AddDevice=%s\n", dev))
+				fmt.Fprintf(&b, "AddDevice=%s\n", dev)
 			}
 		}
 		if a.Security.Privileged {
@@ -961,10 +961,10 @@ func podMemberExtraDirectives(m Service) string {
 		if a.Security.SELinuxLabel == "disable" {
 			b.WriteString("SecurityLabelDisable=true\n")
 		} else if a.Security.SELinuxLabel != "" && a.Security.SELinuxLabel != "container_file_t" {
-			b.WriteString(fmt.Sprintf("SecurityLabelType=%s\n", a.Security.SELinuxLabel))
+			fmt.Fprintf(&b, "SecurityLabelType=%s\n", a.Security.SELinuxLabel)
 		}
 		if a.Security.AppArmorProfile != "" {
-			b.WriteString(fmt.Sprintf("AppArmorProfile=%s\n", a.Security.AppArmorProfile))
+			fmt.Fprintf(&b, "AppArmorProfile=%s\n", a.Security.AppArmorProfile)
 		}
 	}
 	b.WriteString(quadletResourceDirectives(m))

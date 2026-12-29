@@ -407,9 +407,10 @@ func (d *Deployer) findServiceUnitFilesAndCandidates(s Service) (candidateUnits 
 			if isMatch {
 				addFile(fullPath)
 				addContainer(stem)
-				if ext == ".pod" {
+				switch ext {
+				case ".pod":
 					addUnit(fmt.Sprintf("%s-pod.service", stem))
-				} else if ext == ".container" {
+				case ".container":
 					addUnit(fmt.Sprintf("%s.service", stem))
 				}
 				if data, err := os.ReadFile(fullPath); err == nil {

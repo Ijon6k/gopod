@@ -15,7 +15,7 @@ type EnvVar struct {
 // EnvSecretMask is the placeholder for a secret env value in API responses.
 // UpdateService treats it (and an empty value) for secret vars as "keep the
 // existing value", so a UI roundtrip can never persist the mask literally.
-const EnvSecretMask = "••••••"
+const EnvSecretMask = "••••••" //nolint:gosec // UI placeholder mask, not a credential
 
 // Service represents a workload inside a project.
 type Service struct {

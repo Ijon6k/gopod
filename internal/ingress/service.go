@@ -199,7 +199,7 @@ func hashBasicAuthPass(pass string) (string, error) {
 	}
 	h, err := bcrypt.GenerateFromPassword([]byte(clean), bcrypt.DefaultCost)
 	if err != nil {
-		return "", fmt.Errorf("%w: password cannot be hashed: %v", ErrValidation, err)
+		return "", fmt.Errorf("%w: password cannot be hashed: %w", ErrValidation, err)
 	}
 	return string(h), nil
 }

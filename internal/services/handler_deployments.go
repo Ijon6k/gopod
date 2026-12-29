@@ -170,7 +170,7 @@ func (h *Handler) handleStreamDeploymentLogs(w http.ResponseWriter, r *http.Requ
 		for _, l := range lines {
 			trimmed := strings.TrimSpace(l)
 			if trimmed != "" {
-				fmt.Fprintf(w, "data: %s\n\n", trimmed)
+				fmt.Fprintf(w, "data: %s\n\n", trimmed) //nolint:gosec // text/event-stream payload, not HTML
 			}
 		}
 		flusher.Flush()

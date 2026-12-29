@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -100,7 +101,7 @@ func TestRestoreSnapshotGuardsAndValidation(t *testing.T) {
 		VolumeName: "system:gopod",
 		Filename:   "sys.tar.gz",
 	})
-	if err := svc.RestoreSnapshot(ctx, "sys-1"); err != ErrSystemRestoreUnsupported {
+	if err := svc.RestoreSnapshot(ctx, "sys-1"); !errors.Is(err, ErrSystemRestoreUnsupported) {
 		t.Fatalf("expected ErrSystemRestoreUnsupported, got %v", err)
 	}
 
@@ -112,7 +113,7 @@ func TestRestoreSnapshotGuardsAndValidation(t *testing.T) {
 		Filename:   "db-postgres.sql.gz",
 	})
 	// Re-insert under non-system project to exercise DB validation branch
-	_, _ = database.DB.Exec(`INSERT OR IGNORE INTO projects (id, name) VALUES ('proj-1', 'App')`)
+	_, _ = database.Exec(`INSERT OR IGNORE INTO projects (id, name) VALUES ('proj-1', 'App')`)
 	_ = svc.repo.CreateSnapshot(ctx, VolumeSnapshot{
 		ID:         "db-snap-2",
 		ProjectID:  "proj-1",

@@ -191,7 +191,7 @@ func (s *Service) CreateGitToken(ctx context.Context, t GitToken) (*GitToken, er
 			return nil, errors.New("username is required for a custom Git provider")
 		}
 	case "":
-		return nil, errors.New("Git provider is required")
+		return nil, errors.New("git provider is required")
 	default:
 		return nil, fmt.Errorf("unsupported Git provider %q", t.Provider)
 	}

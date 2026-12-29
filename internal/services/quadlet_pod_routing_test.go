@@ -126,7 +126,7 @@ func TestPhase1_DeployServiceRoutesPromotedPodToQuadlet(t *testing.T) {
 		ws := NewWorkloadService(repo, d, lm)
 
 		ctx := context.Background()
-		if _, err := database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-pod', 'Pod Project')"); err != nil {
+		if _, err := database.Exec("INSERT INTO projects (id, name) VALUES ('proj-pod', 'Pod Project')"); err != nil {
 			t.Fatalf("insert project: %v", err)
 		}
 		created, err := ws.CreateService(ctx, Service{

@@ -50,10 +50,10 @@ func ValidateContainerImage(image string) error {
 	if strings.HasSuffix(lower, ".yaml") || strings.HasSuffix(lower, ".yml") ||
 		strings.Contains(lower, "compose.yaml") || strings.Contains(lower, "compose.yml") ||
 		strings.Contains(lower, "docker-compose") {
-		return fmt.Errorf("Invalid container image identifier: must not be a compose file or path")
+		return fmt.Errorf("invalid container image identifier: must not be a compose file or path")
 	}
 	if strings.HasPrefix(trimmed, "./") || strings.HasPrefix(trimmed, "../") || (strings.HasPrefix(trimmed, "/") && !strings.Contains(trimmed, ":")) {
-		return fmt.Errorf("Invalid container image identifier: must not be a compose file or path")
+		return fmt.Errorf("invalid container image identifier: must not be a compose file or path")
 	}
 	return nil
 }

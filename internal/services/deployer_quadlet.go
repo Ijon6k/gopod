@@ -42,7 +42,7 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 			}
 			if err := ValidateContainerImage(img); err != nil {
 				logLine(fmt.Sprintf("❌ Invalid container image in '%s': %v", fname, err))
-				return nil, fmt.Errorf("Invalid container image identifier: must not be a compose file or path")
+				return nil, fmt.Errorf("invalid container image identifier: must not be a compose file or path")
 			}
 			logLine(fmt.Sprintf("🔍 Unit '%s': image '%s' validated.", fname, img))
 		}
@@ -53,7 +53,7 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 	valid, dryOut, err := ValidateQuadletFiles(files)
 	if !valid || err != nil {
 		logLine(fmt.Sprintf("❌ Pre-flight Quadlet dry-run rejected: %v\n%s", err, dryOut))
-		return nil, fmt.Errorf("Pre-flight Quadlet validation failed: %v", err)
+		return nil, fmt.Errorf("pre-flight Quadlet validation failed: %w", err)
 	}
 	logLine("✅ Quadlet syntax verified by podman systemd generator.")
 	if trimmed := strings.TrimSpace(dryOut); trimmed != "" {

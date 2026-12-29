@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -407,8 +408,8 @@ func NewServer(cfg Config) (http.Handler, error) {
 			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 			w.Header().Set("Pragma", "no-cache")
 			w.Header().Set("Expires", "0")
-			if stat != nil {
-				http.ServeContent(w, r, "index.html", stat.ModTime(), indexFile.(io.ReadSeeker))
+			if rs, ok := indexFile.(io.ReadSeeker); ok && stat != nil {
+				http.ServeContent(w, r, "index.html", stat.ModTime(), rs)
 			} else {
 				_, _ = io.Copy(w, indexFile)
 			}
@@ -420,7 +421,7 @@ func NewServer(cfg Config) (http.Handler, error) {
 				return
 			}
 			w.Header().Set("Content-Type", "text/html")
-			w.Write([]byte(`<!DOCTYPE html><html><body><h1>GoPod Backend</h1><p>Frontend static files not embedded.</p></body></html>`))
+			_, _ = w.Write([]byte(`<!DOCTYPE html><html><body><h1>GoPod Backend</h1><p>Frontend static files not embedded.</p></body></html>`))
 		})
 	}
 
@@ -518,7 +519,7 @@ func withMiddleware(next http.Handler) http.Handler {
 		// for aborting a hijacked/streamed response.
 		defer func() {
 			if rec := recover(); rec != nil {
-				if rec == http.ErrAbortHandler {
+				if recErr, ok := rec.(error); ok && errors.Is(recErr, http.ErrAbortHandler) {
 					panic(rec)
 				}
 				log.Printf("[PANIC] %s %s: %v\n%s", r.Method, r.URL.Path, rec, debug.Stack())

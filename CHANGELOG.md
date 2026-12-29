@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed duplicate UI controls and improved dark-mode border/text contrast on service detail views.
 
 ### Security
+- Cleared the full `golangci-lint` suite: archive verification now caps staged database size, terminal resize values are clamped, and failed volume exports can no longer be recorded as completed snapshots.
 - Removed local domains and bcrypt credentials from `caddy/Caddyfile` and added `caddy/Caddyfile.example`.
 - Hardened Compose `.env` serialization against newline/interpolation injection, enforced `0600` file permissions on compose/Quadlet writes, validated IDs before `os.RemoveAll`, and capped deployment log reads to trailing 4 MiB.
 - Added `govulncheck` and `golangci-lint` (including `gosec`) to CI.

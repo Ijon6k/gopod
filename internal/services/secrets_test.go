@@ -19,7 +19,7 @@ func newSecretsTestRepo(t *testing.T) (*WorkloadService, *SQLiteRepository, cont
 	}
 	repo := NewSQLiteRepository(database.DB)
 	ctx := context.Background()
-	if _, err := database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-secrets', 'Secrets')"); err != nil {
+	if _, err := database.Exec("INSERT INTO projects (id, name) VALUES ('proj-secrets', 'Secrets')"); err != nil {
 		t.Fatalf("failed to insert project: %v", err)
 	}
 	return NewWorkloadService(repo, nil, nil), repo, ctx

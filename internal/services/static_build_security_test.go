@@ -100,7 +100,7 @@ func TestPhase5_NonAdminCannotCreateOrUpdatePrivilegedOrQuadletWorkloads(t *test
 	defer database.Close()
 
 	ctx := context.Background()
-	_, _ = database.DB.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha')`)
+	_, _ = database.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha')`)
 
 	svcRepo := NewSQLiteRepository(database.DB)
 	ws := NewWorkloadService(svcRepo, &Deployer{dataDir: tempDir}, NewLogManager(tempDir))

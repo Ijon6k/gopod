@@ -20,7 +20,7 @@ func newWebhookTestHandler(t *testing.T, services ...Service) *Handler {
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
 	}
-	if _, err := database.DB.Exec(`INSERT INTO projects (id, name) VALUES ('p1', 'project')`); err != nil {
+	if _, err := database.Exec(`INSERT INTO projects (id, name) VALUES ('p1', 'project')`); err != nil {
 		t.Fatalf("insert project: %v", err)
 	}
 	repo := NewSQLiteRepository(database.DB)

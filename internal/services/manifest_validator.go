@@ -61,7 +61,7 @@ func checkPortAvailable(hostIP string, port int, udp bool) (bool, string) {
 
 	addr := fmt.Sprintf("%s:%d", ip, port)
 	if udp {
-		conn, err := net.ListenPacket("udp", addr)
+		conn, err := net.ListenPacket("udp", addr) //nolint:noctx // short local probe with its own timeout
 		if err != nil {
 			return false, fmt.Sprintf("Port %d/udp is already in use (%v)", port, err)
 		}
@@ -69,7 +69,7 @@ func checkPortAvailable(hostIP string, port int, udp bool) (bool, string) {
 		return true, ""
 	}
 
-	ln, err := net.Listen(proto, addr)
+	ln, err := net.Listen(proto, addr) //nolint:noctx // short local probe with its own timeout
 	if err != nil {
 		return false, fmt.Sprintf("Host port %d is already in use by another process or container", port)
 	}

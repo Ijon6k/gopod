@@ -21,7 +21,7 @@ func getVolumeSize(mountPoint string) string {
 	var total int64
 	_ = filepath.Walk(mountPoint, func(_ string, info os.FileInfo, err error) error {
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // best-effort walk: unreadable entries are skipped by design
 		}
 		if !info.IsDir() {
 			total += info.Size()

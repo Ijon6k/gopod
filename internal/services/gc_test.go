@@ -64,7 +64,7 @@ func newGCService(t *testing.T, fake *fakeGCRuntime, serviceIDs ...string) *Work
 		t.Fatalf("open sqlite: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	if _, err := database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-gc', 'GC Project')"); err != nil {
+	if _, err := database.Exec("INSERT INTO projects (id, name) VALUES ('proj-gc', 'GC Project')"); err != nil {
 		t.Fatalf("insert project: %v", err)
 	}
 	repo := NewSQLiteRepository(database.DB)

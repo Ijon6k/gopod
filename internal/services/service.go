@@ -12,8 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ijon6k/gopod/internal/activity"
 	"gopkg.in/yaml.v3"
+
+	"github.com/ijon6k/gopod/internal/activity"
 )
 
 // AuditRecorder records workload actions.
@@ -328,7 +329,7 @@ func (s *WorkloadService) preserveRedactedEnvSecrets(ctx context.Context, svc *S
 	}
 	for i := range svc.EnvVars {
 		v := &svc.EnvVars[i]
-		if v.Value != EnvSecretMask && !(v.Secret && v.Value == "") {
+		if v.Value != EnvSecretMask && (!v.Secret || v.Value != "") {
 			continue
 		}
 		if prev, ok := stored[v.Key]; ok {
@@ -579,7 +580,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		content := s.deployer.prepareQuadletContent(ctx, svc, cleanName)
 		quadletFiles = SplitQuadletUnits(content, cleanName)
 		if valid, dryOut, vErr := ValidateQuadletFiles(quadletFiles); !valid || vErr != nil {
-			return fmt.Errorf("invalid quadlet configuration: %v (%s)", vErr, strings.TrimSpace(dryOut))
+			return fmt.Errorf("invalid quadlet configuration: %w (%s)", vErr, strings.TrimSpace(dryOut))
 		}
 	}
 

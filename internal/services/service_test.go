@@ -64,7 +64,7 @@ func TestDeploymentCRUD(t *testing.T) {
 	repo := NewSQLiteRepository(database.DB)
 	ctx := context.Background()
 
-	_, err = database.DB.Exec("INSERT INTO projects (id, name) VALUES ('test-proj', 'Test Project')")
+	_, err = database.Exec("INSERT INTO projects (id, name) VALUES ('test-proj', 'Test Project')")
 	if err != nil {
 		t.Fatalf("failed to insert test project: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestDeployByWebhookAuth(t *testing.T) {
 	repo := NewSQLiteRepository(database.DB)
 	ctx := context.Background()
 
-	_, err = database.DB.Exec("INSERT INTO projects (id, name) VALUES ('test-proj', 'Test Project')")
+	_, err = database.Exec("INSERT INTO projects (id, name) VALUES ('test-proj', 'Test Project')")
 	if err != nil {
 		t.Fatalf("failed to insert test project: %v", err)
 	}
@@ -500,7 +500,7 @@ func TestDatabaseServiceLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Setup project
-	_, err = database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-db-test', 'DB Test Project')")
+	_, err = database.Exec("INSERT INTO projects (id, name) VALUES ('proj-db-test', 'DB Test Project')")
 	if err != nil {
 		t.Fatalf("failed to insert project: %v", err)
 	}
@@ -627,7 +627,7 @@ func TestCancelDeploymentAndReconcile(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Create parent project to satisfy foreign keys
-	if _, err := database.DB.Exec("INSERT INTO projects (id, name) VALUES ('proj-1', 'Test Project')"); err != nil {
+	if _, err := database.Exec("INSERT INTO projects (id, name) VALUES ('proj-1', 'Test Project')"); err != nil {
 		t.Fatalf("failed to insert project: %v", err)
 	}
 

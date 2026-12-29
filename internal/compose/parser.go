@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ijon6k/gopod/internal/quadlet"
 	"gopkg.in/yaml.v3"
+
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // ExtractedCompose holds runtime parameters extracted dynamically from Compose YAML.

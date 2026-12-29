@@ -75,7 +75,7 @@ func TestCancelServiceDeploymentReleasesLock(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 
 	ctx := context.Background()
-	if _, err := database.DB.Exec(`INSERT INTO projects (id, name) VALUES ('proj-cancel', 'Cancel Test')`); err != nil {
+	if _, err := database.Exec(`INSERT INTO projects (id, name) VALUES ('proj-cancel', 'Cancel Test')`); err != nil {
 		t.Fatalf("insert project: %v", err)
 	}
 

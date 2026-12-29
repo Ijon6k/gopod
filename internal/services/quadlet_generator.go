@@ -53,16 +53,16 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 			var podPublishes strings.Builder
 			for _, svc := range allSvcs {
 				for _, p := range svc.Ports {
-					podPublishes.WriteString(fmt.Sprintf("PublishPort=%s\n", p))
+					fmt.Fprintf(&podPublishes, "PublishPort=%s\n", p)
 				}
 			}
 
 			// 1. Pod unit
 			var podLabels strings.Builder
 			if s.ID != "" {
-				podLabels.WriteString(fmt.Sprintf("Label=io.gopod.service=%s\n", s.ID))
+				fmt.Fprintf(&podLabels, "Label=io.gopod.service=%s\n", s.ID)
 				if s.ProjectID != "" {
-					podLabels.WriteString(fmt.Sprintf("Label=io.gopod.project=%s\n", s.ProjectID))
+					fmt.Fprintf(&podLabels, "Label=io.gopod.project=%s\n", s.ProjectID)
 				}
 			}
 			// NOTE: [Pod] has no InfraImage=/Share= keys in the Quadlet generator; an
@@ -90,22 +90,22 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				var cExtras strings.Builder
 				if svc.Exec != "" {
 					if execVal := sanitizeComposeLine(svc.Exec); execVal != "" {
-						cExtras.WriteString(fmt.Sprintf("Exec=%s\n", execVal))
+						fmt.Fprintf(&cExtras, "Exec=%s\n", execVal)
 					}
 				}
 				for _, env := range svc.Environment {
 					if envVal := sanitizeComposeLine(env); envVal != "" {
-						cExtras.WriteString(fmt.Sprintf("Environment=%s\n", envVal))
+						fmt.Fprintf(&cExtras, "Environment=%s\n", envVal)
 					}
 				}
 				for _, vol := range svc.Volumes {
 					if !strings.Contains(vol, ":") {
-						cExtras.WriteString(fmt.Sprintf("Volume=%s:%s:Z\n", SanitizeQuadletSlug(vol), vol))
+						fmt.Fprintf(&cExtras, "Volume=%s:%s:Z\n", SanitizeQuadletSlug(vol), vol)
 					} else {
 						if !strings.HasSuffix(vol, ":Z") && !strings.HasSuffix(vol, ":z") {
-							cExtras.WriteString(fmt.Sprintf("Volume=%s:Z\n", vol))
+							fmt.Fprintf(&cExtras, "Volume=%s:Z\n", vol)
 						} else {
-							cExtras.WriteString(fmt.Sprintf("Volume=%s\n", vol))
+							fmt.Fprintf(&cExtras, "Volume=%s\n", vol)
 						}
 					}
 				}
@@ -156,14 +156,14 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 	var publishDirectives strings.Builder
 	if len(extracted.Ports) > 0 {
 		for _, p := range extracted.Ports {
-			publishDirectives.WriteString(fmt.Sprintf("PublishPort=%s\n", p))
+			fmt.Fprintf(&publishDirectives, "PublishPort=%s\n", p)
 		}
 	} else if s.Type != "compose" && s.ComposeYaml == "" {
 		// Only non-compose services fall back to service.hostIp/hostPort/port
 		if s.HostPort > 0 && s.Port > 0 {
-			publishDirectives.WriteString(fmt.Sprintf("PublishPort=%s\n", servicePortBinding(s.HostIP, s.HostPort, s.Port)))
+			fmt.Fprintf(&publishDirectives, "PublishPort=%s\n", servicePortBinding(s.HostIP, s.HostPort, s.Port))
 		} else if s.HostPort > 0 {
-			publishDirectives.WriteString(fmt.Sprintf("PublishPort=%s\n", servicePortBinding(s.HostIP, s.HostPort, 80)))
+			fmt.Fprintf(&publishDirectives, "PublishPort=%s\n", servicePortBinding(s.HostIP, s.HostPort, 80))
 		}
 	}
 
@@ -182,35 +182,35 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 	}
 	if extracted.Exec != "" {
 		if execVal := sanitizeLine(extracted.Exec); execVal != "" {
-			extraDirectives.WriteString(fmt.Sprintf("Exec=%s\n", execVal))
+			fmt.Fprintf(&extraDirectives, "Exec=%s\n", execVal)
 		}
 	}
 	for _, env := range extracted.Environment {
 		if envVal := sanitizeLine(env); envVal != "" {
-			extraDirectives.WriteString(fmt.Sprintf("Environment=%s\n", envVal))
+			fmt.Fprintf(&extraDirectives, "Environment=%s\n", envVal)
 		}
 	}
 	for _, env := range s.EnvVars {
 		key := sanitizeLine(env.Key)
 		if key != "" && !strings.HasPrefix(key, "#") && !strings.Contains(key, "=") {
-			extraDirectives.WriteString(fmt.Sprintf("Environment=\"%s=%s\"\n", key, escapeQuoted(env.Value)))
+			fmt.Fprintf(&extraDirectives, "Environment=\"%s=%s\"\n", key, escapeQuoted(env.Value))
 		}
 	}
 	for _, vol := range extracted.Volumes {
 		if !strings.Contains(vol, ":") {
-			extraDirectives.WriteString(fmt.Sprintf("Volume=%s:%s:Z\n", SanitizeQuadletSlug(vol), vol))
+			fmt.Fprintf(&extraDirectives, "Volume=%s:%s:Z\n", SanitizeQuadletSlug(vol), vol)
 		} else {
 			if !strings.HasSuffix(vol, ":Z") && !strings.HasSuffix(vol, ":z") {
-				extraDirectives.WriteString(fmt.Sprintf("Volume=%s:Z\n", vol))
+				fmt.Fprintf(&extraDirectives, "Volume=%s:Z\n", vol)
 			} else {
-				extraDirectives.WriteString(fmt.Sprintf("Volume=%s\n", vol))
+				fmt.Fprintf(&extraDirectives, "Volume=%s\n", vol)
 			}
 		}
 	}
 
 	if s.Advanced != nil {
 		if userNS := sanitizeLine(s.Advanced.Runtime.UserNamespace); userNS != "" && userNS != "default" && userNS != "none" {
-			extraDirectives.WriteString(fmt.Sprintf("UserNS=%s\n", userNS))
+			fmt.Fprintf(&extraDirectives, "UserNS=%s\n", userNS)
 		}
 		for _, v := range s.Advanced.Storage.Volumes {
 			if v.Source != "" && v.Target != "" {
@@ -223,25 +223,25 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				targetPath := sanitizeLine(v.Target)
 				opts := sanitizeLine(v.Options)
 				if opts != "" {
-					extraDirectives.WriteString(fmt.Sprintf("Volume=%s:%s:%s\n", volSource, targetPath, opts))
+					fmt.Fprintf(&extraDirectives, "Volume=%s:%s:%s\n", volSource, targetPath, opts)
 				} else {
-					extraDirectives.WriteString(fmt.Sprintf("Volume=%s:%s:Z\n", volSource, targetPath))
+					fmt.Fprintf(&extraDirectives, "Volume=%s:%s:Z\n", volSource, targetPath)
 				}
 			}
 		}
 		for _, cap := range s.Advanced.Security.CapAdd {
 			if c := sanitizeLine(cap); c != "" {
-				extraDirectives.WriteString(fmt.Sprintf("AddCapability=%s\n", c))
+				fmt.Fprintf(&extraDirectives, "AddCapability=%s\n", c)
 			}
 		}
 		for _, cap := range s.Advanced.Security.CapDrop {
 			if c := sanitizeLine(cap); c != "" {
-				extraDirectives.WriteString(fmt.Sprintf("DropCapability=%s\n", c))
+				fmt.Fprintf(&extraDirectives, "DropCapability=%s\n", c)
 			}
 		}
 		for _, dev := range s.Advanced.Runtime.Devices {
 			if d := sanitizeLine(dev); d != "" {
-				extraDirectives.WriteString(fmt.Sprintf("AddDevice=%s\n", d))
+				fmt.Fprintf(&extraDirectives, "AddDevice=%s\n", d)
 			}
 		}
 		if s.Advanced.Security.NoNewPrivileges {
@@ -253,10 +253,10 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 		if s.Advanced.Security.SELinuxLabel == "disable" {
 			extraDirectives.WriteString("SecurityLabelDisable=true\n")
 		} else if selinux := sanitizeLine(s.Advanced.Security.SELinuxLabel); selinux != "" && selinux != "container_file_t" {
-			extraDirectives.WriteString(fmt.Sprintf("SecurityLabelType=%s\n", selinux))
+			fmt.Fprintf(&extraDirectives, "SecurityLabelType=%s\n", selinux)
 		}
 		if appArmor := sanitizeLine(s.Advanced.Security.AppArmorProfile); appArmor != "" {
-			extraDirectives.WriteString(fmt.Sprintf("AppArmorProfile=%s\n", appArmor))
+			fmt.Fprintf(&extraDirectives, "AppArmorProfile=%s\n", appArmor)
 		}
 	}
 	extraDirectives.WriteString(quadletResourceDirectives(s))
@@ -285,7 +285,7 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 func quadletResourceDirectives(s Service) string {
 	var b strings.Builder
 	if s.Advanced != nil && s.Advanced.Resources.PIDsLimit > 0 {
-		b.WriteString(fmt.Sprintf("PidsLimit=%d\n", s.Advanced.Resources.PIDsLimit))
+		fmt.Fprintf(&b, "PidsLimit=%d\n", s.Advanced.Resources.PIDsLimit)
 	}
 	var args []string
 	if s.CPULimit > 0 {

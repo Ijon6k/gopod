@@ -5,6 +5,10 @@ Thumbs.db
 *.swo
 *~
 
+# Local tooling & agent artifacts
+.agents/
+skills-lock.json
+
 # Logs & Runtime
 *.log
 logs/
@@ -12,7 +16,6 @@ tmp/
 .jspace/
 *.tmp
 data/
-backend/data/
 caddy/data/
 caddy/config/
 caddy/logs/
@@ -33,11 +36,10 @@ caddy/logs/
 *.code-workspace
 
 # Golang Backend
-backend/bin/
-backend/dist/*
-!backend/dist/.gitkeep
-backend/server
 bin/
+gopod
+web/dist/*
+!web/dist/.gitkeep
 *.exe
 *.exe~
 *.dll
@@ -49,14 +51,14 @@ coverage.out
 coverage.html
 vendor/
 
-# Frontend (Node / Bun / SvelteKit / Vite)
+# Web UI (Node / Bun / SvelteKit / Vite)
 node_modules/
-frontend/node_modules/
+web/node_modules/
 .svelte-kit/
-frontend/.svelte-kit/
+web/.svelte-kit/
 build/
-frontend/build/
+web/build/
 .output/
-frontend/.output/
+web/.output/
 vite.config.*.timestamp-*
-frontend/vite.config.*.timestamp-*
+web/vite.config.*.timestamp-*

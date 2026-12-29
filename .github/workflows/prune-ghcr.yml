@@ -1,0 +1,55 @@
+name: Prune GHCR Images
+
+on:
+  schedule:
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  packages: write
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete untagged manifests and old sha-* tags (keep 10 newest)
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const pkg = context.repo.repo;
+            const keepShaCount = 10;
+            const semverRe = /^v?\d+\.\d+(\.\d+)?$/;
+
+            const versions = await github.paginate(
+              github.rest.packages.getAllPackageVersionsForPackageOwnedByUser,
+              { package_type: 'container', package_name: pkg, username: owner, per_page: 100 }
+            );
+
+            const sorted = versions.sort(
+              (a, b) => new Date(b.created_at) - new Date(a.created_at)
+            );
+
+            let shaKept = 0;
+            for (const v of sorted) {
+              const tags = v.metadata?.container?.tags ?? [];
+              const isProtected = tags.some(
+                (t) => t === 'latest' || t === 'edge' || semverRe.test(t)
+              );
+              if (isProtected) continue;
+
+              const isSha = tags.some((t) => t.startsWith('sha-'));
+              if (isSha) {
+                shaKept += 1;
+                if (shaKept <= keepShaCount) continue;
+              }
+
+              // Untagged or excess sha-* tag
+              core.info(`Deleting version id=${v.id} tags=[${tags.join(', ')}]`);
+              await github.rest.packages.deletePackageVersionForUser({
+                package_type: 'container',
+                package_name: pkg,
+                username: owner,
+                package_version_id: v.id,
+              });
+            }

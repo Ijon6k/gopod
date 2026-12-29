@@ -1,33 +1,38 @@
 # syntax=docker/dockerfile:1
 
-# Stage 1: Build SvelteKit Frontend
-FROM docker.io/oven/bun:1 AS frontend-builder
-WORKDIR /app/frontend
-RUN mkdir -p /app/backend
+# Stage 1: Build SvelteKit Web UI
+FROM docker.io/oven/bun:1 AS web-builder
+WORKDIR /app/web
 
-COPY frontend/package.json frontend/bun.lock ./
+COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
 
-COPY frontend ./
+COPY web ./
 RUN bun run build
 
 # Stage 2: Build Golang Single Binary
 FROM docker.io/library/golang:1.27-alpine AS backend-builder
-WORKDIR /app/backend
+WORKDIR /app
 
 RUN apk add --no-cache git
 
-COPY backend/ ./
-# Ensure freshly built frontend dist is placed inside dist/
-COPY --from=frontend-builder /app/backend/dist ./dist
+COPY go.mod go.sum ./
+RUN go mod download
 
-ARG GOPOD_VERSION=dev
+COPY cmd ./cmd
+COPY internal ./internal
+COPY pkg ./pkg
+COPY web/embed.go ./web/embed.go
+# Ensure freshly built web dist is placed inside web/dist/
+COPY --from=web-builder /app/web/dist ./web/dist
+
+ARG GOPOD_VERSION=edge
 ARG GOPOD_COMMIT=
 ARG GOPOD_BUILD_DATE=
 ARG GOPOD_CHANNEL=latest
 
 # Build single static binary with embedded SPA frontend
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X gopod/internal/updater.Version=${GOPOD_VERSION} -X gopod/internal/updater.BuildCommit=${GOPOD_COMMIT} -X gopod/internal/updater.BuildDate=${GOPOD_BUILD_DATE} -X gopod/internal/updater.Channel=${GOPOD_CHANNEL}" -o /app/gopod ./cmd/server
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X github.com/ijon6k/gopod/internal/updater.Version=${GOPOD_VERSION} -X github.com/ijon6k/gopod/internal/updater.BuildCommit=${GOPOD_COMMIT} -X github.com/ijon6k/gopod/internal/updater.BuildDate=${GOPOD_BUILD_DATE} -X github.com/ijon6k/gopod/internal/updater.Channel=${GOPOD_CHANNEL}" -o /app/gopod ./cmd/gopod
 
 # Stage 3: Minimal Production Container
 FROM docker.io/library/alpine:3.21

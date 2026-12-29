@@ -127,15 +127,22 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 	}
 	state := hex.EncodeToString(b[:])
 
-	s.stateMu.Lock()
-	now := time.Now()
-	for k, exp := range s.states {
-		if now.After(exp) {
-			delete(s.states, k)
+	now := time.Now().UTC()
+	expiresAt := now.Add(20 * time.Minute)
+	if ss, ok := s.repo.(StateStore); ok {
+		if err := ss.SaveState(context.Background(), state, expiresAt); err != nil {
+			return nil, fmt.Errorf("persist manifest state: %w", err)
 		}
+	} else {
+		s.stateMu.Lock()
+		for k, exp := range s.states {
+			if now.After(exp) {
+				delete(s.states, k)
+			}
+		}
+		s.states[state] = expiresAt
+		s.stateMu.Unlock()
 	}
-	s.states[state] = now.Add(20 * time.Minute)
-	s.stateMu.Unlock()
 
 	callbackURL := baseOrigin + "/api/github-app/callback"
 	manifest := map[string]any{
@@ -178,10 +185,14 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 	}, nil
 }
 
-func (s *Service) consumeState(state string) bool {
+func (s *Service) consumeState(ctx context.Context, state string) bool {
 	clean := strings.TrimSpace(state)
 	if clean == "" {
 		return false
+	}
+	if ss, ok := s.repo.(StateStore); ok {
+		valid, err := ss.ConsumeState(ctx, clean)
+		return err == nil && valid
 	}
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
@@ -196,7 +207,7 @@ func (s *Service) consumeState(state string) bool {
 // CompleteManifestCallback validates CSRF state, exchanges GitHub's manifest `code`,
 // persists encrypted credentials, and returns the created GitHubApp.
 func (s *Service) CompleteManifestCallback(ctx context.Context, code, state string) (*GitHubApp, error) {
-	if !s.consumeState(state) {
+	if !s.consumeState(ctx, state) {
 		return nil, errors.New("invalid or expired GitHub App registration state")
 	}
 	app, err := s.client.ExchangeManifestCode(ctx, code)

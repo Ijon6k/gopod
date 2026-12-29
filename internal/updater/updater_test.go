@@ -18,12 +18,18 @@ import (
 )
 
 func TestValidateTargetTag(t *testing.T) {
-	valid := []string{"latest", "dev", "v0.1.0", "0.2.3", "v1.2.3-rc.1"}
+	valid := []string{"latest", "edge", "dev", "sha-1a2b3c4", "v0.1.0", "0.2.3", "v1.2.3-rc.1"}
 	for _, tag := range valid {
 		got, err := ValidateTargetTag(tag)
 		if err != nil || got != tag {
 			t.Fatalf("expected valid tag %q, got %q (err=%v)", tag, got, err)
 		}
+	}
+	if got := ValidateChannel("dev"); got != "edge" {
+		t.Fatalf("expected legacy dev channel to normalize to edge, got %q", got)
+	}
+	if got := ValidateChannel("edge"); got != "edge" {
+		t.Fatalf("expected edge channel to stay edge, got %q", got)
 	}
 
 	invalid := []string{"", " ", "-rf", "--pull", "evil/repo:latest", "v1.0.0;rm -rf /", "ghcr.io/x/y:1", "../v1.0.0", strings.Repeat("a", 65)}

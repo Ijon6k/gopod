@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,11 +153,11 @@ func (s *Service) CheckForUpdates(ctx context.Context, channel string, force boo
 	}
 
 	targetDigestTag := "latest"
-	if ch == "dev" {
-		targetDigestTag = "dev"
-		res.LatestTag = "dev"
+	if ch == "edge" {
+		targetDigestTag = "edge"
+		res.LatestTag = "edge"
 		if res.LatestVersion == "" {
-			res.LatestVersion = "dev"
+			res.LatestVersion = "edge"
 		}
 	} else if res.LatestTag != "" {
 		targetDigestTag = res.LatestTag
@@ -335,18 +334,19 @@ func (s *Service) fetchGHCRDigest(ctx context.Context, tag string) (string, erro
 }
 
 func computeUpdateAvailable(curVer, channel string, self SelfInspection, latestVer, remoteDigest string) bool {
+	isRollingChannel := channel == "edge" || channel == "dev"
 	if self.IsDevBuild {
-		if channel == "dev" && self.LocalDigest != "" && remoteDigest != "" {
+		if isRollingChannel && self.LocalDigest != "" && remoteDigest != "" {
 			return self.LocalDigest != remoteDigest
 		}
-		return latestVer != "" && latestVer != "dev"
+		return latestVer != "" && latestVer != "edge" && latestVer != "dev"
 	}
-	if latestVer != "" && latestVer != "dev" && compareSemver(curVer, latestVer) < 0 {
+	if latestVer != "" && latestVer != "edge" && latestVer != "dev" && compareSemver(curVer, latestVer) < 0 {
 		return true
 	}
 	if self.LocalDigest != "" && remoteDigest != "" && self.LocalDigest != remoteDigest {
-		// Same version/tag repushed (e.g., `:latest` or `:dev`)
-		if latestVer == "" || compareSemver(curVer, latestVer) == 0 || channel == "dev" {
+		// Same version/tag repushed (e.g., `:latest` or `:edge`)
+		if latestVer == "" || compareSemver(curVer, latestVer) == 0 || isRollingChannel {
 			return true
 		}
 	}
@@ -448,21 +448,7 @@ func EvaluatePodmanCompatibility(sysInfo *podman.SystemInfo) PodmanCompatibility
 			compat.Warning = fmt.Sprintf("Host Podman %s is older than the recommended v%s baseline; Quadlet v2/cgroups v2 features may be limited.", compat.Version, minPodman)
 		}
 	} else {
-		compat.Version = readHostOSReleaseFallback()
+		compat.Version = "unknown"
 	}
 	return compat
-}
-
-func readHostOSReleaseFallback() string {
-	if _, err := execLookPodman(); err != nil {
-		return "unknown"
-	}
-	return "unknown"
-}
-
-func execLookPodman() (string, error) {
-	if _, err := os.Stat("/run/podman/podman.sock"); err == nil {
-		return "/run/podman/podman.sock", nil
-	}
-	return "", errors.New("socket missing")
 }

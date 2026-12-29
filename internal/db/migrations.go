@@ -215,6 +215,7 @@ func (d *DB) migrate() error {
 
 	CREATE INDEX IF NOT EXISTS idx_services_project ON services(project_id);
 	CREATE INDEX IF NOT EXISTS idx_domains_project ON domains(project_id);
+	CREATE INDEX IF NOT EXISTS idx_domains_service ON domains(service_id);
 	CREATE INDEX IF NOT EXISTS idx_deployments_service ON deployments(service_id);
 	CREATE INDEX IF NOT EXISTS idx_deployments_project ON deployments(project_id);
 	CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
@@ -335,6 +336,8 @@ func (d *DB) migrate() error {
 			" created_at DATETIME DEFAULT CURRENT_TIMESTAMP" +
 			");",
 		"CREATE INDEX IF NOT EXISTS idx_services_webhook ON services(webhook_token);",
+		"CREATE INDEX IF NOT EXISTS idx_domains_service ON domains(service_id);",
+		"CREATE TABLE IF NOT EXISTS github_app_states (state TEXT PRIMARY KEY, expires_at DATETIME NOT NULL);",
 		"CREATE INDEX IF NOT EXISTS idx_deployments_project ON deployments(project_id);",
 		"CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);",
 		"ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{}';",

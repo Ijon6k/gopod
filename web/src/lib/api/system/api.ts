@@ -195,7 +195,7 @@ export const systemApi = {
 		return res.data;
 	},
 
-	async checkUpdates(channel?: 'latest' | 'dev', force = false): Promise<UpdateCheckResponse> {
+	async checkUpdates(channel?: 'latest' | 'edge', force = false): Promise<UpdateCheckResponse> {
 		const res = await apiClient.get<UpdateCheckResponse>('/system/updates', {
 			params: {
 				...(channel ? { channel } : {}),
@@ -207,7 +207,7 @@ export const systemApi = {
 
 	async triggerUpdate(payload: {
 		tag?: string;
-		channel?: 'latest' | 'dev';
+		channel?: 'latest' | 'edge';
 		confirmSwitchFromDev?: boolean;
 	}): Promise<UpdateStatus> {
 		const res = await apiClient.post<UpdateStatus>('/system/update', payload);

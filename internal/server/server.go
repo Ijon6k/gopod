@@ -467,13 +467,31 @@ func withMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		w.Header().Add("Vary", "Origin")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'self'; base-uri 'self'; object-src 'none';")
+
+		// Block cross-site browser mutations on /api/ (except public webhooks).
+		if strings.HasPrefix(r.URL.Path, "/api/") &&
+			!strings.HasPrefix(r.URL.Path, "/api/webhooks/") &&
+			!strings.HasPrefix(r.URL.Path, "/api/deploy/webhook/") {
+			switch r.Method {
+			case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+				if origin != "" && !httputil.IsOriginAllowed(origin, r.Host) {
+					httputil.WriteError(w, http.StatusForbidden, "Cross-origin request blocked")
+					return
+				}
+				if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") &&
+					(origin == "" || !httputil.IsOriginAllowed(origin, r.Host)) {
+					httputil.WriteError(w, http.StatusForbidden, "Cross-origin request blocked")
+					return
+				}
+			}
+		}
 
 		isTrusted := auth.IsTrustedProxy(r.RemoteAddr)
 		isSecure := r.TLS != nil ||

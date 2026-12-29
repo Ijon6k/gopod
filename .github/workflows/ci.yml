@@ -33,15 +33,15 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: Build
-        run: go build ./...
+        run: go build ./cmd/... ./internal/... ./pkg/... ./test/... ./web
 
       - name: Vet
-        run: go vet ./...
+        run: go vet ./cmd/... ./internal/... ./pkg/... ./test/... ./web
 
       - name: Test (race enabled)
         id: gotest
         continue-on-error: true
-        run: set -o pipefail; go test -race ./... 2>&1 | tee /tmp/gotest.log
+        run: set -o pipefail; go test -race ./cmd/... ./internal/... ./pkg/... ./test/... ./web 2>&1 | tee /tmp/gotest.log
 
       - name: Surface test failures
         if: steps.gotest.outcome != 'success'

@@ -55,9 +55,11 @@
 		onTerminalClick,
 		onToggleAutodeploy
 	}: Props = $props();
+
+	let showAutodeployToggle = $derived(service.type !== 'compose' && service.type !== 'application');
 </script>
 
-<div class="flex flex-wrap items-center justify-between gap-4 bg-kumo-base p-5">
+<div class="flex flex-wrap items-center justify-between gap-4 bg-kumo-base px-5 py-4">
 	<!-- Left: Cluster of Action Buttons -->
 	<div class="flex flex-wrap items-center gap-2.5">
 		{#if service.type === 'quadlet'}
@@ -198,36 +200,7 @@
 				</Button>
 			{/if}
 
-			<!-- 2. Fresh Volumes -->
-			<Button
-				variant="secondary"
-				size="sm"
-				onclick={onFreshVolumes}
-				disabled={isFreshingVolumes || isDeploying || service.status === 'deploying'}
-				class="gap-1.5 shadow-xs"
-			>
-				{#if isFreshingVolumes}
-					<ArrowClockwise size={13} class="animate-spin text-inherit" />
-					<span>Purging…</span>
-				{:else}
-					<Database size={13} />
-					<span>Fresh Volumes</span>
-				{/if}
-			</Button>
-
-			<!-- 3. Rebuild (Clean rebuild & image re-pull) -->
-			<Button
-				variant="secondary"
-				size="sm"
-				onclick={onRebuild}
-				disabled={isRebuilding || isDeploying || service.status === 'deploying'}
-				class="gap-1.5 shadow-xs"
-			>
-				<ArrowClockwise size={13} class={isRebuilding ? 'animate-spin' : ''} />
-				<span>Rebuild</span>
-			</Button>
-
-			<!-- 4. Stop / Start Button -->
+			<!-- 2. Start / Stop Button -->
 			{#if isRunning || isStopping || service.status === 'stopping'}
 				<Button
 					variant="secondary-destructive"
@@ -265,7 +238,19 @@
 				</Button>
 			{/if}
 
-			<!-- 5. Open Terminal -->
+			<!-- 3. Rebuild (Clean rebuild & image re-pull) -->
+			<Button
+				variant="secondary"
+				size="sm"
+				onclick={onRebuild}
+				disabled={isRebuilding || isDeploying || service.status === 'deploying'}
+				class="gap-1.5 shadow-xs"
+			>
+				<ArrowClockwise size={13} class={isRebuilding ? 'animate-spin' : ''} />
+				<span>Rebuild</span>
+			</Button>
+
+			<!-- 4. Open Terminal -->
 			<Button
 				variant="secondary"
 				size="sm"
@@ -278,14 +263,43 @@
 		{/if}
 	</div>
 
-	<!-- Right: Autodeploy Toggle Switch -->
-	<div class="flex items-center gap-3 pl-2 sm:border-l sm:border-kumo-line">
-		<span class="text-xs font-medium text-kumo-subtle select-none">Autodeploy</span>
-		<Switch
-			size="sm"
-			checked={autoDeploy}
-			onCheckedChange={onToggleAutodeploy}
-			aria-label="Toggle automatic deployment on webhook or registry push"
-		/>
-	</div>
+	<!-- Right: Destructive action isolated from safe daily actions + Autodeploy (when not duplicated below) -->
+	{#if service.type !== 'quadlet' || showAutodeployToggle}
+		<div class="flex flex-wrap items-center gap-3 sm:border-l sm:border-kumo-line sm:pl-3">
+			{#if service.type !== 'quadlet'}
+				<Button
+					variant="secondary-destructive"
+					size="sm"
+					onclick={onFreshVolumes}
+					disabled={isFreshingVolumes || isDeploying || service.status === 'deploying'}
+					class="gap-1.5 shadow-xs"
+					title="Delete and recreate persistent volume mounts before deploying"
+				>
+					{#if isFreshingVolumes}
+						<ArrowClockwise size={13} class="animate-spin text-inherit" />
+						<span>Purging…</span>
+					{:else}
+						<Database size={13} />
+						<span>Fresh Volumes</span>
+					{/if}
+				</Button>
+			{/if}
+
+			{#if showAutodeployToggle}
+				<div
+					class="flex items-center gap-3 {service.type !== 'quadlet'
+						? 'sm:border-l sm:border-kumo-line sm:pl-3'
+						: ''}"
+				>
+					<span class="text-xs font-medium text-kumo-subtle select-none">Autodeploy</span>
+					<Switch
+						size="sm"
+						checked={autoDeploy}
+						onCheckedChange={onToggleAutodeploy}
+						aria-label="Toggle automatic deployment on webhook or registry push"
+					/>
+				</div>
+			{/if}
+		</div>
+	{/if}
 </div>

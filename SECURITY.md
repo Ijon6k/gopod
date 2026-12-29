@@ -13,7 +13,7 @@ Report privately. Do not open a public issue.
 
 Include what you can of the following:
 
-- Affected component: `backend/`, `frontend/`, `caddy/`, or the installer
+- Affected component: `cmd/`, `internal/`, `web/`, `caddy/`, or the installer
 - Commit or version
 - Environment: Podman version, rootless/user-socket setup, Caddy configuration, OS
 - Minimal reproduction steps or proof of concept

@@ -2,8 +2,8 @@
 
 ## Stack
 
-- `backend/` — Go 1.26, embedded SQLite (modernc), Podman rootless REST client, Caddy admin API client
-- `frontend/` — SvelteKit 2 / Svelte 5 (runes), TypeScript, Tailwind, Bun
+- `cmd/gopod/`, `internal/`, `pkg/` — Go 1.27, embedded SQLite (modernc), Podman rootless REST client, Caddy admin API client
+- `web/` — SvelteKit 2 / Svelte 5 (runes), TypeScript, Tailwind, Bun
 - `caddy/` — Caddy 2, containers join `gopod-net` for routed services
 
 ## Setup
@@ -15,26 +15,23 @@ systemctl --user enable --now podman.socket
 podman compose -f compose.dev.yml up -d --build
 
 # or run halves separately
-cd backend && go run ./cmd/server
-cd frontend && bun install && bun run dev
+make dev-backend   # go run ./cmd/gopod
+make dev-web       # cd web && bun install && bun run dev
 ```
 
 ## Required checks
 
 ```bash
-cd frontend
-bun run check   # typecheck
-bun run lint    # prettier + eslint
-
-cd ../backend
-go test ./...
+make lint   # gofmt, golangci-lint, prettier, eslint, shell syntax
+make test   # go test -race ./... && cd web && bun test
+make check  # web svelte-check + go vet
 ```
 
 ## Rules
 
 - Go: thin handlers, checked errors, tests for anything touching SQLite or the Podman client.
 - Frontend: use the primitives in `$lib/components/ui` and `$lib/components/primitives`. Do not hand-roll dialog shells, form fields, or labels per feature.
-- Colors come only from the semantic tokens in `frontend/src/app.css`. No hardcoded hex, no `bg-black/20`-style surfaces. Table headers are solid `var(--bg-table-header)` with `border-b`, no blur; tables have no inner scroll; data rows use 13–14px type; row hover actions are at least 28x28px.
+- Colors come only from the semantic tokens in `web/src/app.css`. No hardcoded hex, no `bg-black/20`-style surfaces. Table headers are solid `var(--bg-table-header)` with `border-b`, no blur; tables have no inner scroll; data rows use 13–14px type; row hover actions are at least 28x28px.
 - Table containers use `overflow-x-auto md:overflow-x-visible` so sticky headers keep working on desktop.
 - All user-facing copy is in English.
 - Features must map to real Linux, Podman rootless socket, systemd, and Caddy capabilities. No simulated behavior.

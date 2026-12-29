@@ -11,7 +11,7 @@ Engineering standards and guidelines for GOPOD development.
 
 ## Frontend & UI Standards (Kumo UI & Design System)
 - Design standards align with Cloudflare Kumo UI and modern dashboard ergonomics.
-- **Design Tokens**: Always use semantic design tokens from `frontend/src/app.css` (`var(--bg-table-row)`, `var(--bg-table-row-alt)`, `var(--bg-table-header)`, `var(--accent-muted)`, etc.). Avoid hardcoded colors and fractional opacity classes for rows.
+- **Design Tokens**: Always use semantic design tokens from `web/src/app.css` (`var(--bg-table-row)`, `var(--bg-table-row-alt)`, `var(--bg-table-header)`, `var(--accent-muted)`, etc.). Avoid hardcoded colors and fractional opacity classes for rows.
 - **Solid Table Headers**: Table headers must be opaque (`bg-[var(--bg-table-header)]` with `border-b border-[var(--border)]`). Do not use `backdrop-blur`.
 - **Natural Table Height**: Table height must be content-driven without inner `max-h-[...]` or nested vertical scrollbars. Headers stay `sticky top-0 z-20` on desktop outer scroll (`overflow-x-auto md:overflow-x-visible`).
 - **Typography & Ergonomics**: Primary data rows use 13px–14px typography. Action buttons maintain minimum 28x28px touch targets (`p-1.5` with 14px+ icons).

@@ -3,7 +3,6 @@
     admin unix//run/gopod-caddy/admin.sock
 }
 
-# Default Control Plane Dashboard Proxy
 :80 {
     log {
         output file /var/log/caddy/access.log {
@@ -14,32 +13,3 @@
     }
     reverse_proxy gopod:8085
 }
-
-http://song.localhost {
-    log {
-        output file /var/log/caddy/access.log {
-            roll_size 20MiB
-            roll_keep 7
-        }
-        format json
-    }
-    encode zstd gzip
-    reverse_proxy songmoodboard_nginx:80
-}
-
-http://kanban.localhost, https://kanban.localhost {
-    log {
-        output file /var/log/caddy/access.log {
-            roll_size 20MiB
-            roll_keep 7
-        }
-        format json
-    }
-    encode zstd gzip
-    tls internal
-    basicauth {
-        anjay $2a$10$n0eNOozuMm6Z5lgkBeiBr./rvKMLvS2sTWeFOKi/m.YKxfoX37DEi
-    }
-    reverse_proxy kanban-nginx:80
-}
-

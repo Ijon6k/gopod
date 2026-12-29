@@ -1,0 +1,125 @@
+package notifications
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ijon6k/gopod/internal/db"
+	"github.com/ijon6k/gopod/pkg/crypto"
+)
+
+func TestNotificationsCRUDAndDelivery(t *testing.T) {
+	tmp := t.TempDir()
+	if err := crypto.InitMasterKey(tmp); err != nil {
+		t.Fatalf("InitMasterKey: %v", err)
+	}
+	database, err := db.Open(filepath.Join(tmp, "notif.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+
+	var discordGot, telegramGot string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.HasPrefix(r.URL.Path, "/discord") {
+			discordGot = string(body)
+		} else if strings.Contains(r.URL.Path, "/sendMessage") {
+			telegramGot = string(body)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	svc := NewService(database.DB)
+	svc.allowTestHTTP = true
+	svc.allowTestLoopback = true
+	svc.telegramAPIBase = srv.URL
+
+	ctx := context.Background()
+
+	// SSRF protection verifies blocked hosts even if scheme matches
+	for _, blocked := range []string{
+		"https://169.254.169.254/latest/meta-data",
+		"https://10.0.0.1/hook",
+		"https://172.16.0.1/hook",
+		"https://192.168.1.1/hook",
+		"https://127.0.0.1/hook",
+		"https://gopod.internal/hook",
+	} {
+		if _, err := validateWebhookURL(blocked, false, false); err == nil {
+			t.Fatalf("expected SSRF webhook URL %q to be rejected", blocked)
+		}
+	}
+
+	dCh, err := svc.CreateChannel(ctx, UpsertChannelRequest{
+		Name:       "Homelab Discord",
+		Provider:   "discord",
+		WebhookURL: srv.URL + "/discord/secret-token-123",
+		Events:     []string{EventDeployFailed},
+	})
+	if err != nil {
+		t.Fatalf("CreateChannel discord failed: %v", err)
+	}
+	if strings.Contains(dCh.WebhookHint, "secret-token-123") {
+		t.Fatalf("redaction leaked secret webhook token: %+v", dCh)
+	}
+
+	tCh, err := svc.CreateChannel(ctx, UpsertChannelRequest{
+		Name:     "Ops Telegram",
+		Provider: "telegram",
+		BotToken: "12345:SECRETTOKEN",
+		ChatID:   "-100123456",
+		Events:   []string{EventBackupFailed},
+	})
+	if err != nil {
+		t.Fatalf("CreateChannel telegram failed: %v", err)
+	}
+
+	if err := svc.TestChannel(ctx, dCh.ID); err != nil {
+		t.Fatalf("TestChannel discord failed: %v", err)
+	}
+	if err := svc.TestChannel(ctx, tCh.ID); err != nil {
+		t.Fatalf("TestChannel telegram failed: %v", err)
+	}
+
+	if !strings.Contains(discordGot, "GOPOD Notification Test") {
+		t.Fatalf("expected discord payload, got: %s", discordGot)
+	}
+	var tgMap map[string]any
+	if err := json.Unmarshal([]byte(telegramGot), &tgMap); err != nil || tgMap["chat_id"] != "-100123456" {
+		t.Fatalf("unexpected telegram payload: %s (%v)", telegramGot, err)
+	}
+	if tgMap["parse_mode"] != "HTML" {
+		t.Fatalf("expected HTML parse_mode, got %v", tgMap["parse_mode"])
+	}
+
+	// Verify underscores, brackets, and HTML metacharacters are safely escaped for Telegram
+	telegramGot = ""
+	if err := svc.sendProvider(ctx, "telegram", ChannelConfig{
+		BotToken: "12345:SECRETTOKEN",
+		ChatID:   "-100123456",
+	}, EventDeployFailed, "Deploy failed: my_service_1", "Error <boom> with *unmatched [markdown", map[string]string{
+		"volume_name": "pg_data_vol",
+	}); err != nil {
+		t.Fatalf("sendProvider telegram HTML failed: %v", err)
+	}
+	if err := json.Unmarshal([]byte(telegramGot), &tgMap); err != nil {
+		t.Fatalf("unmarshal telegram alert failed: %v", err)
+	}
+	textStr, _ := tgMap["text"].(string)
+	if !strings.Contains(textStr, "&lt;boom&gt;") || !strings.Contains(textStr, "my_service_1") || !strings.Contains(textStr, "<code>pg_data_vol</code>") {
+		t.Fatalf("expected escaped HTML payload, got: %s", textStr)
+	}
+
+	list, err := svc.ListChannels(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("ListChannels got %d (%v), want 2", len(list), err)
+	}
+}

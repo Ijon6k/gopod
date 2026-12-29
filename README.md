@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="frontend/static/logo.png" width="72" height="72" alt="GOPOD logo" />
+  <img src="web/static/logo.png" width="72" height="72" alt="GOPOD logo" />
   <h1>GOPOD</h1>
   <p><strong>Self-hosted, Podman-native PaaS for Linux.</strong><br/>
   Rootless containers, systemd Quadlets, and Caddy ingress behind a single Go binary.</p>
@@ -31,7 +31,7 @@ The technical reason GOPOD exists: almost every self-hosted PaaS is built on the
 - **Rootless Podman as the engine** — everything goes through the libpod REST API on the user socket (`/run/user/$UID/podman/podman.sock`). No root daemon, no `dockerd`.
 - **Quadlet, first-class** — services can be declarative `.container` / `.pod` units supervised by `systemd --user`, edited from a structured UI, with restart-on-boot for free.
 - **Podman pods** — group related containers into real pods sharing a network namespace and localhost.
-- **Docker Compose stacks** — validated inline compose editor, deploy with Netavark networking on `gopod-net`, or encapsulate the stack inside a Podman pod.
+- **Docker Compose stacks** — inline compose editor and Git-backed compose deployment, with Netavark networking on `gopod-net` or optional Podman pod encapsulation.
 - **Kube manifests** — `podman kube play` for declarative YAML workloads.
 - **Git-based & static applications** — build from a Git repo with Dockerfile, Railpack, Nixpacks, or Static SPA builders, or upload Static Drop (`.zip`) bundles, with GitHub App integration, signed webhooks, rollback snapshots, and optional fresh-volume rollouts.
 - **Managed databases** — templated engine images (Postgres, MySQL, MariaDB, MongoDB, Redis) with native dump/restore.
@@ -45,7 +45,6 @@ The technical reason GOPOD exists: almost every self-hosted PaaS is built on the
 
 Stated plainly, because marketing-driven READMEs are exhausting:
 
-- Compose stack manifests are edited inline — pulling a compose file from a Git repository is not implemented yet. Use _Application_ (Git) services for Git-based builds.
 - Systemd Quadlet supervision uses the host `systemd --user` manager via rootless Podman; `--allow-root` installations fall back to managing Podman containers directly.
 
 ## Requirements
@@ -67,7 +66,7 @@ Install GOPOD directly on your Linux host with a single command. The installer d
 # Production Stable (Default: ghcr.io/ijon6k/gopod:latest)
 curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install.sh | bash
 
-# Beta / Development Preview (ghcr.io/ijon6k/gopod:dev)
+# Rolling Edge Preview (ghcr.io/ijon6k/gopod:edge)
 curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install-beta.sh | bash
 
 # Interactive Custom Installation Wizard (Tag, Port, and Mode selection)
@@ -116,25 +115,28 @@ After that:
 
 ## Development
 
-Day-to-day development does not need the container path. The backend is a plain Go server; the frontend is SvelteKit with Vite HMR proxying `/api` and WebSockets to it.
+Day-to-day development does not need the container path. The backend is a plain Go server; the web UI is SvelteKit with Vite HMR proxying `/api` and WebSockets to it.
 
 ```bash
 # optional, only if you need Caddy locally (admin API + access logs):
 podman compose -f compose.dev.yml up -d caddy
 
-cd backend && go run ./cmd/server          # or: air   (uses .air.toml)
-cd frontend && bun install && bun run dev  # http://localhost:5173, HMR to :8085
+make dev-backend   # or: go run ./cmd/gopod  (or `air` using .air.toml)
+make dev-web       # cd web && bun install && bun run dev (http://localhost:5173, HMR to :8085)
 ```
 
 Quality gates expected on every change:
 
 ```bash
-cd frontend && bun run check && bun test && bun run lint   # typecheck + unit tests + prettier + eslint
-cd backend  && go vet ./... && go test -race ./...        # race-enabled backend & integration suite
-bash -n scripts/install.sh                                # installer shell syntax check
+make check   # go vet + svelte-check
+make test    # go test -race ./... + web unit tests
+make lint    # gofmt + golangci-lint + prettier + eslint + bash -n
+make vuln    # govulncheck ./...
 ```
 
-Frontend work must follow the [UI standards](AGENTS.md): semantic tokens from `app.css` only, no hardcoded colors, English copy.
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/TESTING.md](docs/TESTING.md) for details.
+
+Frontend work must follow the [UI standards](AGENTS.md): semantic tokens from `web/src/app.css` only, no hardcoded colors, English copy.
 
 ## Architecture
 
@@ -163,28 +165,37 @@ graph TD
 
 ```
 gopod/
-├── backend/                  # Go 1.27, single binary
-│   ├── cmd/server/           # entrypoint
-│   ├── internal/
-│   │   ├── services/         # projects, services, deployments, builders, logs (SQLite)
-│   │   ├── podman/           # libpod REST client (containers, images, volumes, networks)
-│   │   ├── runtime/          # exec/streams, metrics, quadlet units
-│   │   ├── ingress/          # Caddy route generation + reconciliation
-│   │   ├── storage/          # volume snapshots, DB dumps, S3 & self-backups
-│   │   ├── credentials/      # deploy keys, PATs, registry auth
-│   │   ├── githubapp/        # GitHub App manifest & installation tokens
-│   │   ├── notifications/    # Discord & Telegram alert channels
-│   │   ├── updater/          # self-update executor (Quadlet, container, binary)
-│   │   ├── auth/             # sessions, RBAC, rate limiting
-│   │   ├── server/           # router, middleware, static SPA
-│   │   ├── activity/         # engine events
-│   │   └── audit/            # request audit trails
-│   └── tests/integration/    # API-level integration suite
-├── frontend/                 # SvelteKit 2 + Svelte 5 (runes), Tailwind 4, Bun
-│   └── src/lib/components/   # kumo primitives + GOPOD feature components
-├── caddy/                    # Caddyfile, TLS storage, access logs
+├── cmd/
+│   └── gopod/                # main server entrypoint
+├── internal/
+│   ├── activity/             # engine events
+│   ├── audit/                # request audit trails
+│   ├── auth/                 # sessions, RBAC, rate limiting
+│   ├── credentials/          # deploy keys, PATs, registry auth
+│   ├── db/                   # SQLite connection, migrations, seed
+│   ├── githubapp/            # GitHub App manifest & installation tokens
+│   ├── ingress/              # Caddy route generation + reconciliation
+│   ├── notifications/        # Discord & Telegram alert channels
+│   ├── podman/               # libpod REST client (containers, images, volumes, networks)
+│   ├── projects/             # project CRUD & RBAC
+│   ├── runtime/              # exec/streams, metrics, quadlet units
+│   ├── server/               # router, middleware, static SPA
+│   ├── services/             # services, deployments, builders, logs
+│   ├── storage/              # volume snapshots, DB dumps, S3 & self-backups
+│   └── updater/              # self-update executor (Quadlet, container, binary)
+├── pkg/                      # reusable crypto & HTTP utilities
+├── web/                      # SvelteKit 2 + Svelte 5 (runes), Tailwind 4, Bun (embedded via web/embed.go)
+│   └── src/lib/components/   # UI primitives + GOPOD feature components
+├── test/
+│   ├── integration/          # API-level integration suite
+│   ├── e2e/                  # end-to-end workload lifecycle suites
+│   └── tools/                # helper binaries for testing
+├── caddy/                    # Caddyfile template, TLS storage, access logs
 ├── deploy/                   # first-party Quadlet units for installing GOPOD itself
-├── scripts/install.sh        # distro/SELinux-aware installer
+├── docs/                     # development and testing guides
+├── scripts/                  # distro/SELinux-aware installer & helpers
+├── go.mod                    # module github.com/ijon6k/gopod
+├── Makefile                  # unified dev, build, lint, and test tasks
 ├── compose.yml               # production container definition
 └── compose.dev.yml           # development stack (dashboard + Caddy)
 ```

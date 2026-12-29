@@ -55,3 +55,43 @@ func TestNewServerUsesResolvedDBDirWhenDBPathUnset(t *testing.T) {
 		t.Fatalf("expected master key in resolved db directory %s: %v", keyPath, err)
 	}
 }
+
+func TestWithMiddlewareBlocksCrossOriginMutations(t *testing.T) {
+	okHandler := withMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	cases := []struct {
+		name      string
+		method    string
+		path      string
+		host      string
+		origin    string
+		fetchSite string
+		wantCode  int
+	}{
+		{"same-origin POST allowed", http.MethodPost, "/api/projects", "panel.example.com", "https://panel.example.com", "same-origin", http.StatusOK},
+		{"evil origin POST blocked", http.MethodPost, "/api/projects", "panel.example.com", "https://evil.example.com", "cross-site", http.StatusForbidden},
+		{"cross-site fetch without origin blocked", http.MethodDelete, "/api/projects/p1", "panel.example.com", "", "cross-site", http.StatusForbidden},
+		{"webhook foreign origin allowed", http.MethodPost, "/api/webhooks/github-app", "panel.example.com", "https://github.com", "cross-site", http.StatusOK},
+		{"deploy webhook foreign origin allowed", http.MethodPost, "/api/deploy/webhook/wh_123", "panel.example.com", "https://github.com", "cross-site", http.StatusOK},
+		{"non-browser POST without origin allowed", http.MethodPost, "/api/projects", "panel.example.com", "", "", http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "https://"+tc.host+tc.path, nil)
+			req.Host = tc.host
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if tc.fetchSite != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+			}
+			rec := httptest.NewRecorder()
+			okHandler.ServeHTTP(rec, req)
+			if rec.Code != tc.wantCode {
+				t.Fatalf("got status %d, want %d", rec.Code, tc.wantCode)
+			}
+		})
+	}
+}

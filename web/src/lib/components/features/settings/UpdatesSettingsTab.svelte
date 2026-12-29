@@ -24,7 +24,7 @@
 	const toast = useKumoToastManager();
 
 	let data = $state<UpdateCheckResponse | null>(null);
-	let channel = $state<'latest' | 'dev'>('latest');
+	let channel = $state<'latest' | 'edge'>('latest');
 	let isChecking = $state(true);
 	let isUpdating = $state(false);
 	let isReconnecting = $state(false);
@@ -53,7 +53,7 @@
 		showConfirmUpdate = false;
 		isUpdating = true;
 		try {
-			const targetTag = channel === 'dev' ? 'dev' : data.latestTag || 'latest';
+			const targetTag = channel === 'edge' ? 'edge' : data.latestTag || 'latest';
 			await api.system.triggerUpdate({
 				tag: targetTag,
 				channel,
@@ -171,15 +171,15 @@
 					<button
 						type="button"
 						onclick={() => {
-							channel = 'dev';
+							channel = 'edge';
 							checkUpdates(true);
 						}}
 						class="cursor-pointer rounded border-0 px-2.5 py-1 text-xs transition-colors {channel ===
-						'dev'
+						'edge'
 							? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
 							: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
 					>
-						Dev (:dev)
+						Edge (:edge)
 					</button>
 				</div>
 
@@ -219,7 +219,7 @@
 					<span class="text-[11px] text-[var(--text-tertiary)]">Upstream ({data.channel})</span>
 					<div class="flex items-center gap-2">
 						<span class="text-sm font-semibold text-[var(--text-primary)]">
-							{data.latestVersion || (channel === 'dev' ? 'dev' : 'No release published yet')}
+							{data.latestVersion || (channel === 'edge' ? 'edge' : 'No release published yet')}
 						</span>
 						{#if data.updateAvailable}
 							<Badge variant="warning">Update available</Badge>
@@ -309,7 +309,7 @@
 						<CloudArrowDown size={14} />
 						<span>
 							{data.updateAvailable
-								? `Update to ${channel === 'dev' ? 'dev' : data.latestTag || 'latest'}`
+								? `Update to ${channel === 'edge' ? 'edge' : data.latestTag || 'latest'}`
 								: 'Re-pull & Refresh'}
 						</span>
 					</Button>
@@ -436,7 +436,7 @@
 <ConfirmDialog
 	open={showConfirmUpdate}
 	title="Update GOPOD instance?"
-	description={`GOPOD will pull ${data?.imageRepo}:${channel === 'dev' ? 'dev' : data?.latestTag || 'latest'} and restart safely with healthcheck verification (auto-rollback if startup fails).`}
+	description={`GOPOD will pull ${data?.imageRepo}:${channel === 'edge' ? 'edge' : data?.latestTag || 'latest'} and restart safely with healthcheck verification (auto-rollback if startup fails).`}
 	confirmText="Start update"
 	oncancel={() => (showConfirmUpdate = false)}
 	onconfirm={handleTriggerUpdate}

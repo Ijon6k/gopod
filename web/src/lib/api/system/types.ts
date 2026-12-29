@@ -205,7 +205,7 @@ export interface UpdateCheckResponse {
 	currentVersion: string;
 	buildCommit?: string;
 	buildDate?: string;
-	channel: 'latest' | 'dev';
+	channel: 'latest' | 'edge';
 	latestVersion?: string;
 	latestTag?: string;
 	releaseUrl?: string;
@@ -224,7 +224,7 @@ export interface VersionInfoResponse {
 	version: string;
 	buildCommit?: string;
 	buildDate?: string;
-	channel: 'latest' | 'dev';
+	channel: 'latest' | 'edge';
 	mode: string;
 	isDevBuild: boolean;
 }

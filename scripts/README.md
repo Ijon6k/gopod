@@ -16,7 +16,7 @@ curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install.s
 ```
 
 ### 2. Beta / Development Preview
-Installs the bleeding-edge development image (`ghcr.io/ijon6k/gopod:dev`):
+Installs the rolling edge preview image (`ghcr.io/ijon6k/gopod:edge`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install-beta.sh | bash
@@ -132,7 +132,7 @@ Pre-creates all required persistent directories before launching containers to p
 - Applies SELinux context (`chcon -Rt container_file_t`) where appropriate.
 
 ### Stage 6: Container Image Pulling
-- Downloads the resolved GOPOD image (`:latest`, `:dev`, or specific `:sha-...`) from GitHub Container Registry (`ghcr.io/ijon6k/gopod`).
+- Downloads the resolved GOPOD image (`:latest`, `:edge`, or specific `:sha-...`) from GitHub Container Registry (`ghcr.io/ijon6k/gopod`).
 - Downloads Caddy ingress (`docker.io/library/caddy:alpine`).
 - Displays a clean visual spinner and logs download progress.
 
@@ -170,8 +170,8 @@ Deployment Mode:
 
 Release Channels & Tags:
   --channel=latest      Install production stable release (:latest) [Default]
-  --channel=dev         Install development preview release (:dev)
-  --beta, --dev         Alias for --channel=dev
+  --channel=edge        Install rolling preview release (:edge)
+  --edge, --beta, --dev Alias for --channel=edge
   --tag=<TAG_OR_SHA>    Install a specific image tag or git SHA (e.g. --tag=sha-1a2b3c4)
 
 Network & Ports:

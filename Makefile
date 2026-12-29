@@ -1,6 +1,7 @@
 .PHONY: help dev dev-backend dev-web build build-web build-backend test test-go test-web test-integration vm-test-debian vm-test-rhel check lint fmt vuln clean
 
 GO ?= go
+GO_PKGS := ./cmd/... ./internal/... ./pkg/... ./test/... ./web
 BUN ?= bun
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo edge)
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -28,7 +29,7 @@ build-backend: ## Build Go binary with embedded web assets
 build: build-web build-backend ## Build web UI and Go single binary
 
 test-go: ## Run Go unit tests with race detector
-	$(GO) test -race ./...
+	$(GO) test -race $(GO_PKGS)
 
 test-web: ## Run web unit tests
 	cd web && $(BUN) test
@@ -45,7 +46,7 @@ vm-test-rhel: ## Smoke-test GOPOD installer inside a disposable AlmaLinux (RHEL/
 	./test/vm/run-vm-test.sh rhel
 
 check: ## Run Go vet and SvelteKit type/template check
-	$(GO) vet ./...
+	$(GO) vet $(GO_PKGS)
 	cd web && $(BUN) run check
 
 lint: ## Run formatters, linters, and shell syntax checks

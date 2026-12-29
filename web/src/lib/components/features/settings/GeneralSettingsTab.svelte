@@ -53,11 +53,9 @@
 			panelLockCatchall = saved.lockCatchall;
 			toast.add({
 				title: 'Control plane ingress updated',
-				description: saved.lockCatchall
-					? `Dashboard locked to ${saved.domain}; unmapped :80 probes return 404.`
-					: saved.domain
-						? `Control plane bound to ${saved.domain} (catch-all :80 still active).`
-						: 'Default :80 control plane ingress active.',
+				description: saved.domain
+					? `Control plane bound to ${saved.domain}; unmapped :80 probes return 404.`
+					: 'Unmapped :80 probes return 404. Dashboard remains reachable on :8085.',
 				variant: 'default'
 			});
 		} catch (err: any) {
@@ -201,13 +199,13 @@
 						Control plane domain &amp; access lock
 					</h3>
 					<p class="m-0 text-[11px] text-[var(--text-tertiary)]">
-						Bind the GOPOD dashboard to a dedicated hostname and optionally disable the catch-all
-						:80 listener.
+						Bind the GOPOD dashboard to a dedicated HTTPS hostname. Unmapped port 80 requests always
+						return HTTP 404; direct access remains on :8085.
 					</p>
 				</div>
 			</div>
-			<Badge variant={panelLockCatchall && panelDomain ? 'success' : 'neutral'}>
-				{panelLockCatchall && panelDomain ? 'Locked to domain' : 'Open on :80'}
+			<Badge variant={panelDomain ? 'success' : 'neutral'}>
+				{panelDomain ? 'Domain configured' : ':80 returns 404'}
 			</Badge>
 		</div>
 

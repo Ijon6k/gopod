@@ -139,6 +139,54 @@ func TestSignAppJWTAndManifestConversion(t *testing.T) {
 	}
 }
 
+func TestCreateManifestStateOrgAndPrivateIPValidation(t *testing.T) {
+	svc, _, _ := setupTestGitHubAppEnv(t)
+
+	// Private LAN IPs must be rejected clearly before redirecting to GitHub.
+	for _, badOrigin := range []string{
+		"http://192.168.1.44",
+		"http://10.0.0.5:8085",
+		"http://172.16.0.10:8085",
+		"http://169.254.1.2",
+	} {
+		if _, err := svc.CreateManifest(badOrigin, "test-app", ""); err == nil {
+			t.Errorf("expected private LAN origin %q to be rejected", badOrigin)
+		}
+	}
+
+	// Localhost stays allowed for local development flows.
+	localSetup, err := svc.CreateManifest("http://localhost:8085", "local-app", "")
+	if err != nil {
+		t.Fatalf("expected localhost origin to be allowed, got: %v", err)
+	}
+	if !strings.Contains(localSetup.ActionURL, "/settings/apps/new?state="+localSetup.State) {
+		t.Fatalf("expected state in action URL, got %q", localSetup.ActionURL)
+	}
+
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(localSetup.Manifest), &parsed); err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	redir, _ := parsed["redirect_url"].(string)
+	if strings.Contains(redir, "state=") {
+		t.Fatalf("redirect_url must not contain state query param, got %q", redir)
+	}
+	cbs, ok := parsed["callback_urls"].([]any)
+	if !ok || len(cbs) != 1 || cbs[0] != "http://localhost:8085/api/github-app/callback" {
+		t.Fatalf("expected callback_urls in manifest, got %#v", parsed["callback_urls"])
+	}
+
+	// Organization URL must use /organizations/{org}/settings/apps/new?state=...
+	orgSetup, err := svc.CreateManifest("https://panel.example.com", "org-app", "acme-org")
+	if err != nil {
+		t.Fatalf("CreateManifest org failed: %v", err)
+	}
+	wantOrgPrefix := "/organizations/acme-org/settings/apps/new?state=" + orgSetup.State
+	if !strings.Contains(orgSetup.ActionURL, wantOrgPrefix) {
+		t.Fatalf("expected org action URL containing %q, got %q", wantOrgPrefix, orgSetup.ActionURL)
+	}
+}
+
 func TestWebhookSignatureAndDispatch(t *testing.T) {
 	svc, repo, pemKey := setupTestGitHubAppEnv(t)
 	app := GitHubApp{

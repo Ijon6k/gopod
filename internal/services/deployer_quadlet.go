@@ -13,6 +13,39 @@ import (
 	"github.com/ijon6k/gopod/internal/podman"
 )
 
+// writeFileAtomic writes data to a temporary file in the same directory,
+// sets perm, closes it, and atomically renames it into path.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".gopod-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
 // deployQuadlet writes Quadlet systemd units and generates declarative services.
 func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger string, logLine func(string)) (*DeployResult, error) {
 	quadletDir := filepath.Join(d.dataDir, "quadlets")
@@ -107,18 +140,19 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		// Local data backup. Unit files embed real env values, so they stay
 		// owner-only; chmod also fixes files written by older builds.
 		backupPath := filepath.Join(quadletDir, fname)
-		_ = os.WriteFile(backupPath, []byte(uContent), 0600)
-		_ = os.Chmod(backupPath, 0600)
-		logLine(fmt.Sprintf("📄 Quadlet artifact staged: %s", backupPath))
+		if err := writeFileAtomic(backupPath, []byte(uContent), 0600); err != nil {
+			logLine(fmt.Sprintf("⚠️ Failed to stage unit backup '%s': %v", fname, err))
+		} else {
+			logLine(fmt.Sprintf("📄 Quadlet artifact staged: %s", backupPath))
+		}
 
 		if systemdQuadletDir != "" {
 			_ = os.MkdirAll(systemdQuadletDir, 0755)
 			userFile := filepath.Join(systemdQuadletDir, fname)
-			if err := os.WriteFile(userFile, []byte(uContent), 0600); err != nil {
+			if err := writeFileAtomic(userFile, []byte(uContent), 0600); err != nil {
 				logLine(fmt.Sprintf("❌ Failed to write unit '%s': %v", fname, err))
 				return nil, err
 			}
-			_ = os.Chmod(userFile, 0600)
 			logLine(fmt.Sprintf("📄 Written unit to %s", userFile))
 		}
 
@@ -177,8 +211,10 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		shouldPull := !hasImage || trigger == "pull" || trigger == "force-pull" || trigger == "update"
 		if shouldPull {
 			logLine(fmt.Sprintf("📦 Pulling container image '%s'...", img))
-			// Pull failures are non-fatal: a locally cached image can still run.
-			_ = d.pullImage(ctx, img, reg, logLine)
+			if err := d.pullImage(ctx, img, reg, logLine); err != nil {
+				logLine(fmt.Sprintf("❌ Failed to pull image '%s': %v", img, err))
+				return nil, fmt.Errorf("pull image %q failed: %w", img, err)
+			}
 		} else {
 			logLine(fmt.Sprintf("⚡ Container image '%s' is cached locally. Reusing existing image.", img))
 		}
@@ -202,13 +238,18 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 			return nil, fmt.Errorf("systemctl start failed: %s", strings.TrimSpace(out))
 		}
 
-		// Also start member services if part of a Pod bundle
+		// Also start member services if part of a Pod bundle and fail if any member cannot start
+		var memberErrs []string
 		for _, memberSvc := range podMemberServices {
 			if out, err := d.systemctlUser(ctx, "restart", memberSvc); err != nil {
-				logLine(fmt.Sprintf("⚠️ Member service '%s' restart notice: %v (%s)", memberSvc, err, strings.TrimSpace(out)))
+				logLine(fmt.Sprintf("❌ Member service '%s' restart failed: %v (%s)", memberSvc, err, strings.TrimSpace(out)))
+				memberErrs = append(memberErrs, fmt.Sprintf("%s: %s", memberSvc, strings.TrimSpace(out)))
 			} else {
 				logLine(fmt.Sprintf("✅ Member service '%s' restarted under systemd.", memberSvc))
 			}
+		}
+		if len(memberErrs) > 0 {
+			return nil, fmt.Errorf("pod member unit restart failed: %s", strings.Join(memberErrs, "; "))
 		}
 
 		systemdSuccess = true

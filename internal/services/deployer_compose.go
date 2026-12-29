@@ -7,10 +7,59 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+var validComposeEnvKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// formatComposeEnvFile serializes service environment variables safely for a
+// Compose .env file, validating key names and escaping values that could inject
+// additional KEY=VALUE lines or shell/interpolation characters.
+func formatComposeEnvFile(vars []EnvVar) (string, int, error) {
+	var envBuf strings.Builder
+	countVars := 0
+	for _, env := range vars {
+		if strings.HasPrefix(env.Key, "#") {
+			if strings.ContainsAny(env.Key, "\r\n\x00") {
+				return "", 0, fmt.Errorf("invalid comment line in environment variables")
+			}
+			envBuf.WriteString(env.Key)
+			envBuf.WriteByte('\n')
+			continue
+		}
+		if env.Key == "" && env.Value == "" {
+			envBuf.WriteByte('\n')
+			continue
+		}
+		if !validComposeEnvKeyRe.MatchString(env.Key) {
+			return "", 0, fmt.Errorf("invalid environment variable key %q", env.Key)
+		}
+		if strings.ContainsRune(env.Value, '\x00') {
+			return "", 0, fmt.Errorf("environment variable %q contains null byte", env.Key)
+		}
+		val := env.Value
+		needsQuote := strings.ContainsAny(val, "\r\n\"'$#\\") || strings.TrimSpace(val) != val
+		if needsQuote {
+			r := strings.NewReplacer(
+				`\`, `\\`,
+				`"`, `\"`,
+				"\n", `\n`,
+				"\r", `\r`,
+				`$`, `\$`,
+			)
+			val = `"` + r.Replace(val) + `"`
+		}
+		envBuf.WriteString(env.Key)
+		envBuf.WriteByte('=')
+		envBuf.WriteString(val)
+		envBuf.WriteByte('\n')
+		countVars++
+	}
+	return envBuf.String(), countVars, nil
+}
 
 func isGitCompose(s Service) bool {
 	if s.Type != "compose" {
@@ -280,35 +329,28 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	}
 
 	writeContent := resolveHostComposeContent(d.dataDir, workingDir, content)
-	if err := os.WriteFile(composeFile, []byte(writeContent), 0644); err != nil {
+	if err := os.WriteFile(composeFile, []byte(writeContent), 0600); err != nil {
 		logLine(fmt.Sprintf("❌ Failed to write compose file: %v", err))
 		return nil, err
 	}
+	_ = os.Chmod(composeFile, 0600)
 
 	logLine(fmt.Sprintf("📄 Compose file written to %s (project: %s)", composeFile, projectName))
 
 	// Write .env file from service environment variables inside the compose working dir
 	envFile := filepath.Join(workingDir, ".env")
 	if len(s.EnvVars) > 0 {
-		var envBuf strings.Builder
-		countVars := 0
-		for _, env := range s.EnvVars {
-			if strings.HasPrefix(env.Key, "#") {
-				envBuf.WriteString(env.Key)
-				envBuf.WriteByte('\n')
-			} else if env.Key == "" && env.Value == "" {
-				envBuf.WriteByte('\n')
-			} else if env.Key != "" {
-				envBuf.WriteString(env.Key)
-				envBuf.WriteByte('=')
-				envBuf.WriteString(env.Value)
-				envBuf.WriteByte('\n')
-				countVars++
-			}
+		envContent, countVars, err := formatComposeEnvFile(s.EnvVars)
+		if err != nil {
+			logLine(fmt.Sprintf("❌ Invalid environment variables: %v", err))
+			return nil, fmt.Errorf("invalid environment variables: %w", err)
 		}
-		if err := os.WriteFile(envFile, []byte(envBuf.String()), 0600); err == nil {
-			logLine(fmt.Sprintf("🔑 Environment file written to %s (%d variables)", envFile, countVars))
+		if err := os.WriteFile(envFile, []byte(envContent), 0600); err != nil {
+			logLine(fmt.Sprintf("❌ Failed to write environment file: %v", err))
+			return nil, fmt.Errorf("write environment file: %w", err)
 		}
+		_ = os.Chmod(envFile, 0600)
+		logLine(fmt.Sprintf("🔑 Environment file written to %s (%d variables)", envFile, countVars))
 	} else {
 		_ = os.Remove(envFile)
 	}

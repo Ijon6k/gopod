@@ -53,9 +53,10 @@ func Open(customPath string) (*DB, error) {
 		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
 	}
 
-	// Optimize connection pool for SQLite: WAL mode supports concurrent readers
-	conn.SetMaxOpenConns(10)
-	conn.SetMaxIdleConns(5)
+	// Serialize SQLite access through a single connection while keeping WAL mode
+	// and busy_timeout enabled so concurrent writes never fail with SQLITE_BUSY.
+	conn.SetMaxOpenConns(1)
+	conn.SetMaxIdleConns(1)
 	// Bounded connection lifetimes: every modernc.org/sqlite connection owns a
 	// page cache that fills toward a ~2 MiB ceiling inside the Go heap. Without
 	// an idle/lifetime bound, connections opened during traffic bursts never

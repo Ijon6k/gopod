@@ -48,8 +48,8 @@ func (s *Service) StartUpdate(ctx context.Context, requestedTag, channel string,
 	targetTag := strings.TrimSpace(requestedTag)
 	if targetTag == "" {
 		ch := ValidateChannel(channel)
-		if ch == "dev" {
-			targetTag = "dev"
+		if ch == "edge" {
+			targetTag = "edge"
 		} else if rel, err := s.fetchLatestRelease(ctx); err == nil && rel != nil && rel.TagName != "" {
 			targetTag = rel.TagName
 		} else {

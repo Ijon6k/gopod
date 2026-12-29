@@ -21,6 +21,13 @@ type Repository interface {
 	Delete(ctx context.Context, id string) error
 }
 
+// StateStore optionally persists one-time manifest CSRF states so setup flows
+// survive process/container restarts.
+type StateStore interface {
+	SaveState(ctx context.Context, state string, expiresAt time.Time) error
+	ConsumeState(ctx context.Context, state string) (bool, error)
+}
+
 // SQLiteRepository implements Repository backed by SQLite with AES-GCM secret encryption.
 type SQLiteRepository struct {
 	db *sql.DB
@@ -181,4 +188,42 @@ func (r *SQLiteRepository) UpdateInstallation(ctx context.Context, id string, in
 func (r *SQLiteRepository) Delete(ctx context.Context, id string) error {
 	_, err := r.db.ExecContext(ctx, "DELETE FROM github_apps WHERE id = ?", id)
 	return err
+}
+
+// SaveState persists a one-time GitHub App manifest CSRF state and prunes expired rows.
+func (r *SQLiteRepository) SaveState(ctx context.Context, state string, expiresAt time.Time) error {
+	now := time.Now().UTC()
+	_, _ = r.db.ExecContext(ctx, "DELETE FROM github_app_states WHERE expires_at <= ?", now)
+	_, err := r.db.ExecContext(ctx,
+		"INSERT OR REPLACE INTO github_app_states (state, expires_at) VALUES (?, ?)",
+		state, expiresAt.UTC(),
+	)
+	return err
+}
+
+// ConsumeState atomically validates and deletes a one-time manifest CSRF state.
+func (r *SQLiteRepository) ConsumeState(ctx context.Context, state string) (bool, error) {
+	now := time.Now().UTC()
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	var expiresAt time.Time
+	err = tx.QueryRowContext(ctx, "SELECT expires_at FROM github_app_states WHERE state = ?", state).Scan(&expiresAt)
+	if err == sql.ErrNoRows {
+		_ = tx.Rollback()
+		return false, nil
+	}
+	if err != nil {
+		_ = tx.Rollback()
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM github_app_states WHERE state = ?", state); err != nil {
+		_ = tx.Rollback()
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return now.Before(expiresAt), nil
 }

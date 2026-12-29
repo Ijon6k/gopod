@@ -495,7 +495,9 @@ func (d *Deployer) TeardownService(ctx context.Context, s Service, deleteVolumes
 	}
 
 	// Phase 7: Persistent Volume & Static Drop Asset Cleanup
-	if s.ProjectID != "" && s.ID != "" {
+	if s.ProjectID != "" && s.ID != "" &&
+		ValidateIdentifier("project id", s.ProjectID) == nil &&
+		ValidateIdentifier("service id", s.ID) == nil {
 		_ = os.RemoveAll(filepath.Join(d.dataDir, "static", s.ProjectID, s.ID))
 	}
 	if deleteVolumes && d.podmanClient != nil {

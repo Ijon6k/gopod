@@ -22,7 +22,7 @@ const (
 )
 
 var (
-	targetTagRe  = regexp.MustCompile(`^(latest|dev|v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$`)
+	targetTagRe  = regexp.MustCompile(`^(latest|edge|dev|sha-[0-9a-f]{7,40}|v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$`)
 	digestSha256 = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
@@ -42,10 +42,11 @@ func ValidateTargetTag(raw string) (string, error) {
 	return clean, nil
 }
 
-// ValidateChannel normalizes the update channel to "latest" or "dev".
+// ValidateChannel normalizes the update channel to "latest" or "edge" (mapping legacy "dev" to "edge").
 func ValidateChannel(raw string) string {
-	if strings.EqualFold(strings.TrimSpace(raw), "dev") {
-		return "dev"
+	ch := strings.ToLower(strings.TrimSpace(raw))
+	if ch == "edge" || ch == "dev" {
+		return "edge"
 	}
 	return "latest"
 }

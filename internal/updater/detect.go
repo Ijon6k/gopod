@@ -175,7 +175,7 @@ func (s *Service) InspectSelf(ctx context.Context) SelfInspection {
 	info := SelfInspection{
 		Containerized:  isRunningInContainer(),
 		PodmanSocketOK: s.podmanClient != nil && s.podmanClient.Ping(),
-		IsDevBuild:     strings.EqualFold(curVer, "dev"),
+		IsDevBuild:     strings.EqualFold(curVer, "dev") || strings.EqualFold(curVer, "edge"),
 	}
 	if exe, err := os.Executable(); err == nil {
 		info.ExecutablePath = exe

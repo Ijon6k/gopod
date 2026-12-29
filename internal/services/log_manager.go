@@ -43,6 +43,9 @@ func NewLogManager(baseDir string) *LogManager {
 }
 
 func (m *LogManager) getWriter(deploymentID string) (*os.File, error) {
+	if !ValidDeploymentLogID(deploymentID) {
+		return nil, fmt.Errorf("invalid deployment id")
+	}
 	m.filesMu.Lock()
 	defer m.filesMu.Unlock()
 
@@ -116,7 +119,9 @@ func (m *LogManager) LogLine(deploymentID, line string) {
 	m.mu.RUnlock()
 }
 
-// GetLogs reads complete recorded logs for a given deployment.
+const maxDeploymentLogReadBytes int64 = 4 << 20 // 4 MiB tail cap
+
+// GetLogs reads recorded logs for a given deployment, bounded to the trailing 4 MiB.
 func (m *LogManager) GetLogs(deploymentID string) (string, error) {
 	// Backstop: the handler validates ids too, but the file path must never be
 	// reachable with a crafted id even if a new caller forgets.
@@ -124,14 +129,34 @@ func (m *LogManager) GetLogs(deploymentID string) (string, error) {
 		return "", fmt.Errorf("invalid deployment id")
 	}
 	logFilePath := filepath.Join(m.baseDir, fmt.Sprintf("%s.log", deploymentID))
-	data, err := os.ReadFile(logFilePath)
+	f, err := os.Open(logFilePath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
 		}
 		return "", err
 	}
-	return string(data), nil
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if info.Size() <= maxDeploymentLogReadBytes {
+		data, err := io.ReadAll(io.LimitReader(f, maxDeploymentLogReadBytes))
+		if err != nil {
+			return "", err
+		}
+		return string(data), nil
+	}
+	if _, err := f.Seek(info.Size()-maxDeploymentLogReadBytes, io.SeekStart); err != nil {
+		return "", err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxDeploymentLogReadBytes))
+	if err != nil {
+		return "", err
+	}
+	return "... [truncated older build output] ...\n" + string(data), nil
 }
 
 const (

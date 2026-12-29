@@ -187,6 +187,50 @@ func TestCreateManifestStateOrgAndPrivateIPValidation(t *testing.T) {
 	}
 }
 
+func TestManifestStateSurvivesRestartAndRejectsReplay(t *testing.T) {
+	svcA, repo, pemKey := setupTestGitHubAppEnv(t)
+
+	setup, err := svcA.CreateManifest("https://panel.example.com", "restart-app", "")
+	if err != nil {
+		t.Fatalf("CreateManifest failed: %v", err)
+	}
+
+	// Simulate a process restart by constructing a brand-new Service sharing the same SQLite repo.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/app-manifests/code-after-restart/conversions" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":             4242,
+				"slug":           "restart-app",
+				"name":           "Restart App",
+				"client_id":      "Iv1.restart",
+				"client_secret":  "sec",
+				"webhook_secret": "whsec",
+				"pem":            pemKey,
+				"html_url":       "https://github.com/apps/restart-app",
+				"owner":          map[string]string{"login": "pixy", "type": "User"},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	client := NewClient()
+	client.apiBase = srv.URL
+	svcB := NewService(repo, client)
+
+	created, err := svcB.CompleteManifestCallback(context.Background(), "code-after-restart", setup.State)
+	if err != nil {
+		t.Fatalf("expected persisted state to succeed after restart, got: %v", err)
+	}
+	if created == nil || created.AppID != 4242 {
+		t.Fatalf("unexpected created app: %+v", created)
+	}
+	if _, err := svcB.CompleteManifestCallback(context.Background(), "code-after-restart", setup.State); err == nil {
+		t.Fatalf("expected replayed state after restart to be rejected")
+	}
+}
+
 func TestWebhookSignatureAndDispatch(t *testing.T) {
 	svc, repo, pemKey := setupTestGitHubAppEnv(t)
 	app := GitHubApp{

@@ -256,6 +256,9 @@ func (e *Engine) Preview(ctx context.Context) (*Preview, error) {
 		return nil, err
 	}
 	preview.StaleUnitFiles = e.findStaleUnitFiles(known)
+	if preview.StaleUnitFiles == nil {
+		preview.StaleUnitFiles = []string{}
+	}
 
 	client := e.runtime()
 	if client == nil {
@@ -284,6 +287,9 @@ func (e *Engine) Preview(ctx context.Context) (*Preview, error) {
 	}
 	if volumes, err := client.GetVolumes(ctx); err == nil {
 		preview.OrphanVolumes = findOrphanVolumes(volumes, known)
+		if preview.OrphanVolumes == nil {
+			preview.OrphanVolumes = []string{}
+		}
 	}
 	if df, err := client.GetDiskUsage(ctx); err == nil {
 		// Host-wide podman df figure: covers unlabeled stopped containers and

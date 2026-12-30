@@ -34,7 +34,7 @@ func (s *Service) GetNetworksInventory(ctx context.Context) ([]NetworkInventory,
 	containers, err := s.client.GetContainers(ctx)
 	if err != nil {
 		// Network list alone is still useful.
-		return out, nil
+		return out, nil //nolint:nilerr // best-effort container enrichment
 	}
 	for _, ctr := range containers {
 		cname := ctr.ID

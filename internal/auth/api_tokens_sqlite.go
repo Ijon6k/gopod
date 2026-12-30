@@ -101,7 +101,7 @@ func (r *SQLiteRepository) GetAPITokenByHash(ctx context.Context, hash string) (
 		JOIN users u ON t.user_id = u.id
 		WHERE t.token_hash = ?`, hash)
 	if err := scanAPIToken(row, &tok, &user); err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, nil
 		}
 		return nil, nil, err

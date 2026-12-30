@@ -191,7 +191,7 @@ func (s *Service) VerifySnapshotRemote(ctx context.Context, id string) (*RemoteV
 	size, etag, err := headDestinationObject(ctx, *dest, snap.RemoteKey)
 	if err != nil {
 		res.Error = err.Error()
-		return res, nil
+		return res, nil //nolint:nilerr // structured verification result carries error message
 	}
 	res.Exists = true
 	res.RemoteBytes = size

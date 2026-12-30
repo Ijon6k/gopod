@@ -225,10 +225,11 @@ func (h *Handler) buildServerForRequest(r *http.Request) *mcp.Server {
 			}
 			encoded, marshalErr := json.Marshal(compactMCPResult(result))
 			if marshalErr != nil {
+				//nolint:nilerr // MCP protocol returns tool errors inside CallToolResult
 				return &mcp.CallToolResult{
 					IsError: true,
 					Content: []mcp.Content{&mcp.TextContent{Text: "failed to encode result: " + marshalErr.Error()}},
-				}, nil //nolint:nilerr // MCP protocol returns tool errors inside CallToolResult
+				}, nil
 			}
 			return &mcp.CallToolResult{
 				Content: []mcp.Content{&mcp.TextContent{Text: string(encoded)}},

@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { untrack } from 'svelte';
-	import { Button, Select, Modal, SearchInput } from '$lib/components/ui';
+	import { Button, CopyButton, Select, Modal, SearchInput } from '$lib/components/ui';
 	import type { Container } from '$lib/types';
 	import { runtimeApi } from '$lib/api/runtime/api';
 	import { parseFormattedLogLines, stripAnsi, type LogLevel } from '$lib/utils/log-format';
@@ -84,15 +83,6 @@
 		}
 		return list;
 	});
-
-	async function handleCopy() {
-		const clean = stripAnsi(logsText);
-		if (!clean) return;
-		if (await copyToClipboard(clean)) {
-			copyFeedback = true;
-			setTimeout(() => (copyFeedback = false), 2000);
-		}
-	}
 </script>
 
 <Modal
@@ -186,16 +176,14 @@
 					<span>Refresh</span>
 				</Button>
 
-				<Button
+				<CopyButton
+					text={() => stripAnsi(logsText)}
+					label="Copy"
+					copiedLabel="Copied"
 					variant="ghost"
-					size="sm"
-					onclick={handleCopy}
+					size={14}
 					disabled={!logsText}
-					aria-label="Copy logs"
-				>
-					<Copy class="mr-1 h-3.5 w-3.5" />
-					<span>{copyFeedback ? 'Copied!' : 'Copy'}</span>
-				</Button>
+				/>
 			</div>
 		</div>
 

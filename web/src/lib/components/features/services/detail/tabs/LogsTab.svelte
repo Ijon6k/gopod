@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { CopyButton } from '$lib/components/ui';
 	import type { Service, Container } from '$lib/types';
 	import { SearchInput, Select, Button } from '$lib/components/ui';
 	import { dataStore } from '$lib/data';
@@ -39,7 +39,6 @@
 	let prettyJson = $state(false);
 	let isLoading = $state(false);
 	let rawLogsText = $state<string>('');
-	let copyFeedback = $state(false);
 	let isFullscreen = $state(false);
 
 	// Find active container(s) for this service from reactive dataStore
@@ -188,17 +187,6 @@
 		}
 	}
 
-	async function handleCopy() {
-		const cleanText = stripAnsi(rawLogsText);
-		if (!cleanText) return;
-		if (await copyToClipboard(cleanText)) {
-			copyFeedback = true;
-			setTimeout(() => (copyFeedback = false), 2000);
-		} else {
-			console.error('Failed to copy logs to clipboard');
-		}
-	}
-
 	function handleClear() {
 		rawLogsText = '';
 		parsedLogs = [];
@@ -318,10 +306,15 @@
 					<span>Refresh</span>
 				</Button>
 
-				<Button variant="ghost" size="sm" onclick={handleCopy} aria-label="Copy logs to clipboard">
-					<Copy class="mr-1 h-3.5 w-3.5" />
-					<span>{copyFeedback ? 'Copied!' : 'Copy'}</span>
-				</Button>
+				<CopyButton
+					text={() => stripAnsi(rawLogsText)}
+					label="Copy"
+					copiedLabel="Copied!"
+					variant="ghost"
+					size={14}
+					disabled={!rawLogsText}
+					title="Copy logs to clipboard"
+				/>
 
 				<Button variant="ghost" size="sm" onclick={handleClear} aria-label="Clear terminal screen">
 					<Trash class="h-3.5 w-3.5 text-[var(--text-tertiary)]" />

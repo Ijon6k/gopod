@@ -1,10 +1,8 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Service } from '$lib/types';
-	import { Button } from '$lib/components/ui';
-	import { Modal } from '$lib/components/ui';
+	import { Button, CopyButton, Modal } from '$lib/components/ui';
 	import { api } from '$lib/api';
-	import { Copy, Check, Globe, ArrowClockwise } from 'phosphor-svelte';
+	import { Globe, ArrowClockwise } from 'phosphor-svelte';
 
 	interface Props {
 		service: Service;
@@ -13,9 +11,6 @@
 	}
 
 	let { service, open = $bindable(false), onclose }: Props = $props();
-
-	let copiedUrl = $state(false);
-	let copiedCurl = $state(false);
 
 	// The webhook token is not part of service payloads anymore; it is fetched
 	// (and rotated) through the dedicated endpoints.
@@ -69,28 +64,6 @@
 			isRotating = false;
 		}
 	}
-
-	async function copyUrl() {
-		if (!webhookUrl) return;
-		const ok = await copyToClipboard(webhookUrl);
-		if (ok) {
-			copiedUrl = true;
-			setTimeout(() => {
-				copiedUrl = false;
-			}, 1800);
-		}
-	}
-
-	async function copyCurl() {
-		if (!curlCommand) return;
-		const ok = await copyToClipboard(curlCommand);
-		if (ok) {
-			copiedCurl = true;
-			setTimeout(() => {
-				copiedCurl = false;
-			}, 1800);
-		}
-	}
 </script>
 
 {#snippet modalFooter()}
@@ -135,21 +108,15 @@
 						<span class="text-kumo-subtle">Loading webhook token…</span>
 					{/if}
 				</span>
-				<Button
+				<CopyButton
+					text={webhookUrl}
+					label="Copy"
+					copiedLabel="Copied"
 					variant="ghost"
-					size="sm"
-					onclick={copyUrl}
+					size={12}
 					disabled={!webhookUrl}
-					class="h-6 gap-1 px-2 text-xs"
-				>
-					{#if copiedUrl}
-						<Check size={12} class="text-kumo-success" />
-						<span class="text-kumo-success">Copied</span>
-					{:else}
-						<Copy size={12} />
-						<span>Copy</span>
-					{/if}
-				</Button>
+					class="h-6 px-2 text-xs"
+				/>
 			</div>
 		</div>
 
@@ -157,21 +124,15 @@
 		<div class="flex flex-col gap-1.5">
 			<div class="flex items-center justify-between">
 				<span class="text-xs font-medium text-kumo-subtle">cURL trigger command</span>
-				<Button
+				<CopyButton
+					text={curlCommand}
+					label="Copy command"
+					copiedLabel="Copied"
 					variant="ghost"
-					size="sm"
-					onclick={copyCurl}
+					size={12}
 					disabled={!curlCommand}
-					class="h-6 gap-1 px-2 text-xs text-kumo-subtle hover:text-kumo-default"
-				>
-					{#if copiedCurl}
-						<Check size={12} class="text-kumo-success" />
-						<span class="text-kumo-success">Copied</span>
-					{:else}
-						<Copy size={12} />
-						<span>Copy command</span>
-					{/if}
-				</Button>
+					class="h-6 px-2 text-xs text-kumo-subtle hover:text-kumo-default"
+				/>
 			</div>
 
 			<pre

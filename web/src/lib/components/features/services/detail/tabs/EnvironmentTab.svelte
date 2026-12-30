@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Service, ServiceSecretMount, EnvVar } from '$lib/types';
-	import { Input, Select, Radio } from '$lib/components/ui';
-	import { CodeEditor } from '$lib/components/ui';
+	import { Input, Select, Radio, CodeEditor, CopyButton } from '$lib/components/ui';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
 	import { errorToastOptions } from '$lib/utils/toast';
@@ -58,7 +56,6 @@
 	let isDirty = $derived(envText !== initialText);
 	let isMasked = $state(false);
 	let saveFeedback = $state(false);
-	let copyFeedback = $state(false);
 	let isRevealing = $state(false);
 	let revealError = $state<string | null>(null);
 	let fileInputRef = $state<HTMLInputElement | null>(null);
@@ -213,16 +210,6 @@
 		URL.revokeObjectURL(url);
 	}
 
-	async function handleCopyAll() {
-		await revealValues();
-		if (await copyToClipboard(envText)) {
-			copyFeedback = true;
-			setTimeout(() => {
-				copyFeedback = false;
-			}, 1800);
-		}
-	}
-
 	// ── Podman Secrets Management ──
 	let secretMounts = $state<ServiceSecretMount[]>([]);
 
@@ -341,15 +328,16 @@
 				</Button>
 
 				<!-- Copy All Button -->
-				<Button variant="secondary" size="sm" onclick={handleCopyAll} class="gap-1.5">
-					{#if copyFeedback}
-						<Check size={14} class="text-[var(--accent)]" />
-						<span>Copied!</span>
-					{:else}
-						<Copy size={14} />
-						<span>Copy</span>
-					{/if}
-				</Button>
+				<CopyButton
+					text={async () => {
+						await revealValues();
+						return envText;
+					}}
+					label="Copy"
+					copiedLabel="Copied!"
+					variant="button"
+					size={14}
+				/>
 
 				<!-- Hidden File Input for Native Import Button -->
 				<input

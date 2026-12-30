@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { CopyButton } from '$lib/components/ui';
 	import type { Deployment } from '$lib/types';
 	import { Button, Badge } from 'kumo-svelte';
 	import { dataStore } from '$lib/data';
@@ -41,8 +41,6 @@
 		onDelete
 	}: Props = $props();
 
-	let copiedCommit = $state(false);
-
 	let resolvedProjectName = $derived(
 		deployment.projectName ||
 			dataStore.getProjectById(deployment.projectId)?.name ||
@@ -56,18 +54,6 @@
 			deployment.serviceId ||
 			'Service'
 	);
-
-	async function copyCommit(e: MouseEvent) {
-		e.stopPropagation();
-		if (!deployment.commit || deployment.commit === '—') return;
-		const ok = await copyToClipboard(deployment.commit);
-		if (ok) {
-			copiedCommit = true;
-			setTimeout(() => {
-				copiedCommit = false;
-			}, 1500);
-		}
-	}
 
 	const isSuccess = $derived(
 		deployment.status === 'success' ||
@@ -155,20 +141,14 @@
 			<!-- Line 2: Commit SHA, Branch, Trigger, Author -->
 			<div class="flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
 				{#if deployment.commit && deployment.commit !== '—' && deployment.commit.trim() !== ''}
-					<button
-						type="button"
-						onclick={copyCommit}
-						class="inline-flex cursor-pointer items-center gap-1 rounded bg-kumo-recessed px-1.5 py-0.5 font-mono text-xs text-kumo-default ring ring-kumo-hairline/60 transition-colors hover:bg-kumo-fill"
+					<CopyButton
+						text={deployment.commit}
+						label={deployment.commit.substring(0, 7)}
+						copiedLabel={deployment.commit.substring(0, 7)}
+						variant="chip"
+						size={11}
 						title="Copy commit hash"
-					>
-						<GitCommit size={12} />
-						<span>{deployment.commit.substring(0, 7)}</span>
-						{#if copiedCommit}
-							<Check size={11} class="text-kumo-success" />
-						{:else}
-							<Copy size={11} class="opacity-60" />
-						{/if}
-					</button>
+					/>
 				{/if}
 
 				{#if deployment.branch && deployment.branch !== '—' && deployment.branch.trim() !== ''}

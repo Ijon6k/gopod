@@ -1,19 +1,15 @@
 <script lang="ts">
 	import type { Deployment } from '$lib/types';
 	import { untrack } from 'svelte';
-	import { Button } from '$lib/components/ui';
-	import { SearchInput } from '$lib/components/ui';
+	import { Button, CopyButton, SearchInput } from '$lib/components/ui';
 	import { DeploymentPipelineStepper } from '$lib/components/features/deployments';
 	import { LayerDialog, Badge, Switch } from 'kumo-svelte';
 	import { api } from '$lib/api';
 	import { createPoller } from '$lib/utils/poller';
 	import { getDeploymentSteps, getDeploymentLogs } from '$lib/utils/deploymentLogs';
-	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { collapseProgressLines, parseLogLine, extractDiagnostics } from '$lib/utils/logParser';
 	import { dataStore } from '$lib/stores/data.svelte';
 	import {
-		Copy,
-		Check,
 		DownloadSimple,
 		CaretDown,
 		XCircle,
@@ -35,7 +31,6 @@
 	let searchQuery = $state('');
 	let levelFilter = $state<'all' | 'error' | 'warn'>('all');
 	let autoScroll = $state(true);
-	let copiedLogs = $state(false);
 	let logContainer = $state<HTMLDivElement | null>(null);
 
 	let fetchedLogs = $state<string[]>([]);
@@ -274,19 +269,6 @@
 		}
 	});
 
-	async function copyAllLogs() {
-		if (!logs.length) return;
-		const ok = await copyToClipboard(logs.join('\n'));
-		if (!ok) {
-			console.error('Failed to copy logs');
-			return;
-		}
-		copiedLogs = true;
-		setTimeout(() => {
-			copiedLogs = false;
-		}, 1800);
-	}
-
 	function downloadLogFile() {
 		if (!activeDep || !logs.length) return;
 		const blob = new Blob([logs.join('\n')], { type: 'text/plain;charset=utf-8' });
@@ -460,21 +442,16 @@
 						<div class="h-3.5 w-px bg-kumo-hairline"></div>
 
 						<div class="flex items-center gap-1">
-							<Button
+							<CopyButton
+								text={() => logs.join('\n')}
+								label="Copy logs"
+								copiedLabel="Copied"
 								variant="ghost"
-								size="sm"
-								onclick={copyAllLogs}
-								class="h-7 px-2 text-xs whitespace-nowrap text-kumo-default"
-								aria-label={copiedLogs ? 'Copied' : 'Copy logs'}
-							>
-								{#if copiedLogs}
-									<Check size={13} class="text-kumo-success" />
-									<span class="font-medium text-kumo-success">Copied</span>
-								{:else}
-									<Copy size={13} />
-									<span class="xs:inline hidden sm:inline">Copy logs</span>
-								{/if}
-							</Button>
+								size={13}
+								hideLabelOnMobile={true}
+								disabled={logs.length === 0}
+								class="h-7 px-2 text-xs text-kumo-default"
+							/>
 
 							<Button
 								variant="ghost"

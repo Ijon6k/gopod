@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { onMount } from 'svelte';
-	import { Copy, Check } from 'phosphor-svelte';
+	import CopyButton from './CopyButton.svelte';
 	import {
 		EditorView,
 		lineNumbers,
@@ -234,15 +233,6 @@
 			}
 		}
 	});
-
-	async function copyCode() {
-		if (await copyToClipboard(value || '')) {
-			copied = true;
-			setTimeout(() => {
-				copied = false;
-			}, 1800);
-		}
-	}
 </script>
 
 <div
@@ -259,20 +249,14 @@
 		<span class="font-mono text-[11px] font-medium text-[var(--text-tertiary)]">
 			{title || language}
 		</span>
-		<button
-			type="button"
-			onclick={copyCode}
-			class="flex cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-0.5 text-[11px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-			title="Copy to clipboard"
-		>
-			{#if copied}
-				<Check size={13} class="text-[var(--status-green)]" />
-				<span class="text-[var(--status-green)]">Copied</span>
-			{:else}
-				<Copy size={13} />
-				<span>Copy</span>
-			{/if}
-		</button>
+		<CopyButton
+			text={() => value || ''}
+			label="Copy"
+			copiedLabel="Copied"
+			variant="ghost"
+			size={13}
+			class="h-6 px-2 text-[11px]"
+		/>
 	</div>
 
 	<!-- CodeMirror DOM Container -->

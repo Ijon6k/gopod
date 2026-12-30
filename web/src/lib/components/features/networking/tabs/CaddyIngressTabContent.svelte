@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Server } from '$lib/types';
 	import { LayerCard, Badge, Button, useKumoToastManager } from 'kumo-svelte';
-	import { CodeEditor } from '$lib/components/ui';
+	import { CodeEditor, CopyButton } from '$lib/components/ui';
 	import { CheckCircle, Lock, Check, Copy, ArrowsClockwise } from 'phosphor-svelte';
 	import { api } from '$lib/api';
 
@@ -31,15 +30,6 @@
 		onReloadCaddy,
 		onRetryLoadCaddyfile
 	}: Props = $props();
-
-	let copiedCaddyfile = $state(false);
-
-	async function handleCopyCaddyfile() {
-		if (await copyToClipboard(caddyfileContent)) {
-			copiedCaddyfile = true;
-			setTimeout(() => (copiedCaddyfile = false), 2000);
-		}
-	}
 </script>
 
 <div class="flex flex-col gap-4">
@@ -120,19 +110,14 @@
 			</div>
 
 			<div class="flex items-center gap-2 self-start sm:self-auto">
-				<Button
-					variant="secondary"
-					size="sm"
-					onclick={handleCopyCaddyfile}
+				<CopyButton
+					text={caddyfileContent}
+					label="Copy Caddyfile"
+					copiedLabel="Copied"
+					variant="button"
+					size={13}
 					disabled={!caddyfileContent}
-					class="gap-1.5"
-				>
-					{#if copiedCaddyfile}
-						<Check size={13} class="text-[var(--status-green)]" /> Copied
-					{:else}
-						<Copy size={13} /> Copy Caddyfile
-					{/if}
-				</Button>
+				/>
 
 				<Button
 					variant="primary"

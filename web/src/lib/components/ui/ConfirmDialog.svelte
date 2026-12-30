@@ -83,9 +83,8 @@
 					text={matchValue}
 					label={matchValue}
 					copiedLabel="Copied"
-					variant="button"
+					variant="chip"
 					size={11}
-					class="px-2 py-0.5 font-mono text-[11px]"
 				/>
 			</div>
 			<Input type="text" bind:value={inputVal} placeholder={matchValue} size="sm" class="w-full" />

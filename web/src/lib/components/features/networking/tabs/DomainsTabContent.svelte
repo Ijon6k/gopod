@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { CopyButton } from '$lib/components/ui';
 	import type { Domain, Server } from '$lib/types';
 	import {
 		LayerCard,
@@ -40,7 +40,6 @@
 	let { server, caddyHttpPort, caddyHttpsPort, onEditDomain, onDeleteDomain }: Props = $props();
 
 	const toast = useKumoToastManager();
-	let copiedIp = $state(false);
 	let revalidatingIds = $state<Set<string>>(new Set());
 
 	function getDomainUrl(d: Domain): string {
@@ -102,13 +101,6 @@
 			revalidatingIds = done;
 		}
 	}
-
-	async function copyIp() {
-		if (await copyToClipboard(server.ip)) {
-			copiedIp = true;
-			setTimeout(() => (copiedIp = false), 2000);
-		}
-	}
 </script>
 
 <div class="flex flex-col gap-4">
@@ -144,18 +136,13 @@
 			class="flex shrink-0 items-center gap-2 self-start rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 sm:self-auto"
 		>
 			<span class="text-xs font-medium text-[var(--text-primary)] tabular-nums">{server.ip}</span>
-			<button
-				type="button"
-				onclick={copyIp}
-				class="cursor-pointer rounded border-0 bg-transparent p-0.5 text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-primary)]"
+			<CopyButton
+				text={server.ip}
+				variant="icon"
+				size={14}
 				title="Copy IP Address"
-			>
-				{#if copiedIp}
-					<Check size={14} class="text-[var(--status-green)]" />
-				{:else}
-					<Copy size={14} />
-				{/if}
-			</button>
+				class="h-6 w-6 p-0"
+			/>
 		</div>
 	</div>
 

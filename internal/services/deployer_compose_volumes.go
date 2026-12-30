@@ -131,7 +131,13 @@ func validateOrPrepareComposeVolumes(composeDir, composeYAML string, createDirs 
 		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || strings.Contains(entry.Source, `\`) {
 			return fmt.Errorf("volume mount %q escapes service workspace directory", entry.Source)
 		}
-		if err := podman.ValidateVolumeSource(target); err != nil {
+		if err := ensureNoSymlinkEscape(absBase, relCheck); err != nil {
+			return err
+		}
+		// Validate the relative source itself (not the absolute /app/data/... workspace path)
+		// because relative paths proven inside absBase are legitimately hosted under
+		// GOPOD's compose workspace directory.
+		if err := podman.ValidateVolumeSource(cleanRel); err != nil {
 			return fmt.Errorf("restricted volume mount: %w", err)
 		}
 		if relCheck == "." || !createDirs {
@@ -142,11 +148,6 @@ func validateOrPrepareComposeVolumes(composeDir, composeYAML string, createDirs 
 			continue
 		}
 		seen[target] = true
-
-		// Ensure no symlink inside composeDir redirects directory creation outside absBase.
-		if err := ensureNoSymlinkEscape(absBase, relCheck); err != nil {
-			return err
-		}
 
 		if _, statErr := os.Lstat(target); statErr == nil {
 			continue

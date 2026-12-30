@@ -107,6 +107,42 @@ services:
 			t.Fatalf("expected symlink rejection, got: %v", err)
 		}
 	})
+
+	t.Run("allows relative mounts inside control-plane data dir workspace but blocks escapes", func(t *testing.T) {
+		dataDir := filepath.Join(t.TempDir(), "app", "data")
+		t.Setenv("GOPOD_DATA_DIR", dataDir)
+		ws := filepath.Join(dataDir, "compose", "codeva", "codeva-tes", ".clone-tmp")
+		if err := os.MkdirAll(filepath.Join(ws, "infra", "postgres"), 0755); err != nil {
+			t.Fatalf("mkdir ws: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(ws, "infra", "postgres", "init.sql"), []byte("SELECT 1;"), 0644); err != nil {
+			t.Fatalf("write init.sql: %v", err)
+		}
+		okYAML := `
+services:
+  db:
+    image: postgres:16
+    volumes:
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+`
+		if err := validateOrPrepareComposeVolumes(ws, okYAML, false, nil); err != nil {
+			t.Fatalf("expected relative mount inside compose workspace under GOPOD_DATA_DIR to pass, got: %v", err)
+		}
+		badEscape := `
+services:
+  db:
+    image: postgres:16
+    volumes:
+      - ../../../gopod.db:/evil.db:ro
+`
+		if err := validateOrPrepareComposeVolumes(ws, badEscape, false, nil); err == nil {
+			t.Fatalf("expected traversal outside compose workspace to be rejected")
+		}
+		badAbs := "services:\n  db:\n    image: postgres:16\n    volumes:\n      - " + filepath.Join(dataDir, "gopod.db") + ":/evil.db:ro\n"
+		if err := validateOrPrepareComposeVolumes(ws, badAbs, false, nil); err == nil {
+			t.Fatalf("expected direct control-plane data dir mount to be rejected")
+		}
+	})
 }
 
 func TestResolveHostComposeContent(t *testing.T) {

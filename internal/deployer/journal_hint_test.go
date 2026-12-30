@@ -43,3 +43,45 @@ Image=ghcr.io/example/portal:latest
 		t.Fatalf("unexpected preferred units: %#v", pref)
 	}
 }
+
+func TestGetServiceJournalHintDerivesUnitsFromComposeYaml(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	svc := Service{
+		ID:   "codeva-codeva-4fe3db",
+		Name: "codeva",
+		Type: "quadlet",
+		ComposeYaml: `name: codeva-prod
+services:
+  caddy:
+    image: caddy:2-alpine
+  portal:
+    image: ghcr.io/example/portal:latest
+  admin:
+    image: ghcr.io/example/admin:latest
+`,
+	}
+	pref := preferredJournalUnitNames(svc)
+	want := []string{
+		"codeva-codeva-4fe3db-admin.service",
+		"codeva-codeva-4fe3db-caddy.service",
+		"codeva-codeva-4fe3db-portal.service",
+	}
+	if len(pref) != len(want) {
+		t.Fatalf("expected %v, got %v", want, pref)
+	}
+	for i := range want {
+		if pref[i] != want[i] {
+			t.Fatalf("expected %v, got %v", want, pref)
+		}
+	}
+	out, err := (&Deployer{}).GetServiceJournal(context.Background(), svc, 5)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(out, "journalctl --user -u codeva-codeva-4fe3db-admin.service -n 5 --no-pager") {
+		t.Fatalf("hint should target prefixed member unit, got:\n%s", out)
+	}
+	if strings.Contains(out, "-u caddy.service") {
+		t.Fatalf("hint must not target bare compose member unit, got:\n%s", out)
+	}
+}

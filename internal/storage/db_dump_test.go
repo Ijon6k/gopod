@@ -177,6 +177,19 @@ func TestSelectServiceContainerByMemberNameAndEngineErrors(t *testing.T) {
 	if _, err := selectServiceContainer(cands, "postgres", "missing-db"); err == nil || !strings.Contains(err.Error(), "available") {
 		t.Fatalf("expected explicit missing override error with available list, got: %v", err)
 	}
+	// Requesting the wrong engine must not fall back to the pgvector/db member.
+	if got, err := selectServiceContainer(cands, "mysql", ""); err == nil || got != "" {
+		t.Fatalf("wrong engine must error instead of selecting %q, err=%v", got, err)
+	}
+	// An opaque/custom image named "<service>-db" can still be matched via the
+	// generic db member-name hint.
+	custom := []containerCandidate{
+		{Name: "legacy-app", Image: "example/app:latest"},
+		{Name: "legacy-db", Image: "example/internal-store:latest"},
+	}
+	if got, err := selectServiceContainer(custom, "postgres", ""); err != nil || got != "legacy-db" {
+		t.Fatalf("custom image -db fallback failed: got %q err=%v", got, err)
+	}
 }
 
 func TestExtractDBCredsFromEnv(t *testing.T) {

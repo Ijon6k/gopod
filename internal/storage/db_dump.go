@@ -32,7 +32,7 @@ type DatabaseDumpRequest struct {
 // DetectDatabaseEngine identifies the engine from image string and environment keys.
 func DetectDatabaseEngine(image string, env map[string]string) string {
 	img := strings.ToLower(image)
-	if strings.Contains(img, "postgres") || strings.Contains(img, "pgsql") || strings.Contains(img, "psql") {
+	if strings.Contains(img, "postgres") || strings.Contains(img, "pgsql") || strings.Contains(img, "psql") || strings.Contains(img, "pgvector") {
 		return "postgres"
 	}
 	if strings.Contains(img, "mariadb") {
@@ -74,18 +74,33 @@ type containerCandidate struct {
 	Image string
 }
 
+// normalizeDatabaseEngine folds common engine aliases to the canonical names
+// used by DetectDatabaseEngine and the MCP input schema.
+func normalizeDatabaseEngine(engine string) string {
+	switch strings.ToLower(strings.TrimSpace(engine)) {
+	case "postgresql", "pgsql", "pg":
+		return "postgres"
+	case "mongo":
+		return "mongodb"
+	case "valkey":
+		return "redis"
+	default:
+		return strings.ToLower(strings.TrimSpace(engine))
+	}
+}
+
 // candidateMatchesEngine reports whether a container candidate runs the
-// requested database engine. It checks the image first, then falls back to
-// the container/member name (Quadlet stacks commonly name the database member
-// "<service>-db" even when the image is a custom or pgvector-style image whose
-// name does not contain "postgres").
+// requested database engine. A recognizable image engine always wins; only
+// opaque/custom images fall back to member-name hints (including the common
+// "<service>-db" suffix). That prevents a wrong-engine request from silently
+// running e.g. mysqldump inside a Postgres/pgvector container.
 func candidateMatchesEngine(c containerCandidate, engine string) bool {
-	eng := strings.ToLower(strings.TrimSpace(engine))
+	eng := normalizeDatabaseEngine(engine)
 	if eng == "" {
 		return false
 	}
-	if DetectDatabaseEngine(c.Image, nil) == eng {
-		return true
+	if actual := DetectDatabaseEngine(c.Image, nil); actual != "" && actual != "custom" {
+		return normalizeDatabaseEngine(actual) == eng
 	}
 	name := strings.ToLower(strings.TrimSpace(c.Name))
 	if name == "" {
@@ -104,20 +119,22 @@ func candidateMatchesEngine(c containerCandidate, engine string) bool {
 		}
 		return false
 	}
-	switch eng {
-	case "postgres", "postgresql", "pgsql":
-		return hasToken("postgres", "postgresql", "pgsql", "pg", "db", "database") ||
-			DetectDatabaseEngine(name, nil) == "postgres"
-	case "mysql":
-		return hasToken("mysql", "db", "database") || DetectDatabaseEngine(name, nil) == "mysql"
-	case "mariadb":
-		return hasToken("mariadb", "mysql", "db", "database") || DetectDatabaseEngine(name, nil) == "mariadb"
-	case "redis", "valkey":
-		return hasToken("redis", "valkey") || DetectDatabaseEngine(name, nil) == "redis"
-	case "mongodb", "mongo":
-		return hasToken("mongo", "mongodb") || DetectDatabaseEngine(name, nil) == "mongodb"
+	engineTokens := map[string][]string{
+		"postgres": {"postgres", "postgresql", "pgsql", "pg"},
+		"mysql":    {"mysql"},
+		"mariadb":  {"mariadb"},
+		"redis":    {"redis", "valkey"},
+		"mongodb":  {"mongo", "mongodb"},
 	}
-	return false
+	if hasToken(engineTokens[eng]...) {
+		return true
+	}
+	for other, toks := range engineTokens {
+		if other != eng && hasToken(toks...) {
+			return false
+		}
+	}
+	return hasToken("db", "database")
 }
 
 // selectServiceContainer picks the container matching an explicit override or

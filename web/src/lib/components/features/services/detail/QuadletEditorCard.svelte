@@ -102,6 +102,11 @@
 
 	async function handleSave() {
 		saveStatus = 'saving';
+		toast.add({
+			title: 'Saving Quadlet units…',
+			description: `Writing ${cleanUnitName} unit files and reloading systemd in the background.`,
+			variant: 'info'
+		});
 		const updated: Service = {
 			...service,
 			quadletConfig,
@@ -340,6 +345,20 @@
 			</div>
 
 			<!-- Monospace Code Editor -->
+			{#if maskSecrets && hasInlineSecrets}
+				<div
+					class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--status-amber)]/40 bg-[var(--status-amber)]/10 px-3 py-2 text-xs text-[var(--text-primary)]"
+				>
+					<span>
+						Read-only while inline <code class="font-mono">Environment=</code> secrets are masked. Reveal
+						secrets to edit or delete lines directly.
+					</span>
+					<Button variant="secondary" size="xs" onclick={() => (maskSecrets = false)} class="gap-1">
+						<Eye size={13} />
+						<span>Reveal & edit</span>
+					</Button>
+				</div>
+			{/if}
 			<div class="overflow-hidden rounded-md border border-[var(--border)] shadow-inner">
 				{#if maskSecrets && hasInlineSecrets}
 					<CodeEditor
@@ -352,12 +371,6 @@
 					<CodeEditor bind:value={quadletConfig} language="quadlet" height="auto" />
 				{/if}
 			</div>
-			{#if maskSecrets && hasInlineSecrets}
-				<p class="m-0 text-[11px] text-[var(--text-tertiary)]">
-					Sensitive inline <code class="font-mono">Environment=</code> values are masked. Click
-					<strong>Reveal secrets</strong> to edit Raw INI directly.
-				</p>
-			{/if}
 		</div>
 
 		<!-- Card Footer (1 Explicit Save Button per Card) -->

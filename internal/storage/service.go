@@ -797,6 +797,9 @@ func (s *Service) CreateDestination(ctx context.Context, d BackupDestination) (*
 		_, _ = rand.Read(b)
 		d.ID = fmt.Sprintf("dest-%s", hex.EncodeToString(b))
 	}
+	if d.CreatedAt.IsZero() {
+		d.CreatedAt = time.Now().UTC()
+	}
 	secretEnc, err := crypto.Encrypt(d.SecretKey)
 	if err != nil {
 		return nil, fmt.Errorf("encrypt secret: %w", err)
@@ -821,42 +824,39 @@ func (s *Service) DeleteDestination(ctx context.Context, id string) error {
 func extractDBCredsFromEnv(engine string, env map[string]string) (user, pass, dbName string) {
 	switch strings.ToLower(engine) {
 	case "postgres":
-		user = env["POSTGRES_USER"]
-		pass = env["POSTGRES_PASSWORD"]
-		dbName = env["POSTGRES_DB"]
+		user = firstNonEmptyEnv(env, "POSTGRES_USER", "DB_USERNAME", "DB_USER")
+		pass = firstNonEmptyEnv(env, "POSTGRES_PASSWORD", "DB_PASSWORD")
+		dbName = firstNonEmptyEnv(env, "POSTGRES_DB", "DB_DATABASE", "DB_NAME")
 	case "mysql":
-		user = env["MYSQL_USER"]
-		pass = env["MYSQL_PASSWORD"]
+		user = firstNonEmptyEnv(env, "MYSQL_USER", "DB_USERNAME", "DB_USER")
+		pass = firstNonEmptyEnv(env, "MYSQL_PASSWORD")
 		if pass == "" {
-			user = "root"
-			pass = env["MYSQL_ROOT_PASSWORD"]
+			if rootPass := firstNonEmptyEnv(env, "MYSQL_ROOT_PASSWORD"); rootPass != "" {
+				user = "root"
+				pass = rootPass
+			} else {
+				pass = firstNonEmptyEnv(env, "DB_PASSWORD")
+			}
 		}
-		dbName = env["MYSQL_DATABASE"]
+		dbName = firstNonEmptyEnv(env, "MYSQL_DATABASE", "DB_DATABASE", "DB_NAME")
 	case "mariadb":
-		user = env["MARIADB_USER"]
-		pass = env["MARIADB_PASSWORD"]
+		user = firstNonEmptyEnv(env, "MARIADB_USER", "MYSQL_USER", "DB_USERNAME", "DB_USER")
+		pass = firstNonEmptyEnv(env, "MARIADB_PASSWORD", "MYSQL_PASSWORD")
 		if pass == "" {
-			user = "root"
-			pass = env["MARIADB_ROOT_PASSWORD"]
+			if rootPass := firstNonEmptyEnv(env, "MARIADB_ROOT_PASSWORD", "MYSQL_ROOT_PASSWORD"); rootPass != "" {
+				user = "root"
+				pass = rootPass
+			} else {
+				pass = firstNonEmptyEnv(env, "DB_PASSWORD")
+			}
 		}
-		if pass == "" {
-			user = env["MYSQL_USER"]
-			pass = env["MYSQL_PASSWORD"]
-		}
-		if pass == "" {
-			user = "root"
-			pass = env["MYSQL_ROOT_PASSWORD"]
-		}
-		dbName = env["MARIADB_DATABASE"]
-		if dbName == "" {
-			dbName = env["MYSQL_DATABASE"]
-		}
+		dbName = firstNonEmptyEnv(env, "MARIADB_DATABASE", "MYSQL_DATABASE", "DB_DATABASE", "DB_NAME")
 	case "mongodb":
-		user = env["MONGO_INITDB_ROOT_USERNAME"]
-		pass = env["MONGO_INITDB_ROOT_PASSWORD"]
-		dbName = env["MONGO_INITDB_DATABASE"]
+		user = firstNonEmptyEnv(env, "MONGO_INITDB_ROOT_USERNAME", "DB_USERNAME", "DB_USER")
+		pass = firstNonEmptyEnv(env, "MONGO_INITDB_ROOT_PASSWORD", "DB_PASSWORD")
+		dbName = firstNonEmptyEnv(env, "MONGO_INITDB_DATABASE", "DB_DATABASE", "DB_NAME")
 	case "redis":
-		pass = env["REDIS_PASSWORD"]
+		pass = firstNonEmptyEnv(env, "REDIS_PASSWORD", "DB_PASSWORD")
 	}
 	return user, pass, dbName
 }

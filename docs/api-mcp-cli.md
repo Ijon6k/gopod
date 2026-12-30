@@ -82,6 +82,19 @@ Authorization: Bearer gp_...
 - Plain HTTP is permitted for `localhost` and trusted private LAN testing.
 - For any remote VPS or untrusted network, always front GOPOD with **HTTPS** (Caddy automatic TLS, Cloudflare Tunnel, or Tailscale) so `Authorization: Bearer gp_...` headers are encrypted in transit.
 
+### Available MCP Tools (36 Total)
+
+Sysadmin tokens expose **35** tools by default (`env_reveal` stays hidden unless `canRevealSecrets` is explicitly enabled):
+
+- **Projects (4)**: `projects_list`, `projects_get`, `projects_create`, `projects_delete`
+- **Services & Deployments (9)**: `services_list`, `services_get`, `services_create`, `services_update`, `services_delete`, `services_lifecycle`, `deployments_list`, `deployment_logs`, `service_logs`
+- **Environment & Secrets (3)**: `env_list`, `env_set`, `env_reveal` (requires `canRevealSecrets`)
+- **Quadlet & Pods (4)**: `quadlet_preview_validate`, `quadlet_lifecycle`, `quadlet_unit_edit`, `pod_membership`
+- **Domains & Ingress (5)**: `domains_list`, `domains_upsert`, `domains_delete`, `domains_revalidate_dns`, `caddy_config`
+- **Runtime & Monitoring (3)**: `runtime_inventory`, `runtime_action`, `monitoring_summary`
+- **Backups, DR & Storage (6)**: `backups_manage`, `backup_destinations`, `backup_schedules`, `db_backup_restore`, `storage_gc`, `system_health`
+- **Credentials & Audit (2)**: `credentials_list`, `audit_query`
+
 ## 3. Single-Binary CLI (`gopod`)
 
 The same `gopod` binary runs both the control-plane server and the HTTP API client:

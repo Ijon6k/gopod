@@ -609,7 +609,65 @@ func (d *Deployer) GetServiceJournal(ctx context.Context, s Service, lines int) 
 	cands := getQuadletCandidateUnitNames(s, unitName)
 
 	if _, err := exec.LookPath("journalctl"); err != nil {
-		return "", fmt.Errorf("journalctl not available on host")
+		primaryUnit := fmt.Sprintf("%s.service", unitName)
+		if len(cands) > 0 {
+			primaryUnit = cands[0]
+		}
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "[systemd] Host journalctl is not available inside the containerized GOPOD engine.\n")
+		fmt.Fprintf(&sb, "[systemd] Run on the host to inspect the full systemd user journal:\n")
+		fmt.Fprintf(&sb, "  journalctl --user -u %s -n %d --no-pager\n", primaryUnit, lines)
+
+		if d.podmanClient != nil {
+			if containers, listErr := d.podmanClient.GetContainers(ctx); listErr == nil {
+				type ownedEntry struct {
+					name string
+					id   string
+				}
+				var owned []ownedEntry
+				for _, c := range containers {
+					if !containerOwnedBy(c, s) {
+						continue
+					}
+					cName := c.ID
+					if len(c.Names) > 0 {
+						cName = strings.TrimPrefix(c.Names[0], "/")
+					}
+					owned = append(owned, ownedEntry{name: cName, id: c.ID})
+				}
+				sort.Slice(owned, func(i, j int) bool { return owned[i].name < owned[j].name })
+				if len(owned) > 10 {
+					owned = owned[:10]
+				}
+				if len(owned) > 0 {
+					perContainerLines := lines
+					if len(owned) > 1 {
+						perContainerLines = lines / len(owned)
+						if perContainerLines < 20 {
+							perContainerLines = 20
+						}
+					}
+					var sections []string
+					for _, entry := range owned {
+						logs, logErr := d.podmanClient.GetContainerLogsWithOptions(ctx, entry.id, perContainerLines, true)
+						if logErr != nil || strings.TrimSpace(logs) == "" {
+							continue
+						}
+						trimmed := strings.TrimSpace(logs)
+						if len(owned) > 1 {
+							sections = append(sections, fmt.Sprintf("--- %s ---\n%s", entry.name, trimmed))
+						} else {
+							sections = append(sections, trimmed)
+						}
+					}
+					if len(sections) > 0 {
+						sb.WriteString("\n[systemd] Showing recent Podman container logs as fallback:\n")
+						sb.WriteString(strings.Join(sections, "\n\n"))
+					}
+				}
+			}
+		}
+		return sb.String(), nil
 	}
 
 	for _, cand := range cands {

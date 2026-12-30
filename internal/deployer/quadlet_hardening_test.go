@@ -286,3 +286,21 @@ func TestQuadletGeneratorMultiContainerDefaultsToBridgeNetworkAndEnvFile(t *test
 		t.Fatalf("must NOT emit inline Environment= lines in pod mode:\n%s", podOut)
 	}
 }
+
+func TestGetServiceJournalGracefulWithoutJournalctl(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	out, err := (&Deployer{}).GetServiceJournal(context.Background(), Service{
+		ID:   "codeva-codeva-4fe3db",
+		Name: "codeva",
+		Type: "quadlet",
+	}, 50)
+	if err != nil {
+		t.Fatalf("expected nil error without journalctl, got: %v", err)
+	}
+	if !strings.Contains(out, "not available inside the containerized GOPOD engine") {
+		t.Fatalf("expected containerized journalctl notice, got:\n%s", out)
+	}
+	if !strings.Contains(out, "journalctl --user -u") {
+		t.Fatalf("expected host journalctl hint command, got:\n%s", out)
+	}
+}

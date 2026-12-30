@@ -136,6 +136,9 @@ func TestDestinationCRUDRoundtrip(t *testing.T) {
 	if created.SecretKey != "" {
 		t.Fatalf("CreateDestination response leaked the secret key")
 	}
+	if created.CreatedAt.IsZero() {
+		t.Fatalf("expected CreateDestination to populate CreatedAt timestamp")
+	}
 
 	dests, err := svc.ListDestinations(ctx)
 	if err != nil {

@@ -67,6 +67,14 @@
 	onMount(() => {
 		let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
 
+		// PWA: production-only registration avoids caching dev modules while still
+		// enabling installability and the offline shell from `static/sw.js`.
+		if ('serviceWorker' in navigator && import.meta.env.PROD) {
+			navigator.serviceWorker
+				.register('/sw.js')
+				.catch((err) => console.error('Service worker registration failed:', err));
+		}
+
 		(async () => {
 			try {
 				await authStore.checkStatus();

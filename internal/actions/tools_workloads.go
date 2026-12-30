@@ -9,6 +9,7 @@ import (
 
 	"github.com/ijon6k/gopod/internal/auth"
 	"github.com/ijon6k/gopod/internal/projects"
+	"github.com/ijon6k/gopod/internal/quadlet"
 	"github.com/ijon6k/gopod/internal/services"
 	"github.com/ijon6k/gopod/internal/workload"
 )
@@ -891,6 +892,86 @@ func buildWorkloadActions(deps Deps) []Action {
 				}
 			},
 		},
+		{
+			Name:        "quadlet_unit_edit",
+			Category:    "quadlet",
+			Description: "Surgically update or remove a single unit file inside a service's Quadlet bundle without resending all files.",
+			InputSchema: objSchema(map[string]any{
+				"serviceId": strProp("Service ID"),
+				"unitName":  strProp("Unit filename (e.g. codeva-codeva-4fe3db-caddy.container or pod_codeva.pod)"),
+				"action":    enumProp("Edit action", "upsert", "delete"),
+				"content":   strProp("Full unit file content (required for upsert)"),
+			}, "serviceId", "unitName", "action"),
+			Permission:    auth.PermissionDeployServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID string `json:"serviceId"`
+					UnitName  string `json:"unitName"`
+					Action    string `json:"action"`
+					Content   string `json:"content"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				unitName := strings.TrimSpace(in.UnitName)
+				if unitName == "" || strings.ContainsAny(unitName, "/\\") {
+					return nil, fmt.Errorf("%w: invalid unitName", ErrBadInput)
+				}
+				svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || svc == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				files := quadlet.SplitQuadletUnits(svc.QuadletConfig, svc.Name)
+				if files == nil {
+					files = map[string]string{}
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "upsert":
+					if strings.TrimSpace(in.Content) == "" {
+						return nil, fmt.Errorf("%w: content is required for upsert", ErrBadInput)
+					}
+					files[unitName] = strings.TrimSpace(in.Content)
+				case "delete":
+					delete(files, unitName)
+				default:
+					return nil, fmt.Errorf("%w: action must be upsert or delete", ErrBadInput)
+				}
+				// Rebuild sorted bundle so file order stays deterministic.
+				names := make([]string, 0, len(files))
+				for k := range files {
+					names = append(names, k)
+				}
+				sortStrings(names)
+				chunks := make([]string, 0, len(names))
+				for _, name := range names {
+					body := strings.TrimSpace(files[name])
+					if !strings.HasPrefix(body, "# File:") {
+						body = fmt.Sprintf("# File: %s\n%s", name, body)
+					}
+					chunks = append(chunks, body)
+				}
+				svc.QuadletConfig = strings.Join(chunks, "\n---\n")
+				if err := deps.Services.UpdateService(ctx, *svc); err != nil {
+					return nil, err
+				}
+				return map[string]any{"serviceId": svc.ID, "unitName": unitName, "action": in.Action, "unitCount": len(files)}, nil
+			},
+		},
+	}
+}
+
+func sortStrings(items []string) {
+	for i := 0; i < len(items); i++ {
+		for j := i + 1; j < len(items); j++ {
+			if items[j] < items[i] {
+				items[i], items[j] = items[j], items[i]
+			}
+		}
 	}
 }
 

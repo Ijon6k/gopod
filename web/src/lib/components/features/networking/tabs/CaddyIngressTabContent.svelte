@@ -5,6 +5,8 @@
 	import { CodeEditor, CopyButton } from '$lib/components/ui';
 	import { CheckCircle, Lock, Check, Copy, ArrowsClockwise } from 'phosphor-svelte';
 	import { api } from '$lib/api';
+	import { onMount } from 'svelte';
+	import { errorToastOptions } from '$lib/utils/toast';
 
 	interface Props {
 		server: Server;
@@ -31,6 +33,49 @@
 		onReloadCaddy,
 		onRetryLoadCaddyfile
 	}: Props = $props();
+
+	const toast = useKumoToastManager();
+	let customCaddyfile = $state('');
+	let isSavingCustom = $state(false);
+	let loadedCustom = $state(false);
+
+	onMount(async () => {
+		try {
+			const res = await api.domains.getCaddyfile();
+			customCaddyfile = res.customCaddyfile || '';
+			loadedCustom = true;
+		} catch {
+			loadedCustom = true;
+		}
+	});
+
+	async function handleSaveCustom() {
+		isSavingCustom = true;
+		toast.add({
+			title: 'Saving custom Caddyfile…',
+			description: 'Validating syntax and reloading Caddy ingress in the background.',
+			variant: 'info'
+		});
+		try {
+			const res = await api.domains.saveCustomCaddyfile(customCaddyfile);
+			customCaddyfile = res.customCaddyfile || '';
+			onRetryLoadCaddyfile();
+			toast.add({
+				title: 'Custom Caddyfile saved',
+				description: res.message || 'Caddy configuration reloaded.',
+				variant: 'success'
+			});
+		} catch (err: any) {
+			toast.add(
+				errorToastOptions(
+					'Failed to save custom Caddyfile',
+					err?.response?.data?.error || err?.message || 'Validation or reload failed'
+				)
+			);
+		} finally {
+			isSavingCustom = false;
+		}
+	}
 </script>
 
 <div class="flex flex-col gap-4">
@@ -165,6 +210,49 @@
 		>
 			<span class="text-[11px]">Caddy reverse proxy and automatic HTTPS configuration</span>
 			<span class="font-mono text-[11px]">/etc/caddy/Caddyfile</span>
+		</div>
+	</LayerCard>
+
+	<!-- Custom Caddyfile Override Card -->
+	<LayerCard class="overflow-hidden p-0 shadow-xs">
+		<div
+			class="flex flex-col justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3 sm:flex-row sm:items-center"
+		>
+			<div class="flex flex-col gap-0.5">
+				<div class="flex items-center gap-2">
+					<span class="text-sm font-semibold text-[var(--text-primary)]">
+						Custom Caddyfile Override
+					</span>
+					<Badge variant="secondary" class="font-mono text-[11px]">Preserved on reconcile</Badge>
+				</div>
+				<span class="text-xs text-[var(--text-tertiary)]">
+					Appended safely after auto-generated domain blocks. Validated before reload.
+				</span>
+			</div>
+
+			<div class="flex items-center gap-2 self-start sm:self-auto">
+				<Button
+					variant="primary"
+					size="sm"
+					onclick={handleSaveCustom}
+					disabled={isSavingCustom || !loadedCustom}
+					class="gap-1.5"
+				>
+					<Check size={13} weight="bold" />
+					{isSavingCustom ? 'Saving…' : 'Save & Reload Caddy'}
+				</Button>
+			</div>
+		</div>
+
+		<div class="w-full bg-[var(--bg-panel)] p-2">
+			<CodeEditor
+				bind:value={customCaddyfile}
+				language="caddyfile"
+				title="Custom Caddyfile snippet"
+				placeholder={'# Example:\n# custom.example.com {\n#     reverse_proxy 127.0.0.1:9000\n# }'}
+				height="220px"
+				lineNumbers={true}
+			/>
 		</div>
 	</LayerCard>
 </div>

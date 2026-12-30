@@ -177,6 +177,48 @@ func buildPlatformActions(deps Deps) []Action {
 				return result, nil
 			},
 		},
+		{
+			Name:        "caddy_config",
+			Category:    "domains",
+			Description: "Inspect the active/custom Caddyfile, save custom Caddyfile directives (preserved across reconciles), or reload Caddy.",
+			InputSchema: objSchema(map[string]any{
+				"action":          enumProp("Caddy config action", "get", "set_custom", "reload"),
+				"customCaddyfile": strProp("Custom Caddyfile snippet (for set_custom; empty string clears it)"),
+			}, "action"),
+			Permission: auth.PermissionManageDomains,
+			RiskLevel:  RiskWrite,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: project-scoped tokens cannot manage global Caddy configuration", ErrForbidden)
+				}
+				var in struct {
+					Action          string `json:"action"`
+					CustomCaddyfile string `json:"customCaddyfile"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "get":
+					return map[string]any{
+						"caddyfile":       deps.Ingress.GetCaddyfile(),
+						"customCaddyfile": deps.Ingress.GetCustomCaddyfile(ctx),
+					}, nil
+				case "set_custom":
+					if err := deps.Ingress.SaveCustomCaddyfile(ctx, in.CustomCaddyfile); err != nil {
+						return nil, err
+					}
+					return map[string]any{"saved": true, "reloaded": true}, nil
+				case "reload":
+					if err := deps.Ingress.ReloadCaddy(ctx); err != nil {
+						return nil, err
+					}
+					return map[string]any{"reloaded": true}, nil
+				default:
+					return nil, fmt.Errorf("%w: action must be get, set_custom, or reload", ErrBadInput)
+				}
+			},
+		},
 
 		// ── Runtime & Monitoring (3) ───────────────────────────────────────────
 		{

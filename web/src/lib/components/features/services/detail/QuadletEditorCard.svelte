@@ -1,26 +1,26 @@
 <script lang="ts">
 	import type { Service } from '$lib/types';
 	import { dataStore } from '$lib/data';
-	import { CodeEditor } from '$lib/components/ui';
-	import { CopyButton } from '$lib/components/ui';
-	import { LayerCard, Banner, useKumoToastManager } from 'kumo-svelte';
+	import { CodeEditor, CopyButton, Select } from '$lib/components/ui';
+	import { Badge, LayerCard, Banner, useKumoToastManager } from 'kumo-svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import {
-		FileText,
 		Check,
 		ShieldCheck,
-		Lightning,
 		Plus,
-		FileCode,
 		WarningCircle,
 		Info,
 		Eye,
-		EyeSlash
+		EyeSlash,
+		CaretLeft,
+		CaretRight,
+		Files
 	} from 'phosphor-svelte';
 
-	import { QUADLET_TEMPLATES, type QuadletTemplate } from '../manifests/quadlet-templates';
 	import { getDefaultQuadletConfig } from '../manifests/defaults';
+	import { splitQuadletText } from '$lib/parsers/quadlet-units';
+	import { joinQuadletFiles } from './quadlet-promotion';
 	import {
 		hasSensitiveQuadletInlineEnv,
 		maskQuadletRawSecrets
@@ -34,94 +34,126 @@
 
 	const toast = useKumoToastManager();
 
-	let providerTab = $state<'raw' | 'templates'>('raw');
-	let quadletConfig = $state('');
+	let unitFiles = $state<Record<string, string>>({});
+	let selectedUnitName = $state('');
+	let showFullBundle = $state(false);
 	let saveStatus = $state<'idle' | 'saving' | 'saved'>('idle');
 	let maskSecrets = $state(true);
-	let hasInlineSecrets = $derived(hasSensitiveQuadletInlineEnv(quadletConfig));
-	let displayedQuadletConfig = $derived(
-		maskSecrets && hasInlineSecrets ? maskQuadletRawSecrets(quadletConfig) : quadletConfig
-	);
-
 	let lastLoadedServiceId = $state<string | null>(null);
+
+	function loadFromService(svc: Service) {
+		const raw = svc.quadletConfig || getDefaultQuadletConfig(svc);
+		const parsed = splitQuadletText(raw);
+		const next: Record<string, string> = {};
+		if (parsed.length === 0) {
+			const fallbackName = `${(svc.id || svc.name).toLowerCase().replace(/[^a-z0-9_-]/g, '-')}.container`;
+			next[fallbackName] = raw;
+		} else {
+			for (const u of parsed) {
+				next[u.name] = u.content;
+			}
+		}
+		unitFiles = next;
+		const sorted = Object.keys(next).sort((a, b) => {
+			const aPod = a.endsWith('.pod') ? 0 : 1;
+			const bPod = b.endsWith('.pod') ? 0 : 1;
+			if (aPod !== bPod) return aPod - bPod;
+			return a.localeCompare(b);
+		});
+		selectedUnitName = sorted[0] ?? '';
+	}
 
 	$effect(() => {
 		if (service.id !== lastLoadedServiceId) {
 			lastLoadedServiceId = service.id;
-			quadletConfig = service.quadletConfig || getDefaultQuadletConfig(service);
+			loadFromService(service);
 		}
 	});
 
-	function extractUnitName(cfg: string, svc: Service): string {
-		if (cfg) {
-			const m = cfg.match(/ContainerName\s*=\s*([^\r\n#]+)/i);
-			if (m && m[1]?.trim()) {
-				return m[1]
-					.trim()
-					.toLowerCase()
-					.replace(/[^a-z0-9_-]/g, '-');
-			}
-			const p = cfg.match(/PodName\s*=\s*([^\r\n#]+)/i);
-			if (p && p[1]?.trim()) {
-				return p[1]
-					.trim()
-					.toLowerCase()
-					.replace(/[^a-z0-9_-]/g, '-');
-			}
-		}
-		return (svc.id || svc.name).toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+	let unitNames = $derived(
+		Object.keys(unitFiles).sort((a, b) => {
+			const aPod = a.endsWith('.pod') ? 0 : 1;
+			const bPod = b.endsWith('.pod') ? 0 : 1;
+			if (aPod !== bPod) return aPod - bPod;
+			return a.localeCompare(b);
+		})
+	);
+
+	let selectedUnitIndex = $derived(unitNames.indexOf(selectedUnitName));
+	let currentUnitContent = $derived(selectedUnitName ? (unitFiles[selectedUnitName] ?? '') : '');
+	let fullBundleText = $derived(joinQuadletFiles(unitFiles, selectedUnitName, currentUnitContent));
+	let hasInlineSecrets = $derived(hasSensitiveQuadletInlineEnv(currentUnitContent));
+	let displayedUnitContent = $derived(
+		maskSecrets && hasInlineSecrets ? maskQuadletRawSecrets(currentUnitContent) : currentUnitContent
+	);
+	let displayedBundleText = $derived(
+		maskSecrets && hasSensitiveQuadletInlineEnv(fullBundleText)
+			? maskQuadletRawSecrets(fullBundleText)
+			: fullBundleText
+	);
+
+	let podUnitCount = $derived(unitNames.filter((n) => n.endsWith('.pod')).length);
+	let containerUnitCount = $derived(unitNames.filter((n) => n.endsWith('.container')).length);
+
+	function formatUnitOptionLabel(name: string): string {
+		if (name.endsWith('.pod')) return `${name} — Pod`;
+		if (name.endsWith('.network')) return `${name} — Network`;
+		if (name.endsWith('.volume')) return `${name} — Volume`;
+		return `${name} — Container`;
 	}
 
-	let cleanUnitName = $derived(extractUnitName(quadletConfig, service));
-	let unitPath = $derived(`~/.config/containers/systemd/${cleanUnitName}.container`);
-	let systemctlStatusCmd = $derived(`systemctl --user status ${cleanUnitName}.service`);
-	const templates = QUADLET_TEMPLATES;
+	function systemdUnitFor(fileName: string): string {
+		if (fileName.endsWith('.pod')) {
+			return `${fileName.slice(0, -4)}-pod.service`;
+		}
+		if (fileName.endsWith('.container')) {
+			return `${fileName.slice(0, -10)}.service`;
+		}
+		return fileName;
+	}
 
-	// Supervision truth from the server (populated on service GET):
-	// unit supervised by host systemd vs served by a direct container.
-	let supervisedUnit = $derived(service.quadletUnit || `${cleanUnitName}.service`);
+	let unitPath = $derived(`~/.config/containers/systemd/${selectedUnitName}`);
+	let supervisedUnit = $derived(
+		selectedUnitName ? systemdUnitFor(selectedUnitName) : service.quadletUnit || ''
+	);
 	let supervisedFile = $derived(service.quadletFile || unitPath);
-	let isSupervised = $derived(service.quadletActive === true);
+	let systemctlStatusCmd = $derived(`systemctl --user status ${supervisedUnit}`);
 	let activateCmd = $derived(
 		`systemctl --user daemon-reload && systemctl --user start ${supervisedUnit}`
 	);
+	let isSupervised = $derived(service.quadletActive === true);
 
-	let pendingTemplatePort = $state<number | null>(null);
-	let pendingTemplateImage = $state<string | null>(null);
-
-	function applyTemplate(tpl: QuadletTemplate) {
-		quadletConfig = tpl.content;
-		pendingTemplatePort = tpl.port;
-		pendingTemplateImage = tpl.image;
-		providerTab = 'raw';
+	function updateSelectedUnit(nextContent: string) {
+		if (!selectedUnitName) return;
+		unitFiles = { ...unitFiles, [selectedUnitName]: nextContent };
 	}
 
 	function insertSnippet(snippet: string) {
-		quadletConfig += `\n${snippet}`;
+		if (!selectedUnitName || showFullBundle) return;
+		if (maskSecrets && hasInlineSecrets) {
+			maskSecrets = false;
+		}
+		updateSelectedUnit(`${currentUnitContent.trimEnd()}\n${snippet}`);
 	}
 
 	async function handleSave() {
 		saveStatus = 'saving';
 		toast.add({
 			title: 'Saving Quadlet units…',
-			description: `Writing ${cleanUnitName} unit files and reloading systemd in the background.`,
+			description: `Writing ${unitNames.length} unit file(s) and reloading systemd in the background.`,
 			variant: 'info'
 		});
 		const updated: Service = {
 			...service,
-			quadletConfig,
-			...(pendingTemplatePort !== null ? { port: pendingTemplatePort } : {}),
-			...(pendingTemplateImage !== null ? { image: pendingTemplateImage } : {})
+			quadletConfig: joinQuadletFiles(unitFiles, selectedUnitName, currentUnitContent)
 		};
 
 		try {
 			await dataStore.updateService(updated);
-			pendingTemplatePort = null;
-			pendingTemplateImage = null;
 			saveStatus = 'saved';
 			toast.add({
 				title: 'Quadlet Saved & Reloaded',
-				description: `Systemd unit ${cleanUnitName}.container compiled and daemon-reloaded.`,
+				description: `Updated ${unitNames.length} unit file(s) and ran daemon-reload.`,
 				variant: 'success'
 			});
 			setTimeout(() => (saveStatus = 'idle'), 2500);
@@ -135,129 +167,142 @@
 	}
 </script>
 
-<div id="quadlet-editor-section" class="flex flex-col gap-6">
-	<!-- 1. Provider Card -->
-	<LayerCard class="overflow-hidden p-0">
-		<div
-			class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4"
-		>
-			<div class="flex flex-col gap-0.5">
-				<h3 class="m-0 text-sm font-semibold text-[var(--text-primary)]">Provider</h3>
-				<p class="m-0 text-xs text-[var(--text-tertiary)]">
-					Select the source for your Quadlet systemd unit
-				</p>
-			</div>
-		</div>
-
-		<!-- Provider Tabs Bar -->
-		<div
-			class="flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/30 px-5 py-3"
-		>
-			<button
-				type="button"
-				onclick={() => (providerTab = 'raw')}
-				class="flex cursor-pointer items-center gap-2 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {providerTab ===
-				'raw'
-					? 'bg-[var(--accent)] text-white shadow-xs'
-					: 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}"
-			>
-				<FileCode size={14} /> Raw / Unit Editor
-			</button>
-
-			<button
-				type="button"
-				onclick={() => (providerTab = 'templates')}
-				class="flex cursor-pointer items-center gap-2 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {providerTab ===
-				'templates'
-					? 'bg-[var(--accent)] text-white shadow-xs'
-					: 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}"
-			>
-				<Lightning size={14} /> Presets & Templates
-			</button>
-		</div>
-
-		<!-- Provider Tab Contents -->
-		{#if providerTab === 'raw'}
-			<div
-				class="flex items-start gap-2 px-5 pt-3 text-xs leading-relaxed text-[var(--text-tertiary)]"
-			>
-				<Info size={14} class="mt-0.5 shrink-0" />
-				<span> Unit files written here sync directly to your systemd user directory on save. </span>
-			</div>
-		{:else if providerTab === 'templates'}
-			<div class="flex flex-col gap-3 p-5">
-				<span class="text-xs font-medium text-[var(--text-secondary)]">
-					Select a Quadlet boilerplate template:
-				</span>
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					{#each templates as tpl}
-						<button
-							type="button"
-							onclick={() => applyTemplate(tpl)}
-							class="flex cursor-pointer flex-col rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-3.5 text-left transition-all hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]"
+<div id="quadlet-editor-section" class="flex flex-col gap-4">
+	{#if unitNames.length > 1}
+		<LayerCard class="w-full p-3 shadow-xs">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<div class="flex min-w-[260px] flex-1 items-center gap-2.5">
+					<span class="shrink-0 text-xs font-medium text-[var(--text-secondary)]">Unit File</span>
+					<div class="min-w-[220px] flex-1">
+						<Select
+							required={true}
+							size="sm"
+							value={selectedUnitName}
+							onValueChange={(v: unknown) => {
+								if (typeof v === 'string' && v) {
+									selectedUnitName = v;
+									showFullBundle = false;
+								}
+							}}
+							options={unitNames.map((name) => ({
+								label: formatUnitOptionLabel(name),
+								value: name
+							}))}
+						/>
+					</div>
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					<div class="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
+						<Badge variant="neutral">{unitNames.length} units</Badge>
+						{#if podUnitCount > 0}
+							<Badge variant="secondary">{podUnitCount} pod</Badge>
+						{/if}
+						{#if containerUnitCount > 0}
+							<Badge variant="secondary">{containerUnitCount} containers</Badge>
+						{/if}
+					</div>
+					<div class="flex items-center gap-1">
+						<Button
+							variant="secondary"
+							size="xs"
+							class="min-h-[28px] min-w-[28px] p-1.5"
+							disabled={selectedUnitIndex <= 0}
+							title="Previous unit"
+							onclick={() => {
+								if (selectedUnitIndex > 0) {
+									selectedUnitName = unitNames[selectedUnitIndex - 1];
+									showFullBundle = false;
+								}
+							}}
 						>
-							<div class="mb-1 flex items-center justify-between">
-								<span class="text-xs font-semibold text-[var(--text-primary)]">{tpl.name}</span>
-								<span class="text-[10px] font-[var(--font-mono)] text-[var(--accent)]">
-									:{tpl.port}
-								</span>
-							</div>
-							<span
-								class="truncate text-[11px] font-[var(--font-mono)] text-[var(--text-tertiary)]"
-							>
-								{tpl.image}
-							</span>
-						</button>
-					{/each}
+							<CaretLeft size={14} />
+						</Button>
+						<span
+							class="min-w-[44px] text-center font-mono text-[11px] text-[var(--text-tertiary)]"
+						>
+							{selectedUnitIndex + 1}/{unitNames.length}
+						</span>
+						<Button
+							variant="secondary"
+							size="xs"
+							class="min-h-[28px] min-w-[28px] p-1.5"
+							disabled={selectedUnitIndex < 0 || selectedUnitIndex >= unitNames.length - 1}
+							title="Next unit"
+							onclick={() => {
+								if (selectedUnitIndex < unitNames.length - 1) {
+									selectedUnitName = unitNames[selectedUnitIndex + 1];
+									showFullBundle = false;
+								}
+							}}
+						>
+							<CaretRight size={14} />
+						</Button>
+					</div>
+					<Button
+						variant={showFullBundle ? 'primary' : 'secondary'}
+						size="xs"
+						class="gap-1"
+						onclick={() => (showFullBundle = !showFullBundle)}
+					>
+						<Files size={13} />
+						<span>{showFullBundle ? 'Back to single file' : 'View full bundle'}</span>
+					</Button>
 				</div>
 			</div>
-		{/if}
-	</LayerCard>
+		</LayerCard>
+	{/if}
 
-	<!-- 2. Quadlet Unit File Card with Kumo LayerCard -->
 	<LayerCard class="overflow-hidden p-0">
-		<!-- Unit Card Header -->
 		<div
-			class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4"
+			class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5"
 		>
 			<div class="flex flex-col gap-0.5">
-				<div class="flex items-center gap-2">
-					<FileText size={16} class="text-[var(--accent)]" />
-					<h3 class="m-0 text-sm font-semibold text-[var(--text-primary)]">Quadlet Unit File</h3>
-				</div>
+				<h3 class="m-0 text-sm font-semibold text-[var(--text-primary)]">
+					{showFullBundle
+						? 'Full Quadlet Bundle (read-only)'
+						: selectedUnitName || 'Quadlet Unit File'}
+				</h3>
 				<p class="m-0 text-xs text-[var(--text-tertiary)]">
-					Configure your Podman Quadlet <code class="text-[var(--accent)]">.container</code> unit for
-					this service.
+					{showFullBundle
+						? 'Combined view of all unit files stored for this service. Switch back to single file to edit.'
+						: 'Edits apply only to this unit file. Keep secrets in the Environment tab (EnvironmentFile=).'}
 				</p>
 			</div>
 
-			<!-- Quick Snippets Inserter -->
-			<div class="flex flex-wrap items-center gap-1.5">
-				<span class="mr-1 hidden text-[11px] text-kumo-subtle sm:inline">Snippets:</span>
-				<Button
-					variant="secondary"
-					size="xs"
-					onclick={() => insertSnippet('Volume=app-data:/data:Z')}
-				>
-					+ Volume
-				</Button>
-				<Button
-					variant="secondary"
-					size="xs"
-					onclick={() => insertSnippet('Environment=KEY=value')}
-				>
-					+ Env
-				</Button>
-				<Button variant="secondary" size="xs" onclick={() => insertSnippet('UserNS=auto')}>
-					+ UserNS
-				</Button>
-				<Button variant="secondary" size="xs" onclick={() => insertSnippet('AutoUpdate=registry')}>
-					+ AutoUpdate
-				</Button>
-			</div>
+			{#if !showFullBundle}
+				<div class="flex flex-wrap items-center gap-1.5">
+					<span class="mr-1 text-[11px] font-medium text-[var(--text-tertiary)]">Snippets:</span>
+					<Button
+						variant="secondary"
+						size="xs"
+						onclick={() => insertSnippet('Volume=data:/data:Z')}
+						class="gap-1 font-mono text-[11px]"
+					>
+						<Plus size={11} /> Volume
+					</Button>
+					<Button
+						variant="secondary"
+						size="xs"
+						onclick={() =>
+							insertSnippet(
+								'EnvironmentFile=%h/.config/containers/systemd/' + service.name + '.env'
+							)}
+						class="gap-1 font-mono text-[11px]"
+					>
+						<Plus size={11} /> EnvFile
+					</Button>
+					<Button
+						variant="secondary"
+						size="xs"
+						onclick={() => insertSnippet('AutoUpdate=registry')}
+						class="gap-1 font-mono text-[11px]"
+					>
+						<Plus size={11} /> AutoUpdate
+					</Button>
+				</div>
+			{/if}
 		</div>
 
-		<!-- Editor Container -->
 		<div class="flex flex-col gap-3 p-5">
 			{#if !isSupervised}
 				<Banner variant={service.status === 'running' ? 'default' : 'alert'} class="shadow-xs">
@@ -279,21 +324,14 @@
 						<span class="leading-relaxed text-[var(--color-kumo-subtle)]">
 							Unit file is written at
 							<code class="font-mono text-[var(--accent)]">{supervisedFile}</code>.
-							{#if service.status === 'running'}
-								Traffic works, but restarts and reboots are not managed. To hand supervision to host
-								systemd, stop the direct container first to free the name and ports, then activate
-								the unit on the host.
-							{:else}
-								Activate the unit on the host to bring this workload up under systemd.
-							{/if}
 						</span>
 						<code class="mt-1 font-mono text-[11px] text-[var(--color-kumo-default)]">
-							podman stop {cleanUnitName} && {activateCmd}
+							{activateCmd}
 						</code>
 					</div>
 				</Banner>
 			{/if}
-			<!-- System path orientation banner -->
+
 			<div
 				class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-kumo-line bg-kumo-elevated px-3 py-2 text-xs font-[var(--font-mono)] text-kumo-subtle"
 			>
@@ -308,7 +346,7 @@
 						class="p-0 text-kumo-subtle hover:text-kumo-default"
 					/>
 				</div>
-				<div class="flex items-center gap-3">
+				<div class="flex flex-wrap items-center gap-3">
 					{#if hasInlineSecrets}
 						<Button
 							variant="secondary"
@@ -344,14 +382,13 @@
 				</div>
 			</div>
 
-			<!-- Monospace Code Editor -->
-			{#if maskSecrets && hasInlineSecrets}
+			{#if !showFullBundle && maskSecrets && hasInlineSecrets}
 				<div
 					class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--status-amber)]/40 bg-[var(--status-amber)]/10 px-3 py-2 text-xs text-[var(--text-primary)]"
 				>
 					<span>
 						Read-only while inline <code class="font-mono">Environment=</code> secrets are masked. Reveal
-						secrets to edit or delete lines directly.
+						secrets to edit this unit directly.
 					</span>
 					<Button variant="secondary" size="xs" onclick={() => (maskSecrets = false)} class="gap-1">
 						<Eye size={13} />
@@ -359,23 +396,38 @@
 					</Button>
 				</div>
 			{/if}
+
 			<div class="overflow-hidden rounded-md border border-[var(--border)] shadow-inner">
-				{#if maskSecrets && hasInlineSecrets}
+				{#if showFullBundle}
 					<CodeEditor
-						value={displayedQuadletConfig}
+						value={displayedBundleText}
 						language="quadlet"
+						title="All units (bundle)"
+						height="auto"
+						readOnly={true}
+					/>
+				{:else if maskSecrets && hasInlineSecrets}
+					<CodeEditor
+						value={displayedUnitContent}
+						language="quadlet"
+						title={selectedUnitName}
 						height="auto"
 						readOnly={true}
 					/>
 				{:else}
-					<CodeEditor bind:value={quadletConfig} language="quadlet" height="auto" />
+					<CodeEditor
+						value={currentUnitContent}
+						language="quadlet"
+						title={selectedUnitName}
+						height="auto"
+						onchange={updateSelectedUnit}
+					/>
 				{/if}
 			</div>
 		</div>
 
-		<!-- Card Footer (1 Explicit Save Button per Card) -->
 		<div
-			class="flex items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--bg-panel)] px-5 py-3"
+			class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--bg-panel)] px-5 py-3"
 		>
 			<span class="text-xs text-[var(--text-tertiary)]">
 				Edits take effect after systemd unit reload (<code class="text-[var(--text-secondary)]">

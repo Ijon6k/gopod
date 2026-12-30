@@ -277,6 +277,15 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 		b.WriteString("}\n\n")
 	}
 
+	r.mu.Lock()
+	custom := strings.TrimSpace(r.customCaddyfile)
+	r.mu.Unlock()
+	if custom != "" {
+		b.WriteString("# --- Custom Caddyfile Override (user-managed, preserved across reconciles) ---\n")
+		b.WriteString(custom)
+		b.WriteString("\n")
+	}
+
 	return b.String()
 }
 

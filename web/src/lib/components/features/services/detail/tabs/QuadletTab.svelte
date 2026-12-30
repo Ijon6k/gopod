@@ -128,6 +128,13 @@
 
 	async function handleSystemdControl(action: 'start' | 'stop' | 'restart' | 'daemon-reload') {
 		controllingAction = action;
+		toast.add({
+			title: `Systemd ${action} started…`,
+			description: supervision?.unitService
+				? `Running systemctl --user ${action} on ${supervision.unitService} in the background.`
+				: `Running systemctl --user ${action} in the background.`,
+			variant: 'info'
+		});
 		try {
 			supervision = await api.services.controlQuadlet(service.id, action);
 			await dataStore.refreshRuntime().catch(() => {});
@@ -153,6 +160,11 @@
 
 	async function handleConfirmDemote() {
 		isDemoting = true;
+		toast.add({
+			title: `Reverting to ${revertTargetLabel}…`,
+			description: 'Removing Quadlet units and redeploying in-place in the background.',
+			variant: 'info'
+		});
 		try {
 			await api.services.demoteQuadlet(service.id);
 			isDemoteDialogOpen = false;
@@ -268,6 +280,11 @@
 	async function handleValidate() {
 		isValidating = true;
 		validateResult = null;
+		toast.add({
+			title: 'Validating Quadlet units…',
+			description: 'Checking unit syntax in the background.',
+			variant: 'info'
+		});
 		try {
 			const res = await api.services.validateQuadlet(service.id, { files: { ...files } });
 			validateResult = {

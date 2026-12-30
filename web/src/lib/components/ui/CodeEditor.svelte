@@ -98,6 +98,42 @@
 		}
 	});
 
+	const quadletLanguage = StreamLanguage.define({
+		token(stream) {
+			if (stream.sol()) {
+				if (stream.eatSpace()) return null;
+				if (stream.match(/^#.*/) || stream.match(/^;.*/)) {
+					return 'comment';
+				}
+				if (stream.match(/^---+\s*$/)) {
+					return 'punctuation';
+				}
+				if (stream.match(/^\[[^\]]+\]/)) {
+					return 'heading';
+				}
+				if (stream.match(/^[A-Za-z0-9_.-]+(?=\s*=)/)) {
+					return 'propertyName';
+				}
+			}
+			if (stream.eatSpace()) return null;
+			if (stream.eat('=')) return 'operator';
+			if (stream.match(/^"([^"\\]|\\.)*"/) || stream.match(/^'([^'\\]|\\.)*'/)) {
+				return 'string';
+			}
+			if (stream.match(/^%h\b/) || stream.match(/^\$\{[^}]+\}/)) {
+				return 'variableName';
+			}
+			if (stream.match(/^(true|false|yes|no|always|on-failure|unless-stopped)\b/i)) {
+				return 'bool';
+			}
+			if (stream.match(/^[0-9]+([smhd]|MB|GB|KB)?\b/i)) {
+				return 'number';
+			}
+			stream.next();
+			return 'string';
+		}
+	});
+
 	const gopodTheme = EditorView.theme(
 		{
 			'&': {
@@ -192,6 +228,8 @@
 			extensions.push(yaml());
 		} else if (language === 'env') {
 			extensions.push(envLanguage);
+		} else if (language === 'quadlet') {
+			extensions.push(quadletLanguage);
 		}
 
 		if (placeholder) {

@@ -700,3 +700,12 @@ textarea:-webkit-autofill {
 	caret-color: var(--text-primary);
 	transition: background-color 99999s ease-in-out 0s;
 }
+
+/* Keep Kumo buttons (especially ghost / tooltip-wrapped buttons) strictly
+   inline-flex so icons never stack vertically above labels. */
+[data-kumo-component='Button'][data-kumo-part='button']:not(.hidden) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	white-space: nowrap;
+}

@@ -118,6 +118,35 @@ function extractRegistryHost(imageRef: string): string {
 // Extracts structured troubleshooting tips from [HINT] lines emitted by the backend.
 // Only falls back to deterministic client-side pattern matching for older stored
 // logs when deploymentFailed is strictly true and no [HINT] lines are present.
+const LAYER_PROGRESS_RE =
+	/^([0-9a-f]{12})\s+(?:Waiting|Pulling fs layer|Downloading|Verifying Checksum|Download complete|Extracting|Pull complete|Already exists)\b/i;
+
+// Collapses repeated per-layer container pull progress lines (e.g. Compose v2
+// Downloading [...] / Extracting [...]) in-place by 12-hex layer ID, matching
+// terminal progress behavior without rendering hundreds of duplicate DOM rows.
+export function collapseProgressLines(lines: ParsedLogLine[]): ParsedLogLine[] {
+	const out: ParsedLogLine[] = [];
+	const layerIndex = new Map<string, number>();
+
+	for (const entry of lines) {
+		const m = LAYER_PROGRESS_RE.exec(entry.message.trim());
+		if (!m) {
+			out.push(entry);
+			continue;
+		}
+		const layerID = m[1].toLowerCase();
+		const existingIdx = layerIndex.get(layerID);
+		if (existingIdx !== undefined) {
+			out[existingIdx] = entry;
+		} else {
+			layerIndex.set(layerID, out.length);
+			out.push(entry);
+		}
+	}
+
+	return out;
+}
+
 export function extractDiagnostics(lines: string[], deploymentFailed: boolean): LogDiagnostic[] {
 	if (!deploymentFailed || lines.length === 0) return [];
 

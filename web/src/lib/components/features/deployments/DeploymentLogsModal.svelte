@@ -9,7 +9,7 @@
 	import { createPoller } from '$lib/utils/poller';
 	import { getDeploymentSteps, getDeploymentLogs } from '$lib/utils/deploymentLogs';
 	import { copyToClipboard } from '$lib/utils/clipboard';
-	import { parseLogLine, extractDiagnostics } from '$lib/utils/logParser';
+	import { collapseProgressLines, parseLogLine, extractDiagnostics } from '$lib/utils/logParser';
 	import { dataStore } from '$lib/stores/data.svelte';
 	import {
 		Copy,
@@ -86,7 +86,7 @@
 		return source.map(sanitizeLogLine);
 	});
 
-	let parsedLogs = $derived(logs.map(parseLogLine));
+	let parsedLogs = $derived(collapseProgressLines(logs.map(parseLogLine)));
 
 	let errorCount = $derived(parsedLogs.filter((l) => l.level === 'error').length);
 	let warnCount = $derived(parsedLogs.filter((l) => l.level === 'warn').length);

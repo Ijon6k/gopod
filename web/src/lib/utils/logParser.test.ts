@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { extractDiagnostics, parseLogLine } from './logParser';
+import { collapseProgressLines, extractDiagnostics, parseLogLine } from './logParser';
 
 describe('parseLogLine', () => {
 	it('parses structured level tags with timestamp', () => {
@@ -51,5 +51,30 @@ describe('extractDiagnostics', () => {
 		expect(diags).toHaveLength(1);
 		expect(diags[0].code).toBe('REGISTRY_UNAUTHORIZED');
 		expect(diags[0].summary).toContain('ghcr.io');
+	});
+});
+
+describe('collapseProgressLines', () => {
+	it('updates repeated layer pull progress lines in-place while keeping order', () => {
+		const raw = [
+			'[04:59:49] [STEP] Pulling images...',
+			...Array.from(
+				{ length: 25 },
+				(_, i) => `[04:59:50] cc89de294495 Downloading [===>] ${i + 1}MB/25MB`
+			),
+			...Array.from(
+				{ length: 25 },
+				(_, i) => `[04:59:50] cf2e4a2e1c3a Downloading [===>] ${i + 1}MB/25MB`
+			),
+			'[04:59:52] cc89de294495 Pull complete',
+			'[04:59:52] cf2e4a2e1c3a Download complete',
+			'[04:59:53] [OK] Stack deployed.'
+		];
+		const collapsed = collapseProgressLines(raw.map(parseLogLine));
+		expect(collapsed).toHaveLength(4);
+		expect(collapsed[0].message).toBe('Pulling images...');
+		expect(collapsed[1].message).toBe('cc89de294495 Pull complete');
+		expect(collapsed[2].message).toBe('cf2e4a2e1c3a Download complete');
+		expect(collapsed[3].message).toBe('Stack deployed.');
 	});
 });

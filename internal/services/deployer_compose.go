@@ -7,12 +7,44 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/ijon6k/gopod/internal/compose"
 )
+
+var reComposeProgressLine = regexp.MustCompile(`^([0-9a-f]{12})\s+(?:Downloading|Extracting)\s+\[`)
+
+// newThrottledComposeLogger rate-limits intermediate layer progress bar lines
+// (Downloading [...] / Extracting [...]) to once every 500ms per layer so
+// deployment log files stay compact while completion and error lines pass
+// through immediately.
+func newThrottledComposeLogger(logLine func(string)) func(string) {
+	var mu sync.Mutex
+	lastEmit := make(map[string]time.Time)
+	const minInterval = 500 * time.Millisecond
+
+	return func(line string) {
+		trimmed := strings.TrimSpace(line)
+		if m := reComposeProgressLine.FindStringSubmatch(trimmed); len(m) > 1 {
+			layerID := m[1]
+			now := time.Now()
+			mu.Lock()
+			prev, seen := lastEmit[layerID]
+			if seen && now.Sub(prev) < minInterval {
+				mu.Unlock()
+				return
+			}
+			lastEmit[layerID] = now
+			mu.Unlock()
+		}
+		logLine(line)
+	}
+}
 
 // formatComposeEnvFile delegates to internal/compose.FormatEnvFile.
 func formatComposeEnvFile(vars []EnvVar) (string, int, error) {
@@ -435,7 +467,8 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		}
 	}
 
-	errLines := d.streamPipes(stdout, stderr, logLine)
+	throttledLogLine := newThrottledComposeLogger(logLine)
+	errLines := d.streamPipes(stdout, stderr, throttledLogLine)
 
 	if err := cmd.Wait(); err != nil {
 		logLine(fmt.Sprintf("[ERROR] Compose execution exited with error: %v", err))
@@ -498,9 +531,26 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 					status := strings.ToLower(c.Status)
 					state := strings.ToLower(c.State)
 					if !strings.HasPrefix(status, "up") && status != "running" && status != "healthy" && state != "running" {
-						cName := c.ID[:12]
+						cName := c.ID
+						if len(cName) > 12 {
+							cName = cName[:12]
+						}
 						if len(c.Names) > 0 {
 							cName = c.Names[0]
+						}
+						// One-shot init/migration jobs exit cleanly with code 0
+						// (e.g. depends_on: condition: service_completed_successfully).
+						if strings.Contains(status, "exited") || state == "exited" {
+							if st, ierr := d.podmanClient.InspectContainerState(ctx, c.ID); ierr == nil {
+								if st.Status == "exited" && st.ExitCode == 0 {
+									logLine(fmt.Sprintf("[OK] One-shot container '%s' completed cleanly (exit 0).", cName))
+									continue
+								}
+								if st.ExitCode != 0 {
+									unstarted = append(unstarted, fmt.Sprintf("%s (exited with code %d)", cName, st.ExitCode))
+									continue
+								}
+							}
 						}
 						unstarted = append(unstarted, fmt.Sprintf("%s (%s)", cName, c.Status))
 					}

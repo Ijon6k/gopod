@@ -1,15 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
-	import {
-		StatusBadge,
-		Tabs,
-		ConfirmDialog,
-		Banner,
-		Button,
-		SearchInput,
-		Select
-	} from '$lib/components/ui';
+	import { Tabs, Select } from '$lib/components/ui';
 	import {
 		getProjectById,
 		getProjectServices,
@@ -24,15 +15,7 @@
 		ProjectDeploymentsTab
 	} from '$lib/components/features/projects';
 	import type { WorkloadChoice } from '$lib/components/features/services/create/WorkloadTypeSelector.svelte';
-	import {
-		Plus,
-		SpinnerGap,
-		Trash,
-		WarningCircle,
-		SquaresFour,
-		List,
-		ShareNetwork
-	} from 'phosphor-svelte';
+	import { SpinnerGap, SquaresFour, List, ShareNetwork } from 'phosphor-svelte';
 	import type { Project } from '$lib/types';
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api';
@@ -106,7 +89,6 @@
 	});
 
 	let activeTab = $state<'services' | 'backups' | 'deployments'>('services');
-	let searchQuery = $state('');
 	let selectedCategory = $state<'all' | 'application' | 'quadlet' | 'compose' | 'database'>('all');
 	let viewMode = $state<'cards' | 'table' | 'topology'>('cards');
 	let projectTabs = $derived([
@@ -124,7 +106,6 @@
 	];
 
 	let isCreateModalOpen = $state(false);
-	let isDeleteProjectOpen = $state(false);
 	let modalInitialType = $state<WorkloadChoice>('application');
 
 	function handleCreateService(type: WorkloadChoice = 'application') {
@@ -143,86 +124,8 @@
 		<span class="text-xs">Loading project…</span>
 	</div>
 {:else if project}
-	<div class="flex w-full flex-col gap-4">
-		<!-- Compact Project Header -->
-		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-				<h1 class="m-0 truncate text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-					{project.name}
-				</h1>
-				<StatusBadge status={project.status} size="sm" />
-				<span class="text-xs text-[var(--text-tertiary)]">
-					{services.length}
-					{services.length === 1 ? 'service' : 'services'} · {projectDomains.length}
-					{projectDomains.length === 1 ? 'domain' : 'domains'}
-				</span>
-			</div>
-
-			<div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
-				{#if activeTab === 'services'}
-					<div class="w-44 shrink-0 sm:w-56">
-						<SearchInput
-							bind:value={searchQuery}
-							placeholder="Search services…"
-							class="w-full text-xs"
-						/>
-					</div>
-					<Button
-						variant="primary"
-						size="sm"
-						class="shrink-0 whitespace-nowrap"
-						onclick={() => handleCreateService('application')}
-					>
-						<Plus size={13} /> New service
-					</Button>
-				{/if}
-				<button
-					type="button"
-					onclick={() => (isDeleteProjectOpen = true)}
-					class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-tertiary)] transition-colors hover:border-[var(--status-red-muted)] hover:bg-[var(--status-red-muted)] hover:text-[var(--status-red)]"
-					title="Delete project"
-					aria-label="Delete project"
-				>
-					<Trash size={14} />
-				</button>
-			</div>
-		</div>
-
-		<!-- Clean, Modular Confirm Dialog for Project Deletion -->
-		<ConfirmDialog
-			open={isDeleteProjectOpen}
-			title={`Delete Project "${project.name}"?`}
-			description={services.length === 0
-				? 'This action cannot be undone. This will permanently delete the project record and its configurations.'
-				: undefined}
-			confirmText="Delete Project"
-			confirmDisabled={services.length > 0}
-			oncancel={() => (isDeleteProjectOpen = false)}
-			onconfirm={async () => {
-				await dataStore.deleteProject(project.id);
-				isDeleteProjectOpen = false;
-				goto('/projects');
-			}}
-		>
-			{#if services.length > 0}
-				<Banner variant="alert" size="sm" class="shadow-xs">
-					{#snippet icon()}
-						<WarningCircle size={18} weight="fill" class="text-kumo-warning shrink-0" />
-					{/snippet}
-					<div class="flex flex-col gap-1 text-xs">
-						<strong class="text-kumo-warning font-semibold">
-							Active services detected ({services.length})
-						</strong>
-						<span class="text-kumo-warning/90 leading-relaxed">
-							Safety policy: You have active services in this project. Please terminate and delete
-							all services before deleting the project.
-						</span>
-					</div>
-				</Banner>
-			{/if}
-		</ConfirmDialog>
-
-		<!-- Consolidated Tabs + Service Filter + View Switcher Row -->
+	<div class="flex w-full flex-col gap-3">
+		<!-- Consolidated Tabs + Service Filter + View Switcher Row (Project identity & actions live in Topbar) -->
 		<div
 			class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-0"
 		>
@@ -302,7 +205,6 @@
 				{project}
 				{services}
 				{projectDomains}
-				{searchQuery}
 				{selectedCategory}
 				{viewMode}
 				oncreateService={handleCreateService}

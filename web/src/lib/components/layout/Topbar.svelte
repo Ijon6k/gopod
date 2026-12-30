@@ -3,17 +3,25 @@
 	import { cn } from '$lib/utils/cn';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { projects, services } from '$lib/data';
+	import { projects, services, getProjectDomains, dataStore } from '$lib/data';
 	import { DropdownMenu, useSidebar } from 'kumo-svelte';
-	import { Kbd } from '$lib/components/ui';
+	import { Kbd, StatusBadge, Button, ConfirmDialog, Banner } from '$lib/components/ui';
 	import CommandPaletteModal from './CommandPaletteModal.svelte';
 	import CreateServiceModal from '$lib/components/features/services/create/CreateServiceModal.svelte';
 	import { CreateProjectModal } from '$lib/components/features/projects';
-	import { MagnifyingGlass, Plus, CaretDown, List } from 'phosphor-svelte';
+	import {
+		MagnifyingGlass,
+		Plus,
+		CaretDown,
+		List,
+		Trash,
+		WarningCircle
+	} from 'phosphor-svelte';
 
 	let openCommandPalette = $state(false);
 	let isCreateProjectOpen = $state(false);
 	let isCreateServiceOpen = $state(false);
+	let isDeleteProjectOpen = $state(false);
 	let isMac = $state(false);
 	const sidebar = useSidebar();
 
@@ -76,6 +84,8 @@
 	let projectServices = $derived(
 		crumbs.project ? services.filter((s) => s.projectId === crumbs.project?.id) : []
 	);
+	let isProjectDetailPage = $derived(Boolean(crumbs.project && !crumbs.service));
+	let projectDomains = $derived(crumbs.project ? getProjectDomains(crumbs.project.id) : []);
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -188,6 +198,17 @@
 				</span>
 			{/each}
 		</nav>
+
+		{#if isProjectDetailPage && crumbs.project}
+			<div class="hidden shrink-0 items-center gap-2 sm:flex">
+				<StatusBadge status={crumbs.project.status} size="sm" />
+				<span class="text-xs whitespace-nowrap text-[var(--text-tertiary)]">
+					{projectServices.length}
+					{projectServices.length === 1 ? 'service' : 'services'} · {projectDomains.length}
+					{projectDomains.length === 1 ? 'domain' : 'domains'}
+				</span>
+			</div>
+		{/if}
 	</div>
 
 	<!-- Right section: Quick Search (Cmd+K), Theme Toggle & Profile-free layout -->
@@ -213,6 +234,26 @@
 				{isMac ? '⌘K' : 'Ctrl K'}
 			</Kbd>
 		</button>
+
+		{#if isProjectDetailPage && crumbs.project}
+			<Button
+				variant="primary"
+				size="sm"
+				class="h-7.5 shrink-0 whitespace-nowrap"
+				onclick={() => (isCreateServiceOpen = true)}
+			>
+				<Plus size={13} /> New service
+			</Button>
+			<button
+				type="button"
+				onclick={() => (isDeleteProjectOpen = true)}
+				class="flex h-7.5 w-7.5 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-tertiary)] transition-colors hover:border-[var(--status-red-muted)] hover:bg-[var(--status-red-muted)] hover:text-[var(--status-red)]"
+				title="Delete project"
+				aria-label="Delete project"
+			>
+				<Trash size={14} />
+			</button>
+		{/if}
 	</div>
 </header>
 
@@ -231,4 +272,40 @@
 		bind:open={isCreateServiceOpen}
 		onclose={() => (isCreateServiceOpen = false)}
 	/>
+{/if}
+
+{#if isProjectDetailPage && crumbs.project}
+	{@const activeProject = crumbs.project}
+	<ConfirmDialog
+		open={isDeleteProjectOpen}
+		title={`Delete Project "${activeProject.name}"?`}
+		description={projectServices.length === 0
+			? 'This action cannot be undone. This will permanently delete the project record and its configurations.'
+			: undefined}
+		confirmText="Delete Project"
+		confirmDisabled={projectServices.length > 0}
+		oncancel={() => (isDeleteProjectOpen = false)}
+		onconfirm={async () => {
+			await dataStore.deleteProject(activeProject.id);
+			isDeleteProjectOpen = false;
+			goto('/projects');
+		}}
+	>
+		{#if projectServices.length > 0}
+			<Banner variant="alert" size="sm" class="shadow-xs">
+				{#snippet icon()}
+					<WarningCircle size={18} weight="fill" class="text-kumo-warning shrink-0" />
+				{/snippet}
+				<div class="flex flex-col gap-1 text-xs">
+					<strong class="text-kumo-warning font-semibold">
+						Active services detected ({projectServices.length})
+					</strong>
+					<span class="text-kumo-warning/90 leading-relaxed">
+						Safety policy: You have active services in this project. Please terminate and delete
+						all services before deleting the project.
+					</span>
+				</div>
+			</Banner>
+		{/if}
+	</ConfirmDialog>
 {/if}

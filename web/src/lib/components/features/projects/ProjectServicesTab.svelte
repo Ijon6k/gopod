@@ -400,7 +400,7 @@
 	{:else if viewMode === 'topology'}
 		<!-- Full-Bleed Project Topology Canvas -->
 		<div
-			class="relative -mx-4 -mt-4 -mb-28 flex h-[calc(100dvh-160px)] min-h-[540px] overflow-hidden bg-[var(--bg-canvas)] select-none md:-mx-6 md:-mb-6"
+			class="relative -mx-4 -mt-3 -mb-28 flex h-[calc(100dvh-108px)] min-h-[560px] overflow-hidden bg-[var(--bg-canvas)] select-none md:-mx-6 md:-mb-6"
 		>
 			<TopologyCanvas
 				graph={projectTopologyGraph}

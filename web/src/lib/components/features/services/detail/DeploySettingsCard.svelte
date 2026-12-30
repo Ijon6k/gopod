@@ -154,7 +154,9 @@
 		}
 	});
 
-	let isRunning = $derived(service.status === 'running' || service.status === 'healthy');
+	let isRunning = $derived(
+		service.status === 'running' || service.status === 'healthy' || service.status === 'degraded'
+	);
 
 	async function handleDeploy() {
 		if (isDeploying) return;

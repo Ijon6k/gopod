@@ -177,12 +177,7 @@
 				class="relative flex h-3 w-3 shrink-0 items-center justify-center"
 				title={`Status: ${node.status}`}
 			>
-				{#if node.status === 'running' || node.status === 'active' || node.status === 'healthy'}
-					<span
-						class="absolute h-2 w-2 animate-ping rounded-full bg-[var(--status-green)] opacity-35"
-					></span>
-				{/if}
-				<span class={cn('z-10 h-1.5 w-1.5 rounded-full', getStatusColor(node.status))}></span>
+				<span class={cn('h-2 w-2 rounded-full', getStatusColor(node.status))}></span>
 			</div>
 		{/if}
 	</div>

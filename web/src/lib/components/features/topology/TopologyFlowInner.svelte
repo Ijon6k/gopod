@@ -107,6 +107,46 @@
 			lastGraphRef = currentGraph;
 			lastViewKind = currentGraph.viewKind;
 
+			const prevEdges = untrack(() => flowEdges);
+			const prevNodeIds = new Set(prevNodes.map((n) => n.id));
+			const prevEdgeIds = new Set(prevEdges.map((e) => e.id));
+			const sameTopologyStructure =
+				sameViewRefresh &&
+				prevNodes.length === currentGraph.nodes.length &&
+				prevEdges.length === currentGraph.edges.length &&
+				currentGraph.nodes.every((n) => prevNodeIds.has(n.id)) &&
+				currentGraph.edges.every((e) => prevEdgeIds.has(e.id));
+
+			if (sameTopologyStructure) {
+				// Update node/edge data in-place to prevent full SvelteFlow remount blink on telemetry ticks.
+				const incomingNodeById = new Map(currentGraph.nodes.map((n) => [n.id, n]));
+				for (const fn of prevNodes) {
+					const next = incomingNodeById.get(fn.id);
+					if (next) {
+						fn.data = { node: next };
+					}
+				}
+				for (const fe of prevEdges) {
+					const targetNode = incomingNodeById.get(fe.target);
+					const sourceNode = incomingNodeById.get(fe.source);
+					const isStopped =
+						targetNode?.status === 'stopped' ||
+						targetNode?.status === 'exited' ||
+						targetNode?.status === 'offline' ||
+						targetNode?.status === 'failed' ||
+						sourceNode?.status === 'stopped' ||
+						sourceNode?.status === 'exited';
+					const kind = (fe.data as { kind?: string } | undefined)?.kind;
+					if ((fe.data as { isStopped?: boolean } | undefined)?.isStopped !== isStopped) {
+						fe.data = { ...fe.data, dashed: isStopped, isStopped };
+						if (fe.markerEnd && typeof fe.markerEnd === 'object') {
+							fe.markerEnd = { ...fe.markerEnd, color: edgeMarkerColor(kind, isStopped) };
+						}
+					}
+				}
+				return;
+			}
+
 			// Parent groups MUST precede children in Svelte Flow's node list
 			const sortedNodes = [...currentGraph.nodes].sort((a, b) => {
 				if (a.isGroup && !b.isGroup) return -1;
@@ -284,7 +324,7 @@
 			nodeColor={getMiniMapNodeColor}
 			nodeStrokeColor="transparent"
 			maskColor="rgba(0, 0, 0, 0.55)"
-			class="!rounded-[var(--radius-card)] !border !border-[var(--border)] !bg-[var(--bg-panel)]/95 !shadow-xl !backdrop-blur-md"
+			class="!rounded-[var(--radius-card)] !border !border-[var(--border)] !bg-[var(--bg-panel)] !shadow-xl"
 		/>
 
 		<!-- Explicit Column Tier Headers placed above startY=88 so cards never cover them -->

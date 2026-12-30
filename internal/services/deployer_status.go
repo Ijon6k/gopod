@@ -39,11 +39,14 @@ func (d *Deployer) GetRuntimeStatus(ctx context.Context, s Service) string {
 
 			if len(matched) > 0 {
 				runningCount := 0
+				healthyExitCount := 0
 				for _, m := range matched {
 					st := strings.ToLower(m.State)
 					rawSt := strings.ToLower(m.Status)
 					if st == "running" || strings.HasPrefix(rawSt, "up") {
 						runningCount++
+					} else if s.Type == "compose" && (st == "exited" || st == "stopped") && strings.HasPrefix(rawSt, "exited (0)") {
+						healthyExitCount++
 					}
 				}
 
@@ -61,7 +64,7 @@ func (d *Deployer) GetRuntimeStatus(ctx context.Context, s Service) string {
 				if runningCount == 0 {
 					return "stopped"
 				}
-				if runningCount < expected {
+				if runningCount+healthyExitCount < expected {
 					return "degraded"
 				}
 				return "running"
@@ -160,6 +163,7 @@ func (d *Deployer) BatchRuntimeStatus(ctx context.Context, svcs []Service) map[s
 		// containers are never counted.
 		matchedCount := 0
 		runningCount := 0
+		healthyExitCount := 0
 		for _, c := range containers {
 			if !containerOwnedBy(c, s) {
 				continue
@@ -169,6 +173,8 @@ func (d *Deployer) BatchRuntimeStatus(ctx context.Context, svcs []Service) map[s
 			rawSt := strings.ToLower(c.Status)
 			if st == "running" || strings.HasPrefix(rawSt, "up") {
 				runningCount++
+			} else if s.Type == "compose" && (st == "exited" || st == "stopped") && strings.HasPrefix(rawSt, "exited (0)") {
+				healthyExitCount++
 			}
 		}
 
@@ -186,7 +192,7 @@ func (d *Deployer) BatchRuntimeStatus(ctx context.Context, svcs []Service) map[s
 
 			if runningCount == 0 {
 				result[s.ID] = "stopped"
-			} else if runningCount < expected {
+			} else if runningCount+healthyExitCount < expected {
 				result[s.ID] = "degraded"
 			} else {
 				result[s.ID] = "running"

@@ -14,6 +14,7 @@
 	import DomainDnsValidation from './DomainDnsValidation.svelte';
 	import { parseComposeServices } from '$lib/parsers/compose';
 	import { generateId } from '$lib/utils/id';
+	import { cleanHostname, isLoopbackHost } from '$lib/utils/domain';
 	import { Globe } from 'phosphor-svelte';
 
 	interface Props {
@@ -157,15 +158,8 @@
 		// the caller just re-opens on refreshed data.
 		if (!svc) return;
 
-		let cleanHost = hostname.trim().toLowerCase();
-		cleanHost = cleanHost.replace(/^https?:\/\//, '');
-		cleanHost = cleanHost.replace(/:\d+$/, '');
-
-		const isLocal =
-			cleanHost.endsWith('.localhost') ||
-			cleanHost.endsWith('.local') ||
-			cleanHost.includes('127.0.0.1') ||
-			cleanHost === 'localhost';
+		const cleanHost = cleanHostname(hostname);
+		const isLocal = isLoopbackHost(cleanHost);
 		let dnsStatus: Domain['dnsStatus'] = isLocal ? 'valid' : domain?.dnsStatus || 'pending';
 		if (!isLocal && dnsCheckResult && dnsCheckResult.hostname === cleanHost) {
 			if (dnsCheckResult.valid) dnsStatus = 'valid';

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ijon6k/gopod/internal/activity"
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 func (s *WorkloadService) ValidateQuadlet(ctx context.Context, content string, files map[string]string) (bool, string, error) {
@@ -120,12 +121,7 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 	}
 
 	cleanName := QuadletUnitName(*svc)
-	systemdDir := os.Getenv("QUADLET_DIR")
-	if systemdDir == "" {
-		if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-			systemdDir = filepath.Join(homeDir, ".config", "containers", "systemd")
-		}
-	}
+	systemdDir := quadlet.Dir()
 
 	// 1. Discover all candidate systemd units and unit files
 	var cands []string

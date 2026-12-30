@@ -14,6 +14,7 @@
 	} from '$lib/components/ui';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
+	import { getDomainUrl as buildDomainUrl } from '$lib/utils/domain';
 	import { dataStore, server } from '$lib/data';
 	import { api } from '$lib/api';
 	import {
@@ -66,27 +67,7 @@
 	let serverIp = $derived(server.ip || '127.0.0.1');
 
 	function getDomainUrl(d: Domain): string {
-		const host = d.hostname
-			.trim()
-			.replace(/^https?:\/\//, '')
-			.replace(/:\d+$/, '');
-		const isLocal =
-			host.endsWith('.localhost') ||
-			host.endsWith('.local') ||
-			host.includes('127.0.0.1') ||
-			host === 'localhost';
-		if (isLocal) {
-			const port = d.tls
-				? caddyHttpsPort !== 443
-					? `:${caddyHttpsPort}`
-					: ''
-				: caddyHttpPort !== 80
-					? `:${caddyHttpPort}`
-					: '';
-			const proto = d.tls ? 'https' : 'http';
-			return `${proto}://${host}${port}`;
-		}
-		return `${d.tls ? 'https' : 'http'}://${host}`;
+		return buildDomainUrl(d, caddyHttpPort, caddyHttpsPort, false);
 	}
 
 	function openAddModal() {

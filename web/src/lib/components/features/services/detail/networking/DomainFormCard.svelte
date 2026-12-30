@@ -5,6 +5,7 @@
 	import { dataStore } from '$lib/data';
 	import { parseComposeServices, extractPortNumber } from '$lib/parsers/compose';
 	import { generateId } from '$lib/utils/id';
+	import { cleanHostname, isLoopbackHost } from '$lib/utils/domain';
 	import { Globe, CaretDown, CaretUp } from 'phosphor-svelte';
 	import { untrack } from 'svelte';
 
@@ -313,17 +314,8 @@
 		if (!canSave) return;
 
 		const portNum = parseInt(targetPort, 10) || service.port || 3000;
-		let cleanHost = domainName.trim().toLowerCase();
-		cleanHost = cleanHost.replace(/^https?:\/\//, '');
-		cleanHost = cleanHost.replace(/\/.*$/, '');
-		cleanHost = cleanHost.replace(/:\d+$/, '');
-
-		const isLocal =
-			cleanHost.endsWith('.localhost') ||
-			cleanHost.endsWith('.local') ||
-			cleanHost === '127.0.0.1' ||
-			cleanHost === '::1' ||
-			cleanHost === 'localhost';
+		const cleanHost = cleanHostname(domainName);
+		const isLocal = isLoopbackHost(cleanHost);
 		const effectiveTarget = isCustomTarget ? customTargetName.trim() : targetContainer.trim();
 		let nextDnsStatus: Domain['dnsStatus'] = isLocal
 			? 'valid'

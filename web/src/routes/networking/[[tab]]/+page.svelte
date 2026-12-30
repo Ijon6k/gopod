@@ -4,6 +4,7 @@
 	import { PageHeader, Tabs, Button, ConfirmDialog } from '$lib/components/ui';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
+	import { cleanHostname } from '$lib/utils/domain';
 	import { server, dataStore } from '$lib/data';
 	import type { Domain } from '$lib/types';
 	import { api } from '$lib/api';
@@ -55,10 +56,7 @@
 	async function handleSaveDomain(savedDomain: Domain) {
 		if (isSavingDomain) return;
 		isSavingDomain = true;
-		let cleanHost = savedDomain.hostname.trim().toLowerCase();
-		cleanHost = cleanHost.replace(/^https?:\/\//, '');
-		cleanHost = cleanHost.replace(/:\d+$/, '');
-		savedDomain.hostname = cleanHost;
+		savedDomain.hostname = cleanHostname(savedDomain.hostname);
 
 		try {
 			if (editingDomain) {

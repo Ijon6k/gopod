@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // SystemdUnitState captures systemctl show status properties.
@@ -196,10 +198,8 @@ func getQuadletCandidateUnitNames(s Service, unitName string) []string {
 
 	// 3. Scan Quadlet directories on filesystem for units referencing this service
 	dirs := []string{"./data/quadlets"}
-	if envDir := os.Getenv("QUADLET_DIR"); envDir != "" {
+	if envDir := quadlet.Dir(); envDir != "" {
 		dirs = append(dirs, envDir)
-	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
-		dirs = append(dirs, filepath.Join(home, ".config", "containers", "systemd"))
 	}
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
@@ -363,12 +363,7 @@ func (d *Deployer) findServiceUnitFilesAndCandidates(s Service) (candidateUnits 
 	searchDirs := []string{
 		filepath.Join(d.dataDir, "quadlets"),
 	}
-	systemdQuadletDir := os.Getenv("QUADLET_DIR")
-	if systemdQuadletDir == "" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			systemdQuadletDir = filepath.Join(home, ".config", "containers", "systemd")
-		}
-	}
+	systemdQuadletDir := quadlet.Dir()
 	if systemdQuadletDir != "" {
 		searchDirs = append(searchDirs, systemdQuadletDir)
 	}

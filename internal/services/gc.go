@@ -11,6 +11,7 @@ import (
 
 	"github.com/ijon6k/gopod/internal/activity"
 	"github.com/ijon6k/gopod/internal/podman"
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // The cleanup engine reclaims the artifacts gopod itself accumulates over time:
@@ -143,12 +144,7 @@ func (s *WorkloadService) gcQuadletDirs() []string {
 	if s.deployer != nil && s.deployer.dataDir != "" {
 		dirs = append(dirs, filepath.Join(s.deployer.dataDir, "quadlets"))
 	}
-	systemdDir := strings.TrimSpace(os.Getenv("QUADLET_DIR"))
-	if systemdDir == "" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			systemdDir = filepath.Join(home, ".config", "containers", "systemd")
-		}
-	}
+	systemdDir := quadlet.Dir()
 	if systemdDir != "" {
 		dirs = append(dirs, systemdDir)
 	}

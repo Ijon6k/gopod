@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // buildServiceEnvMap builds a lookup table of service environment variables for
@@ -268,40 +270,12 @@ func normalizeQuadletVolume(rawVol string, workspaceHostDir string) string {
 	return fmt.Sprintf("%s:%s:%s", src, dst, strings.Join(cleanOpts, ","))
 }
 
-// resolveQuadletDirs returns (systemdDirInContainer, hostQuadletDir) where
-// hostQuadletDir is the path visible to the host's systemd user manager (used
-// inside EnvironmentFile= directives).
+// resolveQuadletDirs delegates to the centralized internal/quadlet package.
 func resolveQuadletDirs() (string, string) {
-	systemdDir := strings.TrimSpace(os.Getenv("QUADLET_DIR"))
-	if systemdDir == "" {
-		if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-			systemdDir = filepath.Join(homeDir, ".config", "containers", "systemd")
-		}
-	}
-	hostDir := strings.TrimSpace(os.Getenv("QUADLET_HOST_DIR"))
-	if hostDir == "" {
-		// When GOPOD runs inside a container with host ~/.config/containers/systemd
-		// mounted at /root/.config/containers/systemd, emit systemd's %h specifier
-		// so host rootless `systemctl --user` resolves the real user home directory.
-		if systemdDir == "/root/.config/containers/systemd" {
-			if _, err := os.Stat("/run/.containerenv"); err == nil {
-				hostDir = "%h/.config/containers/systemd"
-			} else if _, err := os.Stat("/.dockerenv"); err == nil {
-				hostDir = "%h/.config/containers/systemd"
-			}
-		}
-		if hostDir == "" {
-			hostDir = systemdDir
-		}
-	}
-	return systemdDir, hostDir
+	return quadlet.ResolveDirs()
 }
 
-// quadletEnvFilePath returns the host-visible EnvironmentFile= path for a unit stem.
+// quadletEnvFilePath delegates to the centralized internal/quadlet package.
 func quadletEnvFilePath(unitStem string) string {
-	_, hostDir := resolveQuadletDirs()
-	if hostDir == "" || unitStem == "" {
-		return ""
-	}
-	return filepath.Join(hostDir, fmt.Sprintf("%s.env", unitStem))
+	return quadlet.EnvFilePath(unitStem)
 }

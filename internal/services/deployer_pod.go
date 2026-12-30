@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ijon6k/gopod/internal/podman"
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // PodNameForService returns the canonical runtime pod name for a pod service.
@@ -754,10 +755,8 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 func (d *Deployer) removeLegacyPodQuadlets(s Service, canonicalPod string) {
 	defer func() { _ = recover() }()
 	dirs := []string{filepath.Join(d.dataDir, "quadlets")}
-	if qd := os.Getenv("QUADLET_DIR"); qd != "" {
+	if qd := quadlet.Dir(); qd != "" {
 		dirs = append(dirs, qd)
-	} else if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-		dirs = append(dirs, filepath.Join(homeDir, ".config", "containers", "systemd"))
 	}
 	for _, legacy := range legacyPodCandidates(s) {
 		if legacy == "" || legacy == canonicalPod {
@@ -798,12 +797,7 @@ func (d *Deployer) writePodQuadletArtifacts(ctx context.Context, s Service, podN
 			logLine(fmt.Sprintf("[INFO] Quadlet artifact staged: %s", dst))
 		}
 	}
-	systemdDir := os.Getenv("QUADLET_DIR")
-	if systemdDir == "" {
-		if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-			systemdDir = filepath.Join(homeDir, ".config", "containers", "systemd")
-		}
-	}
+	systemdDir := quadlet.Dir()
 	if systemdDir != "" {
 		_ = os.MkdirAll(systemdDir, 0755)
 		for fname, uContent := range files {

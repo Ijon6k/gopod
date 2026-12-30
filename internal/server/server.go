@@ -214,6 +214,7 @@ func NewServer(cfg Config) (http.Handler, error) {
 		return info.IP, info.IsPublic
 	})
 	_, _ = ingressService.LoadPanelSettings(context.Background())
+	_, _ = ingressService.LoadCustomCaddyfile(context.Background())
 	ingressHandler := ingress.NewHandler(ingressService, authMiddleware)
 
 	// Reconcile Caddy on startup with retry backoff so a concurrent Caddy boot

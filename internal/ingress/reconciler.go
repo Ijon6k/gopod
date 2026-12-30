@@ -53,6 +53,7 @@ type Reconciler struct {
 	hostDomainMap   map[string]Domain
 	serviceResolver ServiceResolver
 	panelSettings   PanelSettings
+	customCaddyfile string
 }
 
 // AccessLogItem represents a structured Caddy JSON access log.

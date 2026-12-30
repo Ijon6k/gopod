@@ -34,6 +34,7 @@ export const domainsApi = {
 
 	async getCaddyfile(): Promise<{
 		caddyfile: string;
+		customCaddyfile?: string;
 		status: string;
 		adminUrl: string;
 		httpPort?: number;
@@ -41,11 +42,25 @@ export const domainsApi = {
 	}> {
 		const res = await apiClient.get<{
 			caddyfile: string;
+			customCaddyfile?: string;
 			status: string;
 			adminUrl: string;
 			httpPort?: number;
 			httpsPort?: number;
 		}>('/ingress/caddyfile');
+		return res.data;
+	},
+
+	async saveCustomCaddyfile(customCaddyfile: string): Promise<{
+		message: string;
+		caddyfile: string;
+		customCaddyfile: string;
+	}> {
+		const res = await apiClient.put<{
+			message: string;
+			caddyfile: string;
+			customCaddyfile: string;
+		}>('/ingress/caddyfile', { customCaddyfile });
 		return res.data;
 	},
 

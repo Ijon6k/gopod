@@ -359,7 +359,8 @@ type TrafficFilter struct {
 	StatusGroup      string // "2xx", "3xx", "4xx", "5xx"
 	TimeRange        string // "1h", "24h", "7d"
 	Search           string
-	ExcludeDashboard bool // Exclude GOPOD control plane and internal telemetry polling requests
+	ExcludeDashboard bool     // Exclude GOPOD control plane and internal telemetry polling requests
+	DashboardHosts   []string // Extra panel hostnames (e.g. request Host via tunnel)
 }
 
 // TrafficMetrics summarizes Caddy reverse proxy telemetry.
@@ -429,15 +430,48 @@ func (s *Service) GetTrafficMetrics(filter TrafficFilter) TrafficMetrics {
 	}
 }
 
+func hostWithoutPort(h string) string {
+	h = strings.ToLower(strings.TrimSpace(h))
+	if h == "" {
+		return ""
+	}
+	if strings.HasPrefix(h, "[") {
+		if idx := strings.Index(h, "]"); idx > 0 {
+			return h[1:idx]
+		}
+	}
+	if idx := strings.LastIndex(h, ":"); idx > 0 && !strings.Contains(h[:idx], ":") {
+		return h[:idx]
+	}
+	return h
+}
+
 func (s *Service) filterLogs(logs []AccessLogItem, filter TrafficFilter) []AccessLogItem {
 	var result []AccessLogItem
 	searchLower := strings.ToLower(strings.TrimSpace(filter.Search))
 
+	dashboardHosts := map[string]bool{
+		"localhost": true,
+		"127.0.0.1": true,
+		"::1":       true,
+	}
+	if s.reconciler != nil {
+		if pd := hostWithoutPort(s.reconciler.GetPanelSettings().Domain); pd != "" {
+			dashboardHosts[pd] = true
+		}
+	}
+	for _, dh := range filter.DashboardHosts {
+		if clean := hostWithoutPort(dh); clean != "" {
+			dashboardHosts[clean] = true
+		}
+	}
+
 	for _, l := range logs {
 		if filter.ExcludeDashboard {
 			// Exclude GOPOD control plane and internal telemetry polling requests
-			isDashboardHost := l.Host == "localhost" || l.Host == "127.0.0.1" || strings.HasPrefix(l.Host, "localhost:") || strings.HasPrefix(l.Host, "127.0.0.1:")
-			isApiOrInternal := strings.HasPrefix(l.URI, "/api/") || l.URI == "/" || strings.HasPrefix(l.URI, "/_app/")
+			// (including requests routed through a configured panel domain or tunnel).
+			isDashboardHost := dashboardHosts[hostWithoutPort(l.Host)]
+			isApiOrInternal := strings.HasPrefix(l.URI, "/api/") || l.URI == "/" || strings.HasPrefix(l.URI, "/_app/") || strings.HasPrefix(l.URI, "/favicon")
 			if isDashboardHost && (l.ServiceID == "" || l.ServiceID == "gopod") && isApiOrInternal {
 				continue
 			}

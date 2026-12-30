@@ -76,6 +76,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/traffic/requests", h.middleware.RequireAuth(h.handleTrafficRequests))
 	mux.HandleFunc("GET /api/traffic/metrics", h.middleware.RequireAuth(h.handleTrafficMetrics))
 	mux.HandleFunc("GET /api/ingress/caddyfile", h.middleware.RequireAdmin(h.handleGetCaddyfile))
+	mux.HandleFunc("PUT /api/ingress/caddyfile", h.middleware.RequireAdmin(h.handleSaveCustomCaddyfile))
 	mux.HandleFunc("POST /api/ingress/reload", h.middleware.RequireAdmin(h.handleReloadCaddy))
 	mux.HandleFunc("GET /api/system/panel-settings", h.middleware.RequireAdmin(h.handleGetPanelSettings))
 	mux.HandleFunc("PUT /api/system/panel-settings", h.middleware.RequireAdmin(h.handleUpdatePanelSettings))
@@ -279,6 +280,7 @@ func (h *Handler) handleTrafficRequests(w http.ResponseWriter, r *http.Request) 
 		TimeRange:        r.URL.Query().Get("timeRange"),
 		Search:           r.URL.Query().Get("search"),
 		ExcludeDashboard: excludeDashboard,
+		DashboardHosts:   []string{r.Host},
 	}
 	if filter.ProjectID == "" {
 		filter.ProjectID = r.URL.Query().Get("project_id")
@@ -318,6 +320,7 @@ func (h *Handler) handleTrafficMetrics(w http.ResponseWriter, r *http.Request) {
 		TimeRange:        r.URL.Query().Get("timeRange"),
 		Search:           r.URL.Query().Get("search"),
 		ExcludeDashboard: excludeDashboard,
+		DashboardHosts:   []string{r.Host},
 	}
 	if filter.ProjectID == "" {
 		filter.ProjectID = r.URL.Query().Get("project_id")
@@ -416,11 +419,37 @@ func (h *Handler) handleGetCaddyfile(w http.ResponseWriter, r *http.Request) {
 		httpPort, httpsPort = h.service.reconciler.GetIngressPorts()
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"caddyfile": caddyfile,
-		"status":    "active",
-		"adminUrl":  adminURL,
-		"httpPort":  httpPort,
-		"httpsPort": httpsPort,
+		"caddyfile":       caddyfile,
+		"customCaddyfile": h.service.GetCustomCaddyfile(r.Context()),
+		"status":          "active",
+		"adminUrl":        adminURL,
+		"httpPort":        httpPort,
+		"httpsPort":       httpsPort,
+	})
+}
+
+func (h *Handler) handleSaveCustomCaddyfile(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		CustomCaddyfile string `json:"customCaddyfile"`
+	}
+	if err := httputil.DecodeJSONBody(w, r, &body, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	if err := h.service.SaveCustomCaddyfile(r.Context(), body.CustomCaddyfile); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, ErrValidation) {
+			status = http.StatusBadRequest
+		} else if errors.Is(err, ErrCaddyNotApplied) {
+			status = http.StatusServiceUnavailable
+		}
+		httputil.WriteError(w, status, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
+		"message":         "Custom Caddyfile saved and reloaded",
+		"caddyfile":       h.service.GetCaddyfile(),
+		"customCaddyfile": h.service.GetCustomCaddyfile(r.Context()),
 	})
 }
 

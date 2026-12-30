@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ijon6k/gopod/internal/db"
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 func TestLogManager(t *testing.T) {
@@ -148,8 +149,8 @@ func TestQuadletUnitNameAndContent(t *testing.T) {
 		t.Errorf("expected My-Cool-Service-99, got %s", clean)
 	}
 
-	d := &Deployer{dataDir: t.TempDir()}
-	content := d.prepareQuadletContent(context.Background(), s, clean)
+	d := NewDeployer(nil, nil, nil, t.TempDir())
+	content := d.PrepareQuadletContent(context.Background(), s, clean)
 
 	if !strings.Contains(content, "ContainerName=svc-1234") {
 		t.Errorf("content missing ContainerName directive:\n%s", content)
@@ -329,14 +330,14 @@ Pod=my-pod.pod`
 }
 
 func TestAntiLoopGuardsInPrepareQuadlet(t *testing.T) {
-	d := &Deployer{dataDir: t.TempDir()}
+	d := NewDeployer(nil, nil, nil, t.TempDir())
 	s := Service{
 		ID:        "svc-guard-test",
 		ProjectID: "proj-1",
 		Name:      "guarded-app",
 		Image:     "docker.io/library/alpine:latest",
 	}
-	content := d.prepareQuadletContent(context.Background(), s, "guarded-app")
+	content := d.PrepareQuadletContent(context.Background(), s, "guarded-app")
 	if !strings.Contains(content, "StartLimitIntervalSec=60s") {
 		t.Errorf("expected StartLimitIntervalSec=60s in quadlet unit:\n%s", content)
 	}
@@ -346,7 +347,12 @@ func TestAntiLoopGuardsInPrepareQuadlet(t *testing.T) {
 }
 
 func TestValidateQuadletDryRun(t *testing.T) {
-	requireQuadletGenerator(t)
+	if os.Getenv("GOPOD_QUADLET_LIVE") != "1" {
+		t.Skip("set GOPOD_QUADLET_LIVE=1 to assert real quadlet generator semantics (version-sensitive)")
+	}
+	if quadlet.QuadletBinary() == "" {
+		t.Skip("quadlet dryrun binary not present")
+	}
 	validUnit := `[Unit]
 Description=DryRun Test Service
 After=network-online.target
@@ -442,7 +448,7 @@ Label=io.gopod.project=self-hosted`
     container_name: arch-sandbox`,
 	}
 
-	units, containers, files := d.findServiceUnitFilesAndCandidates(s)
+	units, containers, files := d.FindServiceUnitFilesAndCandidates(s)
 
 	hasUnit := false
 	for _, u := range units {

@@ -60,8 +60,8 @@ func (h *Handler) handleDropUpload(w http.ResponseWriter, r *http.Request) {
 
 	// Target directory on disk
 	dataDir := "./data"
-	if h.service.deployer != nil && h.service.deployer.dataDir != "" {
-		dataDir = h.service.deployer.dataDir
+	if h.service.deployer != nil && h.service.deployer.DataDir() != "" {
+		dataDir = h.service.deployer.DataDir()
 	}
 	distDir := filepath.Join(dataDir, "static", svc.ProjectID, svc.ID, "dist")
 

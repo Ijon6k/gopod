@@ -42,8 +42,8 @@ services:
 		ComposeYaml: compose,
 	}
 
-	outA := d.generateDefaultQuadletContent(context.Background(), svcA, QuadletUnitName(svcA))
-	outB := d.generateDefaultQuadletContent(context.Background(), svcB, QuadletUnitName(svcB))
+	outA := d.GenerateDefaultQuadletContent(context.Background(), svcA, QuadletUnitName(svcA))
+	outB := d.GenerateDefaultQuadletContent(context.Background(), svcB, QuadletUnitName(svcB))
 
 	if !strings.Contains(outA, "# File: svc-proj-a-web.container") || !strings.Contains(outA, "ContainerName=svc-proj-a-web") {
 		t.Fatalf("expected namespaced web container in svcA, got:\n%s", outA)

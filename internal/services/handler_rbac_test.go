@@ -26,7 +26,7 @@ func TestServiceAndDeploymentIDORProtection(t *testing.T) {
 	_, _ = database.ExecContext(ctx, `INSERT INTO projects (id, name) VALUES ('proj-a', 'Alpha'), ('proj-b', 'Beta')`)
 
 	svcRepo := NewSQLiteRepository(database.DB)
-	deployer := &Deployer{dataDir: tempDir}
+	deployer := NewDeployer(nil, nil, nil, tempDir)
 	ws := NewWorkloadService(svcRepo, deployer, NewLogManager(tempDir))
 
 	svcA1 := Service{ID: "svc-a1", ProjectID: "proj-a", Name: "alpha-web", Type: "container", Image: "nginx:alpine"}

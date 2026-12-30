@@ -18,7 +18,7 @@ func TestQuadletPodUnitsDoNotPinInfraImage(t *testing.T) {
 	}
 
 	d := NewDeployer(nil, nil, nil, t.TempDir())
-	multi := d.generateDefaultQuadletContent(context.Background(), Service{
+	multi := d.GenerateDefaultQuadletContent(context.Background(), Service{
 		ID:          "svc-infra-2",
 		ProjectID:   "proj",
 		Name:        "stack",

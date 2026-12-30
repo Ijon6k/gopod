@@ -54,10 +54,10 @@ func (s *WorkloadService) PreviewQuadletWithMode(ctx context.Context, id string)
 			*svc,
 			PodNameForService(*svc),
 			extractPodPorts(*svc),
-			s.deployer.podMemberServices(ctx, *svc),
+			s.deployer.PodMemberServices(ctx, *svc),
 		)
 	} else {
-		content = s.deployer.prepareQuadletContent(ctx, *svc, cleanName)
+		content = s.deployer.PrepareQuadletContent(ctx, *svc, cleanName)
 	}
 	if strings.TrimSpace(content) == "" {
 		return nil, false, "", "ast", errors.New("service has no quadlet configuration to preview")
@@ -127,18 +127,18 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 	var cands []string
 	var filesToDelete []string
 	if s.deployer != nil {
-		cands, _, filesToDelete = s.deployer.findServiceUnitFilesAndCandidates(*svc)
+		cands, _, filesToDelete = s.deployer.FindServiceUnitFilesAndCandidates(*svc)
 	} else {
 		cands = getQuadletCandidateUnitNames(*svc, cleanName)
 	}
 
 	// 2. Stop and disable all candidate systemd services
-	if s.deployer != nil && s.deployer.hasUserManager() {
+	if s.deployer != nil && s.deployer.HasUserManager() {
 		for _, cand := range cands {
-			_, _ = s.deployer.systemctlUser(ctx, "stop", cand)
-			_, _ = s.deployer.systemctlUser(ctx, "kill", "--kill-who=all", "--signal=SIGKILL", cand)
-			_, _ = s.deployer.systemctlUser(ctx, "disable", cand)
-			_, _ = s.deployer.systemctlUser(ctx, "reset-failed", cand)
+			_, _ = s.deployer.SystemctlUser(ctx, "stop", cand)
+			_, _ = s.deployer.SystemctlUser(ctx, "kill", "--kill-who=all", "--signal=SIGKILL", cand)
+			_, _ = s.deployer.SystemctlUser(ctx, "disable", cand)
+			_, _ = s.deployer.SystemctlUser(ctx, "reset-failed", cand)
 		}
 	}
 
@@ -167,19 +167,19 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 		}
 	}
 	if s.deployer != nil {
-		quadletDir := filepath.Join(s.deployer.dataDir, "quadlets")
+		quadletDir := filepath.Join(s.deployer.DataDir(), "quadlets")
 		_ = os.Remove(filepath.Join(quadletDir, fmt.Sprintf("%s.container", cleanName)))
 		_ = os.Remove(filepath.Join(quadletDir, fmt.Sprintf("%s.pod", cleanName)))
 		_ = os.Remove(filepath.Join(quadletDir, fmt.Sprintf("%s.env", cleanName)))
 	}
 
 	// 4. Reload daemon and reset failed (supports both native systemctl and D-Bus user bus)
-	if s.deployer != nil && s.deployer.hasUserManager() {
-		_, _ = s.deployer.systemctlUser(ctx, "daemon-reload")
+	if s.deployer != nil && s.deployer.HasUserManager() {
+		_, _ = s.deployer.SystemctlUser(ctx, "daemon-reload")
 		for _, cand := range cands {
-			_, _ = s.deployer.systemctlUser(ctx, "reset-failed", cand)
+			_, _ = s.deployer.SystemctlUser(ctx, "reset-failed", cand)
 		}
-		_, _ = s.deployer.systemctlUser(ctx, "reset-failed")
+		_, _ = s.deployer.SystemctlUser(ctx, "reset-failed")
 	} else if _, err := exec.LookPath("systemctl"); err == nil {
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "daemon-reload").Run()
 		for _, cand := range cands {

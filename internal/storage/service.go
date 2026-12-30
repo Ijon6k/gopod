@@ -156,6 +156,54 @@ func (s *Service) GetSnapshot(ctx context.Context, id string) (*VolumeSnapshot, 
 	return s.repo.GetSnapshot(ctx, id)
 }
 
+// VerifySnapshotRemote checks that a snapshot's mirrored object still exists
+// in its S3-compatible destination and matches the recorded size metadata.
+func (s *Service) VerifySnapshotRemote(ctx context.Context, id string) (*RemoteVerification, error) {
+	if s.repo == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	snap, err := s.repo.GetSnapshot(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
+	}
+	if snap == nil {
+		return nil, fmt.Errorf("%w: %s", ErrSnapshotNotFound, id)
+	}
+	res := &RemoteVerification{
+		SnapshotID:          snap.ID,
+		RemoteDestinationID: snap.RemoteDestinationID,
+		RemoteKey:           snap.RemoteKey,
+		ExpectedBytes:       snap.SizeBytes,
+		LocalChecksum:       snap.Checksum,
+	}
+	if snap.RemoteDestinationID == "" || snap.RemoteKey == "" {
+		res.Error = "snapshot has no remote mirror metadata"
+		return res, nil
+	}
+	dest, err := s.repo.GetDestination(ctx, snap.RemoteDestinationID)
+	if err != nil {
+		return nil, err
+	}
+	if dest == nil {
+		res.Error = "backup destination not found: " + snap.RemoteDestinationID
+		return res, nil
+	}
+	size, etag, err := headDestinationObject(ctx, *dest, snap.RemoteKey)
+	if err != nil {
+		res.Error = err.Error()
+		return res, nil
+	}
+	res.Exists = true
+	res.RemoteBytes = size
+	res.ETag = etag
+	res.SizeMatches = size == snap.SizeBytes
+	res.OK = res.SizeMatches
+	if !res.SizeMatches {
+		res.Error = fmt.Sprintf("remote size %d does not match recorded size %d", size, snap.SizeBytes)
+	}
+	return res, nil
+}
+
 // GetSchedule looks up schedule metadata for authorization checks.
 func (s *Service) GetSchedule(ctx context.Context, id string) (*VolumeSchedule, error) {
 	if s.repo == nil {

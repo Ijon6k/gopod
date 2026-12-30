@@ -45,6 +45,35 @@ type GitHubBranch struct {
 	Protected bool   `json:"protected"`
 }
 
+// RepositoryFile is a single file read through the GitHub App installation.
+// Content is UTF-8 text by default; binary files return Encoding "base64" and
+// base64-encoded Content.
+type RepositoryFile struct {
+	Path     string `json:"path"`
+	Ref      string `json:"ref,omitempty"`
+	SHA      string `json:"sha,omitempty"`
+	Encoding string `json:"encoding"`
+	Content  string `json:"content"`
+	Size     int    `json:"size"`
+}
+
+// RepositoryTreeEntry is one entry in a repository's recursive file tree.
+type RepositoryTreeEntry struct {
+	Path string `json:"path"`
+	Type string `json:"type"`
+	SHA  string `json:"sha,omitempty"`
+	Size int    `json:"size,omitempty"`
+}
+
+// RepositoryTree is a recursive git tree listing for a ref.
+type RepositoryTree struct {
+	Ref       string                `json:"ref"`
+	SHA       string                `json:"sha,omitempty"`
+	Truncated bool                  `json:"truncated"`
+	Count     int                   `json:"count"`
+	Entries   []RepositoryTreeEntry `json:"entries"`
+}
+
 // ManifestSetup is returned by POST /api/github-apps/manifest so the browser
 // can submit the form to GitHub's manifest registration page.
 type ManifestSetup struct {

@@ -74,25 +74,96 @@ type containerCandidate struct {
 	Image string
 }
 
-func pickMatchingContainer(candidates []containerCandidate, engine, overrideName string) string {
+// candidateMatchesEngine reports whether a container candidate runs the
+// requested database engine. It checks the image first, then falls back to
+// the container/member name (Quadlet stacks commonly name the database member
+// "<service>-db" even when the image is a custom or pgvector-style image whose
+// name does not contain "postgres").
+func candidateMatchesEngine(c containerCandidate, engine string) bool {
+	eng := strings.ToLower(strings.TrimSpace(engine))
+	if eng == "" {
+		return false
+	}
+	if DetectDatabaseEngine(c.Image, nil) == eng {
+		return true
+	}
+	name := strings.ToLower(strings.TrimSpace(c.Name))
+	if name == "" {
+		return false
+	}
+	tokens := strings.FieldsFunc(name, func(r rune) bool {
+		return r == '-' || r == '_' || r == '.' || r == '/'
+	})
+	hasToken := func(wanted ...string) bool {
+		for _, tok := range tokens {
+			for _, w := range wanted {
+				if tok == w {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	switch eng {
+	case "postgres", "postgresql", "pgsql":
+		return hasToken("postgres", "postgresql", "pgsql", "pg", "db", "database") ||
+			DetectDatabaseEngine(name, nil) == "postgres"
+	case "mysql":
+		return hasToken("mysql", "db", "database") || DetectDatabaseEngine(name, nil) == "mysql"
+	case "mariadb":
+		return hasToken("mariadb", "mysql", "db", "database") || DetectDatabaseEngine(name, nil) == "mariadb"
+	case "redis", "valkey":
+		return hasToken("redis", "valkey") || DetectDatabaseEngine(name, nil) == "redis"
+	case "mongodb", "mongo":
+		return hasToken("mongo", "mongodb") || DetectDatabaseEngine(name, nil) == "mongodb"
+	}
+	return false
+}
+
+// selectServiceContainer picks the container matching an explicit override or
+// the requested database engine. It never returns an unrelated container when
+// an engine was requested: a wrong pick would run pg_dump inside e.g. the web
+// app container and fail with a confusing "executable not found" error.
+func selectServiceContainer(candidates []containerCandidate, engine, overrideName string) (string, error) {
 	if overrideName != "" {
 		for _, c := range candidates {
 			if c.Name == overrideName {
-				return c.Name
+				return c.Name, nil
 			}
 		}
+		names := make([]string, 0, len(candidates))
+		for _, c := range candidates {
+			names = append(names, c.Name)
+		}
+		if len(names) > 0 {
+			return "", fmt.Errorf("container %q not found for service (available: %s)", overrideName, strings.Join(names, ", "))
+		}
+		return "", fmt.Errorf("no running container found matching %q", overrideName)
 	}
 	if engine != "" {
 		for _, c := range candidates {
-			if DetectDatabaseEngine(c.Image, nil) == engine {
-				return c.Name
+			if candidateMatchesEngine(c, engine) {
+				return c.Name, nil
 			}
 		}
+		if len(candidates) > 0 {
+			names := make([]string, 0, len(candidates))
+			for _, c := range candidates {
+				names = append(names, c.Name)
+			}
+			return "", fmt.Errorf("no running %s container found for service (candidates: %s); pass containerName to choose explicitly", engine, strings.Join(names, ", "))
+		}
+		return "", nil
 	}
 	if len(candidates) > 0 {
-		return candidates[0].Name
+		return candidates[0].Name, nil
 	}
-	return ""
+	return "", nil
+}
+
+func pickMatchingContainer(candidates []containerCandidate, engine, overrideName string) string {
+	picked, _ := selectServiceContainer(candidates, engine, overrideName)
+	return picked
 }
 
 func matchesServiceContainerName(name, serviceID string) bool {
@@ -103,7 +174,7 @@ func matchesServiceContainerName(name, serviceID string) bool {
 }
 
 // FindServiceContainer looks up the running container name for the service
-// (matching engine image or explicit container override for Compose stacks).
+// (matching engine image/name or explicit container override for Compose/Quadlet stacks).
 func FindServiceContainer(ctx context.Context, serviceID string, opts ...string) (string, error) {
 	if serviceID == "" {
 		return "", errors.New("serviceID is required")
@@ -116,56 +187,51 @@ func FindServiceContainer(ctx context.Context, serviceID string, opts ...string)
 		overrideName = strings.TrimSpace(opts[1])
 	}
 
+	var cands []containerCandidate
+	seen := make(map[string]bool)
+	addLine := func(line string, requireServiceMatch bool) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return
+		}
+		parts := strings.SplitN(line, "\t", 2)
+		name := strings.TrimSpace(parts[0])
+		if name == "" || seen[name] {
+			return
+		}
+		if requireServiceMatch && !matchesServiceContainerName(name, serviceID) {
+			return
+		}
+		cand := containerCandidate{Name: name}
+		if len(parts) > 1 {
+			cand.Image = strings.TrimSpace(parts[1])
+		}
+		seen[name] = true
+		cands = append(cands, cand)
+	}
+
 	// 1. Try exact label match: io.gopod.service=<serviceID>
 	cmd := exec.CommandContext(ctx, "podman", "ps", "--filter", "label=io.gopod.service="+serviceID, "--format", "{{.Names}}\t{{.Image}}")
 	setupCmdEnv(cmd)
-	out, err := cmd.Output()
-	if err == nil {
-		var cands []containerCandidate
+	if out, err := cmd.Output(); err == nil {
 		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			l = strings.TrimSpace(l)
-			if l == "" {
-				continue
-			}
-			parts := strings.SplitN(l, "\t", 2)
-			cand := containerCandidate{Name: strings.TrimSpace(parts[0])}
-			if len(parts) > 1 {
-				cand.Image = strings.TrimSpace(parts[1])
-			}
-			if cand.Name != "" {
-				cands = append(cands, cand)
-			}
-		}
-		if picked := pickMatchingContainer(cands, engine, overrideName); picked != "" {
-			return picked, nil
+			addLine(l, false)
 		}
 	}
 
 	// 2. Fallback: exact match or compose/service delimited prefix/suffix
 	cmd = exec.CommandContext(ctx, "podman", "ps", "--format", "{{.Names}}\t{{.Image}}")
 	setupCmdEnv(cmd)
-	out, err = cmd.Output()
-	if err == nil {
-		var cands []containerCandidate
+	if out, err := cmd.Output(); err == nil {
 		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			l = strings.TrimSpace(l)
-			if l == "" {
-				continue
-			}
-			parts := strings.SplitN(l, "\t", 2)
-			name := strings.TrimSpace(parts[0])
-			if !matchesServiceContainerName(name, serviceID) {
-				continue
-			}
-			cand := containerCandidate{Name: name}
-			if len(parts) > 1 {
-				cand.Image = strings.TrimSpace(parts[1])
-			}
-			cands = append(cands, cand)
+			addLine(l, true)
 		}
-		if picked := pickMatchingContainer(cands, engine, overrideName); picked != "" {
-			return picked, nil
-		}
+	}
+
+	if picked, err := selectServiceContainer(cands, engine, overrideName); err != nil {
+		return "", err
+	} else if picked != "" {
+		return picked, nil
 	}
 
 	return "", fmt.Errorf("no running container found for service '%s'", serviceID)

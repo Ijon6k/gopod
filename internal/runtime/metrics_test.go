@@ -87,6 +87,19 @@ func TestMetricsStoreRecordQueryAndPrune(t *testing.T) {
 	}
 }
 
+func TestClampServiceMemLimit(t *testing.T) {
+	const host = int64(4 * 1024 * 1024 * 1024)
+	if got := clampServiceMemLimit(26*1024*1024*1024, host); got != host {
+		t.Fatalf("oversized sum should clamp to host total, got %d", got)
+	}
+	if got := clampServiceMemLimit(512*1024*1024, host); got != 512*1024*1024 {
+		t.Fatalf("below-host limit should pass through, got %d", got)
+	}
+	if got := clampServiceMemLimit(0, host); got != 0 {
+		t.Fatalf("zero/unset limit should remain zero, got %d", got)
+	}
+}
+
 func TestMetricsSamplerRateResetGuard(t *testing.T) {
 	sampler := newMetricsSampler()
 	t0 := time.Now().Add(-30 * time.Second)

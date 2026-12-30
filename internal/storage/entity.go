@@ -65,6 +65,22 @@ type VolumeSchedule struct {
 	DestinationID string `json:"destinationId,omitempty"`
 }
 
+// RemoteVerification reports whether a snapshot's mirrored object still exists
+// in its destination bucket and whether its size matches the local metadata.
+type RemoteVerification struct {
+	SnapshotID          string `json:"snapshotId"`
+	RemoteDestinationID string `json:"remoteDestinationId,omitempty"`
+	RemoteKey           string `json:"remoteKey,omitempty"`
+	Exists              bool   `json:"exists"`
+	OK                  bool   `json:"ok"`
+	RemoteBytes         int64  `json:"remoteBytes,omitempty"`
+	ExpectedBytes       int64  `json:"expectedBytes,omitempty"`
+	SizeMatches         bool   `json:"sizeMatches"`
+	ETag                string `json:"etag,omitempty"`
+	LocalChecksum       string `json:"localChecksum,omitempty"`
+	Error               string `json:"error,omitempty"`
+}
+
 // SnapshotRemoteState is the result of a remote push used for metadata update.
 type SnapshotRemoteState struct {
 	Status        string // "", "synced", "local-only", "failed"

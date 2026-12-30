@@ -600,23 +600,66 @@ func (d *Deployer) DescribeQuadletSupervision(s Service) (unitService, unitFile 
 	return unitService, unitFile, d.isUnitActive(context.Background(), unitService)
 }
 
+// preferredJournalUnitNames derives the concrete systemd unit names generated
+// for this service's Quadlet bundle (e.g. "<id>-admin.service",
+// "<id>-api.service", ...). These are the real units journalctl must target;
+// bare Compose member names like "portal.service" do not exist as systemd user
+// units for a Quadlet stack.
+func preferredJournalUnitNames(s Service) []string {
+	if strings.TrimSpace(s.QuadletConfig) == "" {
+		return nil
+	}
+	units := SplitQuadletUnits(s.QuadletConfig, QuadletUnitName(s))
+	seen := make(map[string]bool)
+	var names []string
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	for fname := range units {
+		switch {
+		case strings.HasSuffix(fname, ".container"):
+			add(strings.TrimSuffix(fname, ".container") + ".service")
+		case strings.HasSuffix(fname, ".pod"):
+			base := strings.TrimSuffix(fname, ".pod")
+			if strings.HasPrefix(base, "pod_") {
+				add(strings.TrimPrefix(base, "pod_") + "-pod.service")
+			} else {
+				add(base + "-pod.service")
+			}
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 // GetServiceJournal fetches systemd journalctl entries for the service unit.
 func (d *Deployer) GetServiceJournal(ctx context.Context, s Service, lines int) (string, error) {
 	if lines <= 0 {
 		lines = 100
 	}
 	unitName := QuadletUnitName(s)
-	cands := getQuadletCandidateUnitNames(s, unitName)
+	preferred := preferredJournalUnitNames(s)
+	cands := append(append([]string{}, preferred...), getQuadletCandidateUnitNames(s, unitName)...)
 
 	if _, err := exec.LookPath("journalctl"); err != nil {
 		primaryUnit := fmt.Sprintf("%s.service", unitName)
-		if len(cands) > 0 {
+		if len(preferred) > 0 {
+			primaryUnit = preferred[0]
+		} else if len(cands) > 0 {
 			primaryUnit = cands[0]
 		}
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "[systemd] Host journalctl is not available inside the containerized GOPOD engine.\n")
 		fmt.Fprintf(&sb, "[systemd] Run on the host to inspect the full systemd user journal:\n")
 		fmt.Fprintf(&sb, "  journalctl --user -u %s -n %d --no-pager\n", primaryUnit, lines)
+		if len(preferred) > 1 {
+			fmt.Fprintf(&sb, "[systemd] Member units: %s\n", strings.Join(preferred, ", "))
+		}
 
 		if d.podmanClient != nil {
 			if containers, listErr := d.podmanClient.GetContainers(ctx); listErr == nil {
@@ -640,11 +683,14 @@ func (d *Deployer) GetServiceJournal(ctx context.Context, s Service, lines int) 
 					owned = owned[:10]
 				}
 				if len(owned) > 0 {
+					// Split the requested tail budget across members so the
+					// fallback respects `tail` instead of dumping ~20+ lines
+					// from every container in the stack.
 					perContainerLines := lines
 					if len(owned) > 1 {
 						perContainerLines = lines / len(owned)
-						if perContainerLines < 20 {
-							perContainerLines = 20
+						if perContainerLines < 1 {
+							perContainerLines = 1
 						}
 					}
 					var sections []string
@@ -661,7 +707,7 @@ func (d *Deployer) GetServiceJournal(ctx context.Context, s Service, lines int) 
 						}
 					}
 					if len(sections) > 0 {
-						sb.WriteString("\n[systemd] Showing recent Podman container logs as fallback:\n")
+						fmt.Fprintf(&sb, "\n[systemd] Showing recent Podman container logs as fallback (%d trailing line(s) per member across %d member(s)):\n", perContainerLines, len(owned))
 						sb.WriteString(strings.Join(sections, "\n\n"))
 					}
 				}

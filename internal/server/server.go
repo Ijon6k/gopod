@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -57,6 +58,7 @@ func (f activityRecorderFunc) Record(ctx context.Context, actor, action, resourc
 // cannot be established, so the caller can refuse to boot instead of running
 // with secrets that would silently become unreadable after a restart.
 func NewServer(cfg Config) (http.Handler, error) {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	podmanClient := podman.NewClient(cfg.PodmanSocket)
 	if podmanClient != nil {
 		if err := podmanClient.EnsureNetwork(context.Background(), "gopod-net"); err != nil {
@@ -410,6 +412,8 @@ func NewServer(cfg Config) (http.Handler, error) {
 						w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 						w.Header().Set("Pragma", "no-cache")
 						w.Header().Set("Expires", "0")
+					} else if cleanPath == "sw.js" || cleanPath == "manifest.webmanifest" || cleanPath == "offline.html" {
+						w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 					} else if strings.HasPrefix(cleanPath, "_app/immutable/") {
 						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 					}

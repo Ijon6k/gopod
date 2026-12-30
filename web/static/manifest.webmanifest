@@ -1,0 +1,33 @@
+{
+	"id": "/",
+	"name": "GOPOD — Infrastructure Dashboard",
+	"short_name": "GOPOD",
+	"description": "Self-hosted container management dashboard",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"orientation": "any",
+	"background_color": "#08080a",
+	"theme_color": "#0c0c0f",
+	"categories": ["developer", "productivity", "utilities"],
+	"icons": [
+		{
+			"src": "/logo-192.png",
+			"sizes": "192x192",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "/logo-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "/logo-maskable-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
+		}
+	]
+}

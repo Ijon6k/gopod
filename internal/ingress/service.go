@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -23,6 +24,12 @@ type Service struct {
 	reconciler       *Reconciler
 	settingsDB       *sql.DB
 	serverIPProvider func() (ip string, isPublic bool)
+	reconcileWG      sync.WaitGroup
+}
+
+// WaitForReconcile blocks until all in-flight asynchronous reconciliations finish.
+func (s *Service) WaitForReconcile() {
+	s.reconcileWG.Wait()
 }
 
 // NewService creates a new ingress domain service.
@@ -524,7 +531,9 @@ func (s *Service) asyncReconcile(ctx context.Context) {
 	if s.reconciler == nil || s.repo == nil {
 		return
 	}
+	s.reconcileWG.Add(1)
 	go func() {
+		defer s.reconcileWG.Done()
 		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := s.reconciler.ReconcileFunc(bgCtx, func(listCtx context.Context) ([]Domain, error) {

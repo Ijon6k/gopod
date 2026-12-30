@@ -35,6 +35,7 @@ func TestPhase5_NonAdminBlockedFromControlPlaneAndCrossProjectTargetContainer(t 
 		return nil, nil
 	})
 	svc := NewService(newFakeRepo(), reconciler)
+	t.Cleanup(svc.WaitForReconcile)
 
 	authRepo := auth.NewSQLiteRepository(database.DB)
 	authSvc := auth.NewService(authRepo)

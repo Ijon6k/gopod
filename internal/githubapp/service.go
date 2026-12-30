@@ -93,6 +93,15 @@ func (s *Service) GetCloneToken(ctx context.Context, appID string) (string, erro
 
 var orgSlugRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
 func isPrivateLANIP(host string) bool {
 	ip := net.ParseIP(host)
 	if ip == nil {
@@ -153,15 +162,20 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 		"setup_url":       baseOrigin + "/api/github-app/install-callback",
 		"setup_on_update": true,
 		"public":          false,
-		"hook_attributes": map[string]any{
-			"url":    baseOrigin + "/api/webhooks/github-app",
-			"active": true,
-		},
 		"default_permissions": map[string]string{
 			"contents": "read",
 			"metadata": "read",
 		},
-		"default_events": []string{"push"},
+	}
+	// GitHub rejects hook_attributes.url when it points to localhost/loopback.
+	// Omit webhooks on loopback origins so manifest setup still succeeds for local
+	// testing; users on a public domain or tunnel receive active push webhooks.
+	if !isLoopbackHost(u.Hostname()) {
+		manifest["hook_attributes"] = map[string]any{
+			"url":    baseOrigin + "/api/webhooks/github-app",
+			"active": true,
+		}
+		manifest["default_events"] = []string{"push"}
 	}
 	rawManifest, err := json.Marshal(manifest)
 	if err != nil {

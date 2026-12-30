@@ -17,7 +17,7 @@ WORKDIR /app
 RUN apk add --no-cache git
 
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 COPY cmd ./cmd
 COPY internal ./internal
@@ -32,7 +32,7 @@ ARG GOPOD_BUILD_DATE=
 ARG GOPOD_CHANNEL=latest
 
 # Build single static binary with embedded SPA frontend
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X github.com/ijon6k/gopod/internal/updater.Version=${GOPOD_VERSION} -X github.com/ijon6k/gopod/internal/updater.BuildCommit=${GOPOD_COMMIT} -X github.com/ijon6k/gopod/internal/updater.BuildDate=${GOPOD_BUILD_DATE} -X github.com/ijon6k/gopod/internal/updater.Channel=${GOPOD_CHANNEL}" -o /app/gopod ./cmd/gopod
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X github.com/ijon6k/gopod/internal/updater.Version=${GOPOD_VERSION} -X github.com/ijon6k/gopod/internal/updater.BuildCommit=${GOPOD_COMMIT} -X github.com/ijon6k/gopod/internal/updater.BuildDate=${GOPOD_BUILD_DATE} -X github.com/ijon6k/gopod/internal/updater.Channel=${GOPOD_CHANNEL}" -o /app/gopod ./cmd/gopod
 
 # Stage 3: Minimal Production Container
 FROM docker.io/library/alpine:3.21

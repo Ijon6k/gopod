@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-web build build-web build-backend test test-go test-web test-integration vm-test-debian vm-test-rhel check lint fmt vuln clean
+.PHONY: help dev dev-backend dev-web build build-web build-backend deploy-lan test test-go test-web test-integration vm-test-debian vm-test-rhel check lint fmt vuln clean
 
 GO ?= go
 GO_PKGS := ./cmd/... ./internal/... ./pkg/... ./test/... ./web
@@ -27,6 +27,9 @@ build-backend: ## Build Go binary with embedded web assets
 	CGO_ENABLED=0 $(GO) build -ldflags="$(LDFLAGS)" -o bin/gopod ./cmd/gopod
 
 build: build-web build-backend ## Build web UI and Go single binary
+
+deploy-lan: ## Fast local build & compressed LAN deploy to home server
+	./scripts/deploy-lan.sh
 
 test-go: ## Run Go unit tests with race detector
 	$(GO) test -race $(GO_PKGS)

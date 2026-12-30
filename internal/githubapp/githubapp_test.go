@@ -145,7 +145,7 @@ func TestCreateManifestStateOrgAndPrivateIPValidation(t *testing.T) {
 	// Private LAN IPs are allowed for manifest registration (browser redirect works),
 	// with webhooks omitted because GitHub servers cannot reach private LAN addresses.
 	for _, lanOrigin := range []string{
-		"http://192.168.1.44",
+		"http://192.168.1.10",
 		"http://10.0.0.5:8085",
 		"http://172.16.0.10:8085",
 		"http://169.254.1.2",

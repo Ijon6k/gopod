@@ -128,7 +128,7 @@ jobs:
           fi
 
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@v9
         with:
           version: latest
           args: ${{ github.event_name == 'pull_request' && '--new-from-rev=origin/main' || '' }}

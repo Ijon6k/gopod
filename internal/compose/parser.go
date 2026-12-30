@@ -106,15 +106,7 @@ func ExtractComposeWorkload(composeYaml string) ExtractedCompose {
 		case string:
 			result.Exec = strings.TrimSpace(cmd)
 		case []interface{}:
-			var parts []string
-			for _, part := range cmd {
-				if s, ok := part.(string); ok {
-					parts = append(parts, s)
-				}
-			}
-			if len(parts) > 0 {
-				result.Exec = strings.Join(parts, " ")
-			}
+			result.Exec = formatComposeCommandArray(cmd)
 		}
 
 		if result.Image != "" {
@@ -123,6 +115,26 @@ func ExtractComposeWorkload(composeYaml string) ExtractedCompose {
 	}
 
 	return result
+}
+
+// formatComposeCommandArray serializes a Compose YAML command array into a
+// systemd/Quadlet Exec= command line, double-quoting arguments containing
+// whitespace or shell metacharacters (e.g. ["sh", "-c", "a && b"] -> sh -c "a && b").
+func formatComposeCommandArray(cmd []interface{}) string {
+	var parts []string
+	for _, part := range cmd {
+		s, ok := part.(string)
+		if !ok {
+			continue
+		}
+		if s == "" || strings.ContainsAny(s, " \t\"'\\;&|<>()$`") {
+			escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
+			parts = append(parts, `"`+escaped+`"`)
+		} else {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // CountComposeServices returns the number of services declared in a Compose YAML.
@@ -196,15 +208,7 @@ func ExtractAllComposeServices(composeYaml string) []ExtractedCompose {
 		case string:
 			item.Exec = strings.TrimSpace(cmd)
 		case []interface{}:
-			var parts []string
-			for _, part := range cmd {
-				if s, ok := part.(string); ok {
-					parts = append(parts, s)
-				}
-			}
-			if len(parts) > 0 {
-				item.Exec = strings.Join(parts, " ")
-			}
+			item.Exec = formatComposeCommandArray(cmd)
 		}
 
 		switch dep := svc.DependsOn.(type) {

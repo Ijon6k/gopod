@@ -216,9 +216,10 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 			return nil, fmt.Errorf("%s", detail)
 		}
 
-		// Also start member services if part of a Pod bundle and fail if any member cannot start
+		// Also start member services if part of a Pod or multi-container stack bundle and fail if any member cannot start
 		var memberErrs []string
 		for _, memberSvc := range podMemberServices {
+			_, _ = d.systemctlUser(ctx, "reset-failed", memberSvc)
 			if out, err := d.systemctlUser(ctx, "restart", memberSvc); err != nil {
 				detail := d.formatSystemdStartFailure(ctx, memberSvc, err, out, logLine)
 				logLine(fmt.Sprintf("[ERROR] Member service '%s': %s", memberSvc, detail))

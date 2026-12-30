@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { Service } from '$lib/types';
 	import { CopyButton, Input, DatabaseIcon } from '$lib/components/ui';
-	import { LayerCard, Button } from 'kumo-svelte';
+	import { LayerCard } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { dataStore } from '$lib/data';
 	import {
 		extractDatabaseCredentials,

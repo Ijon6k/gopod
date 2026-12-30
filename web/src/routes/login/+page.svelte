@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { authStore } from '$lib/stores/auth.svelte';
-	import { LayerCard, Input, Button, Banner } from 'kumo-svelte';
+	import { LayerCard, Input, Banner } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { PasswordInput } from '$lib/components/ui';
 	import { CircleNotch, WarningCircle } from 'phosphor-svelte';
 

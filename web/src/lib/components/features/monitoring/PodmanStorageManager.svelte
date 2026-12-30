@@ -21,7 +21,13 @@
 		ArrowClockwise,
 		CircleNotch
 	} from 'phosphor-svelte';
-	import { bytesToGB, formatBytes } from '$lib/utils/format';
+	import { formatBytes } from '$lib/utils/format';
+	import {
+		clampReclaimable,
+		clampStorageSize,
+		formatReclaimableDisplay,
+		roundStorageGB
+	} from './storage-utils';
 
 	// Prune modal and confirmation states
 	let isPruneModalOpen = $state(false);
@@ -121,88 +127,93 @@
 	const COLOR_VOLUMES = '#0ea5e9';
 	const COLOR_CONTAINERS = '#10b981';
 
-	let storageCategories = $derived([
-		{
-			id: 'images',
-			name: 'Container images',
-			icon: ImageSquare,
-			totalCount: imageUsage?.total ?? images.length,
-			activeCount: imageUsage?.active ?? images.length,
-			inactiveCount: imageUsage ? Math.max(0, imageUsage.total - imageUsage.active) : 0,
-			activeText: `${imageUsage?.active ?? images.length} in use`,
-			inactiveText: `${imageUsage ? Math.max(0, imageUsage.total - imageUsage.active) : 0} unreferenced`,
-			rawSize: imageUsage?.rawSize ?? images.length * 350000000,
-			rawReclaimable: imageUsage?.rawReclaimable ?? 0,
-			sizeDisplay:
-				imageUsage?.size ||
-				(images.length > 0 ? `${bytesToGB(images.length * 350000000)} GB` : '0 B'),
-			sizeGB: imageUsage
-				? bytesToGB(imageUsage.rawSize)
-				: parseFloat((images.length * 0.35).toFixed(2)),
-			reclaimableDisplay: imageUsage?.reclaimable || '0 B',
-			reclaimableGB: imageUsage ? bytesToGB(imageUsage.rawReclaimable) : 0,
-			hexColor: COLOR_IMAGES,
-			colorClass: 'bg-[var(--accent)]',
-			textClass: 'text-[var(--accent)]',
-			viewPath: '/runtime/images',
-			viewLabel: 'images'
-		},
-		{
-			id: 'volumes',
-			name: 'Local volumes',
-			icon: Database,
-			totalCount: volumeUsage?.total ?? volumes.length,
-			activeCount: volumeUsage?.active ?? volumes.length,
-			inactiveCount: volumeUsage ? Math.max(0, volumeUsage.total - volumeUsage.active) : 0,
-			activeText: `${volumeUsage?.active ?? volumes.length} in use`,
-			inactiveText: `${volumeUsage ? Math.max(0, volumeUsage.total - volumeUsage.active) : 0} unreferenced`,
-			rawSize: volumeUsage?.rawSize ?? volumes.length * 25000000,
-			rawReclaimable: volumeUsage?.rawReclaimable ?? 0,
-			sizeDisplay: volumeUsage?.size || '0 B',
-			sizeGB: volumeUsage
-				? bytesToGB(volumeUsage.rawSize)
-				: parseFloat((volumes.length * 0.025).toFixed(2)),
-			reclaimableDisplay: volumeUsage?.reclaimable || '0 B',
-			reclaimableGB: volumeUsage ? bytesToGB(volumeUsage.rawReclaimable) : 0,
-			hexColor: COLOR_VOLUMES,
-			colorClass: 'bg-[var(--status-blue)]',
-			textClass: 'text-[var(--status-blue)]',
-			viewPath: '/runtime/volumes',
-			viewLabel: 'volumes'
-		},
-		{
-			id: 'containers',
-			name: 'Containers (layers)',
-			icon: Cube,
-			totalCount: containerUsage?.total ?? containers.length,
-			activeCount: containerUsage?.active ?? runningContainers,
-			inactiveCount: containerUsage
-				? Math.max(0, containerUsage.total - containerUsage.active)
-				: stoppedContainers,
-			activeText: `${containerUsage?.active ?? runningContainers} running`,
-			inactiveText: `${containerUsage ? Math.max(0, containerUsage.total - containerUsage.active) : stoppedContainers} stopped`,
-			rawSize: containerUsage?.rawSize ?? containers.length * 10000000,
-			rawReclaimable: containerUsage?.rawReclaimable ?? 0,
-			sizeDisplay: containerUsage?.size || '0 B',
-			sizeGB: containerUsage
-				? bytesToGB(containerUsage.rawSize)
-				: parseFloat((containers.length * 0.01).toFixed(2)),
-			reclaimableDisplay: containerUsage?.reclaimable || '0 B',
-			reclaimableGB: containerUsage ? bytesToGB(containerUsage.rawReclaimable) : 0,
-			hexColor: COLOR_CONTAINERS,
-			colorClass: 'bg-[var(--status-green)]',
-			textClass: 'text-[var(--status-green)]',
-			viewPath: '/runtime/containers',
-			viewLabel: 'containers'
-		}
-	]);
+	let storageCategories = $derived.by(() => {
+		const imgRawSize = clampStorageSize(
+			imageUsage ? imageUsage.rawSize : images.length * 350000000
+		);
+		const imgRawReclaim = clampReclaimable(imageUsage?.rawReclaimable, imgRawSize);
+		const volRawSize = clampStorageSize(
+			volumeUsage ? volumeUsage.rawSize : volumes.length * 25000000
+		);
+		const volRawReclaim = clampReclaimable(volumeUsage?.rawReclaimable, volRawSize);
+		const ctrRawSize = clampStorageSize(
+			containerUsage ? containerUsage.rawSize : containers.length * 10000000
+		);
+		const ctrRawReclaim = clampReclaimable(containerUsage?.rawReclaimable, ctrRawSize);
 
-	let totalRawSize = $derived(
-		dfData.length > 0
-			? dfData.reduce((acc, c) => acc + (c.rawSize || 0), 0)
-			: storageCategories.reduce((acc, c) => acc + c.rawSize, 0)
+		return [
+			{
+				id: 'images',
+				name: 'Container images',
+				icon: ImageSquare,
+				totalCount: imageUsage?.total ?? images.length,
+				activeCount: imageUsage?.active ?? images.length,
+				inactiveCount: imageUsage ? Math.max(0, imageUsage.total - imageUsage.active) : 0,
+				activeText: `${imageUsage?.active ?? images.length} in use`,
+				inactiveText: `${imageUsage ? Math.max(0, imageUsage.total - imageUsage.active) : 0} unreferenced`,
+				rawSize: imgRawSize,
+				rawReclaimable: imgRawReclaim,
+				sizeDisplay: formatBytes(imgRawSize),
+				sizeGB: roundStorageGB(imgRawSize),
+				reclaimableDisplay: formatReclaimableDisplay(imgRawReclaim, imgRawSize),
+				reclaimableGB: roundStorageGB(imgRawReclaim),
+				hexColor: COLOR_IMAGES,
+				colorClass: 'bg-[var(--accent)]',
+				textClass: 'text-[var(--accent)]',
+				viewPath: '/runtime/images',
+				viewLabel: 'images'
+			},
+			{
+				id: 'volumes',
+				name: 'Local volumes',
+				icon: Database,
+				totalCount: volumeUsage?.total ?? volumes.length,
+				activeCount: volumeUsage?.active ?? volumes.length,
+				inactiveCount: volumeUsage ? Math.max(0, volumeUsage.total - volumeUsage.active) : 0,
+				activeText: `${volumeUsage?.active ?? volumes.length} in use`,
+				inactiveText: `${volumeUsage ? Math.max(0, volumeUsage.total - volumeUsage.active) : 0} unreferenced`,
+				rawSize: volRawSize,
+				rawReclaimable: volRawReclaim,
+				sizeDisplay: formatBytes(volRawSize),
+				sizeGB: roundStorageGB(volRawSize),
+				reclaimableDisplay: formatReclaimableDisplay(volRawReclaim, volRawSize),
+				reclaimableGB: roundStorageGB(volRawReclaim),
+				hexColor: COLOR_VOLUMES,
+				colorClass: 'bg-[var(--status-blue)]',
+				textClass: 'text-[var(--status-blue)]',
+				viewPath: '/runtime/volumes',
+				viewLabel: 'volumes'
+			},
+			{
+				id: 'containers',
+				name: 'Containers (layers)',
+				icon: Cube,
+				totalCount: containerUsage?.total ?? containers.length,
+				activeCount: containerUsage?.active ?? runningContainers,
+				inactiveCount: containerUsage
+					? Math.max(0, containerUsage.total - containerUsage.active)
+					: stoppedContainers,
+				activeText: `${containerUsage?.active ?? runningContainers} running`,
+				inactiveText: `${containerUsage ? Math.max(0, containerUsage.total - containerUsage.active) : stoppedContainers} stopped`,
+				rawSize: ctrRawSize,
+				rawReclaimable: ctrRawReclaim,
+				sizeDisplay: formatBytes(ctrRawSize),
+				sizeGB: roundStorageGB(ctrRawSize),
+				reclaimableDisplay: formatReclaimableDisplay(ctrRawReclaim, ctrRawSize),
+				reclaimableGB: roundStorageGB(ctrRawReclaim),
+				hexColor: COLOR_CONTAINERS,
+				colorClass: 'bg-[var(--status-green)]',
+				textClass: 'text-[var(--status-green)]',
+				viewPath: '/runtime/containers',
+				viewLabel: 'containers'
+			}
+		];
+	});
+
+	let totalRawSize = $derived(storageCategories.reduce((acc, c) => acc + c.rawSize, 0));
+	let totalRawReclaimable = $derived(
+		storageCategories.reduce((acc, c) => acc + c.rawReclaimable, 0)
 	);
-	let totalRawReclaimable = $derived(dfData.reduce((acc, c) => acc + (c.rawReclaimable || 0), 0));
 
 	let totalPodmanDisplay = $derived(
 		dfData.length > 0

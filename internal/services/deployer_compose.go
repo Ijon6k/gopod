@@ -364,8 +364,9 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	usePod := s.InPod || s.RuntimeTarget == "pod"
 	buildArgs := []string{"up", "-d"}
 	if gitBacked {
-		buildArgs = append(buildArgs, "--build", "--remove-orphans")
+		buildArgs = append(buildArgs, "--build")
 	}
+	buildArgs = append(buildArgs, "--remove-orphans")
 
 	var runner string
 	var args []string

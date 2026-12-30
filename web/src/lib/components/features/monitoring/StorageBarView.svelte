@@ -20,8 +20,8 @@
 		const cats = [...storageCategories].reverse();
 		const categoryNames = cats.map((c) => c.name);
 
-		const inUseGB = cats.map((c) => Math.max(0, c.sizeGB - c.reclaimableGB));
-		const reclaimableGB = cats.map((c) => c.reclaimableGB);
+		const inUseGB = cats.map((c) => Number(Math.max(0, c.sizeGB - c.reclaimableGB).toFixed(2)));
+		const reclaimableGB = cats.map((c) => Number(Math.max(0, c.reclaimableGB).toFixed(2)));
 
 		const textColor = isDark ? '#a1a1aa' : '#52525b';
 		const titleColor = isDark ? '#f4f4f5' : '#18181b';
@@ -39,7 +39,7 @@
 				borderColor: tooltipBorder,
 				borderWidth: 1,
 				textStyle: { color: tooltipText, fontSize: 12 },
-				formatter: (params: any) => {
+				dangerousHtmlFormatter: (params: any) => {
 					if (!Array.isArray(params) || params.length === 0) return '';
 					const catName = params[0].name;
 					const cat = storageCategories.find((c) => c.name === catName);
@@ -147,7 +147,7 @@
 					<Button
 						variant="secondary"
 						size="xs"
-						disabled={pruningTarget !== null || cat.rawReclaimable === 0}
+						disabled={pruningTarget !== null || cat.rawReclaimable <= 0}
 						onclick={() => onpruneCategory(cat.id as 'images' | 'containers' | 'volumes')}
 						aria-label={`Prune ${cat.viewLabel}`}
 					>

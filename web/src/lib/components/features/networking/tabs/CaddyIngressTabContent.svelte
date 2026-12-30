@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Server } from '$lib/types';
-	import { LayerCard, Badge, Button, useKumoToastManager } from 'kumo-svelte';
+	import { LayerCard, Badge, useKumoToastManager } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { CodeEditor, CopyButton } from '$lib/components/ui';
 	import { CheckCircle, Lock, Check, Copy, ArrowsClockwise } from 'phosphor-svelte';
 	import { api } from '$lib/api';

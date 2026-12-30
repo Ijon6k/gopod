@@ -2,7 +2,8 @@
 	import { cn } from '$lib/utils/cn';
 	import { goto } from '$app/navigation';
 	import { StatusBadge } from '$lib/components/ui';
-	import { Button, Empty, LayerCard } from 'kumo-svelte';
+	import { Empty, LayerCard } from 'kumo-svelte';
+	import { Button } from '$lib/components/ui';
 	import { getProjectServices, getProjectDomains } from '$lib/data';
 	import { formatMemory, pluralize } from '$lib/utils/format';
 	import type { Project } from '$lib/types';

@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { Service, Workload, TimeSeriesPoint, Container } from '$lib/types';
 	import { StatusBadge, Select } from '$lib/components/ui';
-	import { Button } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
 	import { MicroWorkloadTable } from '$lib/components/features/monitoring';
@@ -120,25 +120,28 @@
 		);
 	});
 
-	// Compute real live metrics based on selected container or container aggregate
+	// Compute real live metrics based on selected container or container aggregate.
+	// Stopped/exited containers must always report 0 live CPU/RAM/PIDs.
 	let currentCpu = $derived.by<number>(() => {
 		if (activeContainer) {
-			return activeContainer.cpu ?? 0;
+			return activeContainer.status === 'running' ? Math.max(0, activeContainer.cpu ?? 0) : 0;
 		}
 		if (matchingContainers.length > 0) {
-			return parseFloat(matchingContainers.reduce((acc, c) => acc + (c.cpu || 0), 0).toFixed(1));
+			const running = matchingContainers.filter((c) => c.status === 'running');
+			return parseFloat(running.reduce((acc, c) => acc + Math.max(0, c.cpu || 0), 0).toFixed(1));
 		}
-		return service.cpu ?? 0;
+		return service.status === 'running' ? Math.max(0, service.cpu ?? 0) : 0;
 	});
 
 	let currentMem = $derived.by<number>(() => {
 		if (activeContainer) {
-			return activeContainer.memory ?? 0;
+			return activeContainer.status === 'running' ? Math.max(0, activeContainer.memory ?? 0) : 0;
 		}
 		if (matchingContainers.length > 0) {
-			return matchingContainers.reduce((acc, c) => acc + (c.memory || 0), 0);
+			const running = matchingContainers.filter((c) => c.status === 'running');
+			return running.reduce((acc, c) => acc + Math.max(0, c.memory || 0), 0);
 		}
-		return service.memory ?? 0;
+		return service.status === 'running' ? Math.max(0, service.memory ?? 0) : 0;
 	});
 
 	let memLimit = $derived.by<number>(() => {
@@ -176,9 +179,11 @@
 
 	let currentPids = $derived.by<number>(() => {
 		if (activeContainer)
-			return activeContainer.pids || (activeContainer.status === 'running' ? 1 : 0);
+			return activeContainer.status === 'running' ? activeContainer.pids || 1 : 0;
 		if (matchingContainers.length > 0) {
-			return matchingContainers.reduce((acc, c) => acc + (c.pids || 0), 0);
+			return matchingContainers
+				.filter((c) => c.status === 'running')
+				.reduce((acc, c) => acc + (c.pids || 0), 0);
 		}
 		return service.status === 'running' ? 1 : 0;
 	});
@@ -192,7 +197,7 @@
 	});
 
 	let isElevatedMem = $derived(memPercent >= 75);
-	let isElevatedCpu = $derived(currentCpu >= 5.0);
+	let isElevatedCpu = $derived(currentCpu >= 80.0);
 	let isUnhealthy = $derived(
 		service.health === 'unhealthy' ||
 			service.status === 'failed' ||

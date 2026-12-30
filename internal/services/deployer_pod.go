@@ -200,6 +200,7 @@ func extractPodPorts(s Service) []string {
 
 	// 2. Parse from Compose YAML if present
 	if strings.TrimSpace(s.ComposeYaml) != "" {
+		envMap := buildServiceEnvMap(s)
 		var composeData struct {
 			Services map[string]struct {
 				Ports []interface{} `yaml:"ports"`
@@ -209,6 +210,9 @@ func extractPodPorts(s Service) []string {
 			for _, svcDef := range composeData.Services {
 				for _, p := range svcDef.Ports {
 					if pStr, ok := p.(string); ok {
+						if expanded, err := InterpolateComposeString(pStr, envMap); err == nil {
+							pStr = expanded
+						}
 						addPort(pStr)
 					} else if pNum, ok := p.(int); ok {
 						addPort(fmt.Sprintf("%d:%d", pNum, pNum))

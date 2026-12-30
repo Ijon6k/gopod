@@ -3,7 +3,6 @@
 	import { goto } from '$app/navigation';
 	import {
 		LayerCard,
-		Button,
 		Badge,
 		Table,
 		TableHeader,
@@ -13,6 +12,7 @@
 		TableBody,
 		useKumoToastManager
 	} from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import { Package, ArrowsClockwise, Stop, Play, Terminal, Plus, FileCode } from 'phosphor-svelte';
 	import { parseDocument } from 'yaml';

@@ -179,6 +179,7 @@ export interface JournalResponse {
 export interface QuadletValidationResponse {
 	valid: boolean;
 	output: string;
+	dryRunMode?: 'binary' | 'ast';
 	error?: string;
 }
 
@@ -186,7 +187,23 @@ export interface QuadletPreviewResponse {
 	files: Record<string, string>;
 	valid: boolean;
 	dryrun: string;
+	dryRunMode?: 'binary' | 'ast';
 	error?: string;
+}
+
+export interface QuadletSupervisionDetail {
+	hasUserManager: boolean;
+	unitService: string;
+	unitFile: string;
+	loadState: string;
+	activeState: string;
+	subState: string;
+	result: string;
+	execMainStatus: number;
+	execMainCode: number;
+	loadError?: string;
+	nRestarts: number;
+	active: boolean;
 }
 
 export interface WebhookTokenResponse {

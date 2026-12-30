@@ -223,6 +223,24 @@ export const servicesApi = {
 		return res.data;
 	},
 
+	async getQuadletStatus(id: string): Promise<import('./types').QuadletSupervisionDetail> {
+		const res = await apiClient.get<import('./types').QuadletSupervisionDetail>(
+			`/services/${id}/quadlet/status`
+		);
+		return res.data;
+	},
+
+	async controlQuadlet(
+		id: string,
+		action: 'start' | 'stop' | 'restart' | 'daemon-reload'
+	): Promise<import('./types').QuadletSupervisionDetail> {
+		const res = await apiClient.post<import('./types').QuadletSupervisionDetail>(
+			`/services/${id}/quadlet/control`,
+			{ action }
+		);
+		return res.data;
+	},
+
 	async groupIntoPod(id: string, data: GroupPodRequest): Promise<Service> {
 		const res = await apiClient.post<Service>(`/services/${id}/group-pod`, data);
 		return res.data;

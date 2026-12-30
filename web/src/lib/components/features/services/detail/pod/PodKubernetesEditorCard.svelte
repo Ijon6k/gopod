@@ -2,7 +2,8 @@
 	import type { Service } from '$lib/types';
 	import { dataStore } from '$lib/data';
 	import { CodeEditor, CopyButton } from '$lib/components/ui';
-	import { LayerCard, Badge, Button, useKumoToastManager } from 'kumo-svelte';
+	import { LayerCard, Badge, useKumoToastManager } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import { FileCode, Check, FloppyDisk, Info } from 'phosphor-svelte';
 	import {

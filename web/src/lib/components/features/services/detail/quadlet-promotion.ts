@@ -40,9 +40,12 @@ export function inferQuadletSourceType(
 	service: Service,
 	originalType: Service['type']
 ): Service['sourceType'] {
-	if (service.sourceType && service.sourceType !== 'git') {
+	// Never overwrite an existing sourceType (including 'git' for Git-backed Compose
+	// services) — overwriting 'git' with 'compose' would wipe gitRepo metadata on save.
+	if (service.sourceType) {
 		return service.sourceType;
 	}
+	if (originalType === 'database') return 'database' as Service['sourceType'];
 	if (originalType === 'compose' || (service.composeYaml && service.composeYaml.trim() !== '')) {
 		return 'compose';
 	}

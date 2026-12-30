@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { CopyButton } from '$lib/components/ui';
 	import type { Deployment } from '$lib/types';
-	import { Button, Badge } from 'kumo-svelte';
+	import { Badge } from 'kumo-svelte';
+	import { Button } from '$lib/components/ui';
 	import { dataStore } from '$lib/data';
 	import { formatTimeAgo } from '$lib/utils/format';
 	import {

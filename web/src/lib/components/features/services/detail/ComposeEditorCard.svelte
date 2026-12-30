@@ -2,7 +2,8 @@
 	import type { Service } from '$lib/types';
 	import { dataStore } from '$lib/data';
 	import { CodeEditor, Field, Input, Tabs } from '$lib/components/ui';
-	import { LayerCard, Button, Switch, useKumoToastManager } from 'kumo-svelte';
+	import { LayerCard, Switch, useKumoToastManager } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import { Stack, Eye, Check, ArrowsClockwise } from 'phosphor-svelte';
 	import { getDefaultComposeYaml } from '../manifests/defaults';

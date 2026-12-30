@@ -12,12 +12,15 @@ import (
 
 // SystemdUnitState captures systemctl show status properties.
 type SystemdUnitState struct {
-	ID          string
-	LoadState   string
-	ActiveState string
-	SubState    string
-	Result      string
-	NRestarts   int
+	ID             string `json:"id"`
+	LoadState      string `json:"loadState"`
+	ActiveState    string `json:"activeState"`
+	SubState       string `json:"subState"`
+	Result         string `json:"result"`
+	ExecMainStatus int    `json:"execMainStatus"`
+	ExecMainCode   int    `json:"execMainCode"`
+	LoadError      string `json:"loadError,omitempty"`
+	NRestarts      int    `json:"nRestarts"`
 }
 
 func parseSystemdShowOutput(output string) map[string]SystemdUnitState {
@@ -43,6 +46,12 @@ func parseSystemdShowOutput(output string) map[string]SystemdUnitState {
 				st.SubState = v
 			case "Result":
 				st.Result = v
+			case "ExecMainStatus":
+				st.ExecMainStatus, _ = strconv.Atoi(v)
+			case "ExecMainCode":
+				st.ExecMainCode, _ = strconv.Atoi(v)
+			case "LoadError":
+				st.LoadError = strings.TrimSpace(v)
 			case "NRestarts":
 				st.NRestarts, _ = strconv.Atoi(v)
 			}
@@ -64,7 +73,7 @@ func (d *Deployer) querySystemdUnits(ctx context.Context, unitNames ...string) m
 		return querySystemdUnitsViaBus(ctx, unitNames...)
 	}
 	args := append([]string{"--user", "show"}, unitNames...)
-	args = append(args, "--property=Id,LoadState,ActiveState,SubState,Result,NRestarts")
+	args = append(args, "--property=Id,LoadState,ActiveState,SubState,Result,ExecMainStatus,ExecMainCode,LoadError,NRestarts")
 	cmd := exec.CommandContext(ctx, "systemctl", args...)
 	d.setupCmdEnv(cmd)
 	out, err := cmd.CombinedOutput()

@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -110,11 +112,13 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 								Labels:    cItem.Labels,
 							}
 
-							if s, ok := statsMap[idShort]; ok {
-								item.Stats = &s
-							} else if len(cItem.Names) > 0 {
-								if s, ok := statsMap[strings.TrimPrefix(cItem.Names[0], "/")]; ok {
+							if isContainerRunningState(item.State, item.Status) {
+								if s, ok := statsMap[idShort]; ok {
 									item.Stats = &s
+								} else if len(cItem.Names) > 0 {
+									if s, ok := statsMap[strings.TrimPrefix(cItem.Names[0], "/")]; ok {
+										item.Stats = &s
+									}
 								}
 							}
 
@@ -183,11 +187,13 @@ func (c *Client) getContainersCLI(ctx context.Context, statsMap map[string]Conta
 			Labels:    labelsMap,
 		}
 
-		if s, ok := statsMap[id]; ok {
-			item.Stats = &s
-		} else if len(names) > 0 {
-			if s, ok := statsMap[names[0]]; ok {
+		if isContainerRunningState(item.State, item.Status) {
+			if s, ok := statsMap[id]; ok {
 				item.Stats = &s
+			} else if len(names) > 0 {
+				if s, ok := statsMap[names[0]]; ok {
+					item.Stats = &s
+				}
 			}
 		}
 
@@ -222,10 +228,78 @@ func normalizeTimeRef(raw string) string {
 	return ""
 }
 
-// GetContainerStats retrieves current resource metrics for containers.
+func isContainerRunningState(state, status string) bool {
+	s := strings.ToLower(strings.TrimSpace(state))
+	if s == "running" || s == "healthy" {
+		return true
+	}
+	if s != "" {
+		return false
+	}
+	st := strings.ToLower(strings.TrimSpace(status))
+	return strings.HasPrefix(st, "up") || st == "running"
+}
+
+func sanitizeCPUPercent(raw float64) float64 {
+	if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 0 {
+		return 0
+	}
+	numCPU := runtime.NumCPU()
+	if numCPU < 1 {
+		numCPU = 1
+	}
+	maxCPU := float64(numCPU) * 100.0
+	if raw > maxCPU {
+		return maxCPU
+	}
+	return math.Round(raw*10) / 10
+}
+
+func sanitizePercent(raw float64) float64 {
+	if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 0 {
+		return 0
+	}
+	if raw > 100 {
+		return 100
+	}
+	return math.Round(raw*10) / 10
+}
+
+const defaultStatsCacheTTL = 2 * time.Second
+
+// GetContainerStats retrieves current resource metrics for running containers.
 func (c *Client) GetContainerStats(ctx context.Context) ([]ContainerStat, error) {
+	ttl := c.statsTTL
+	if ttl <= 0 {
+		ttl = defaultStatsCacheTTL
+	}
+
+	c.statsMu.Lock()
+	if c.statsCache != nil && time.Since(c.statsCachedAt) < ttl {
+		cached := make([]ContainerStat, len(c.statsCache))
+		copy(cached, c.statsCache)
+		c.statsMu.Unlock()
+		return cached, nil
+	}
+	c.statsMu.Unlock()
+
+	stats, err := c.getContainerStatsUncached(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	c.statsMu.Lock()
+	c.statsCache = make([]ContainerStat, len(stats))
+	copy(c.statsCache, stats)
+	c.statsCachedAt = time.Now()
+	c.statsMu.Unlock()
+
+	return stats, nil
+}
+
+func (c *Client) getContainerStatsUncached(ctx context.Context) ([]ContainerStat, error) {
 	if c.httpClient != nil {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://d/"+c.libpodVersion()+"/libpod/containers/stats?stream=false", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://d/"+c.libpodVersion()+"/libpod/containers/stats?stream=false&interval=1", nil)
 		if err == nil {
 			resp, cancel, err := c.do(ctx, readTimeout, req)
 			if err == nil {
@@ -255,8 +329,12 @@ func (c *Client) GetContainerStats(ctx context.Context) ([]ContainerStat, error)
 						for _, s := range raw.Stats {
 							var rx, tx int64
 							for _, netStat := range s.Network {
-								rx += netStat.RxBytes
-								tx += netStat.TxBytes
+								if netStat.RxBytes > 0 {
+									rx += netStat.RxBytes
+								}
+								if netStat.TxBytes > 0 {
+									tx += netStat.TxBytes
+								}
 							}
 
 							idShort := s.ContainerID
@@ -264,23 +342,27 @@ func (c *Client) GetContainerStats(ctx context.Context) ([]ContainerStat, error)
 								idShort = idShort[:12]
 							}
 
-							memStr := fmt.Sprintf("%s / %s", formatBytes(s.MemUsage), formatBytes(s.MemLimit))
+							memUsage := max(int64(0), s.MemUsage)
+							memLimit := max(int64(0), s.MemLimit)
+							pids := max(0, s.PIDs)
+
+							memStr := fmt.Sprintf("%s / %s", formatBytes(memUsage), formatBytes(memLimit))
 							netStr := fmt.Sprintf("%s / %s", formatBytes(rx), formatBytes(tx))
 
 							stats = append(stats, ContainerStat{
 								ID:          idShort,
 								Name:        s.Name,
-								CPUPercent:  s.CPU,
-								MemUsage:    s.MemUsage,
-								MemLimit:    s.MemLimit,
-								MemPercent:  s.MemPerc,
+								CPUPercent:  sanitizeCPUPercent(s.CPU),
+								MemUsage:    memUsage,
+								MemLimit:    memLimit,
+								MemPercent:  sanitizePercent(s.MemPerc),
 								MemDisplay:  memStr,
 								NetRx:       rx,
 								NetTx:       tx,
 								NetDisplay:  netStr,
-								BlockInput:  s.BlockInput,
-								BlockOutput: s.BlockOutput,
-								PIDs:        s.PIDs,
+								BlockInput:  max(int64(0), s.BlockInput),
+								BlockOutput: max(int64(0), s.BlockOutput),
+								PIDs:        pids,
 							})
 						}
 						return stats, nil
@@ -323,11 +405,11 @@ func (c *Client) getStatsCLI(ctx context.Context) ([]ContainerStat, error) {
 		result = append(result, ContainerStat{
 			ID:         id,
 			Name:       name,
-			CPUPercent: cpuVal,
-			MemPercent: memPercVal,
+			CPUPercent: sanitizeCPUPercent(cpuVal),
+			MemPercent: sanitizePercent(memPercVal),
 			MemDisplay: getString(item, "mem_usage"),
 			NetDisplay: getString(item, "net_io"),
-			PIDs:       pidsVal,
+			PIDs:       max(0, pidsVal),
 		})
 	}
 

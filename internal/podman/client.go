@@ -72,6 +72,13 @@ type Client struct {
 	sysInfoCache    *SystemInfo
 	sysInfoCachedAt time.Time
 	sysInfoTTL      time.Duration
+
+	// Short TTL cache for GetContainerStats so concurrent requests reuse the
+	// latest 1-second interval sample instead of queuing duplicate libpod calls.
+	statsMu       sync.Mutex
+	statsCache    []ContainerStat
+	statsCachedAt time.Time
+	statsTTL      time.Duration
 }
 
 // NewClient creates a new Podman client discovering available sockets.

@@ -27,6 +27,7 @@
 	let directProject = $state<Project | null>(null);
 	let isLoading = $state(true);
 	let lastResolvedServiceId = '';
+	let preferredLogSource = $state<'container' | 'journal'>('container');
 
 	let service = $derived((serviceId ? getServiceById(serviceId) : undefined) ?? directService);
 	let project = $derived(
@@ -297,7 +298,13 @@
 			{:else if activeTab === 'environment'}
 				<EnvironmentTab {service} />
 			{:else if activeTab === 'quadlet'}
-				<QuadletTab {service} />
+				<QuadletTab
+					{service}
+					onNavigateLogs={(source) => {
+						preferredLogSource = source;
+						activeTab = 'logs';
+					}}
+				/>
 			{:else if activeTab === 'domains'}
 				<DomainsTab {service} />
 			{:else if activeTab === 'deployments'}
@@ -305,7 +312,7 @@
 			{:else if activeTab === 'monitoring'}
 				<MonitoringTab {service} onNavigateTab={(tab: string) => (activeTab = tab)} />
 			{:else if activeTab === 'logs'}
-				<LogsTab {service} />
+				<LogsTab {service} initialSource={preferredLogSource} />
 			{:else if activeTab === 'backups'}
 				<BackupsTab {service} />
 			{:else if activeTab === 'terminal'}

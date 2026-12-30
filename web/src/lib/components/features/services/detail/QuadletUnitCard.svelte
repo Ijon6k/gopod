@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		Badge,
 		Button,
 		Input,
 		CopyButton,
@@ -7,16 +8,27 @@
 		Switch,
 		useKumoToastManager
 	} from '$lib/components/ui';
-	import { Cube, Package, FileText, WarningCircle, ArrowsClockwise } from 'phosphor-svelte';
+	import {
+		Cube,
+		Package,
+		FileText,
+		WarningCircle,
+		ArrowsClockwise,
+		Eye,
+		EyeSlash,
+		LinkSimple
+	} from 'phosphor-svelte';
 	import type { QuadletUnitFile } from '$lib/parsers/quadlet-units';
 	import {
 		readContainerCard,
 		readPodCard,
+		readDirectives,
 		containerCardEdits,
 		podCardEdits,
 		applyUnitEdits,
 		unitFallbackName
 	} from '$lib/parsers/quadlet-units';
+	import { isSensitiveQuadletEnvKey, QUADLET_SECRET_MASK } from '$lib/parsers/quadlet-secrets';
 
 	const toast = useKumoToastManager();
 
@@ -31,13 +43,20 @@
 	// (fresh preview load or an applied edit round-trip).
 	let containerState = $state(readContainerCard(''));
 	let podState = $state(readPodCard(''));
+	let revealedEnvRows = $state<Record<number, boolean>>({});
+	let envFiles = $derived(readDirectives(unit.content, 'EnvironmentFile'));
 
 	$effect(() => {
 		// Tracks unit.content so external changes (preview reload or an applied
 		// edit round-trip) reset the form from the current unit text.
 		containerState = readContainerCard(unit.content);
 		podState = readPodCard(unit.content);
+		revealedEnvRows = {};
 	});
+
+	function toggleRevealEnv(index: number) {
+		revealedEnvRows = { ...revealedEnvRows, [index]: !revealedEnvRows[index] };
+	}
 
 	function addEnvRow() {
 		containerState = { ...containerState, env: [...containerState.env, { key: '', value: '' }] };
@@ -244,11 +263,33 @@
 
 			<!-- Environment rows -->
 			<div class="flex flex-col gap-2 md:col-span-2">
-				<div class="flex items-center justify-between">
-					<span class="text-xs font-medium text-[var(--text-secondary)]">Environment</span>
-					<Button variant="secondary" size="xs" onclick={addEnvRow}>+ Env</Button>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="text-xs font-medium text-[var(--text-secondary)]">Environment</span>
+						{#if envFiles.length > 0}
+							<Badge variant="secondary" class="gap-1 text-[10px] text-[var(--status-green)]">
+								<LinkSimple size={11} />
+								<span>Linked to Environment tab</span>
+							</Badge>
+						{/if}
+					</div>
+					<Button variant="secondary" size="xs" onclick={addEnvRow}>+ Inline Env</Button>
 				</div>
+				{#if envFiles.length > 0}
+					<div class="flex flex-col gap-1">
+						{#each envFiles as ef}
+							<code
+								class="truncate rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--text-tertiary)]"
+							>
+								EnvironmentFile={ef}
+							</code>
+						{/each}
+					</div>
+				{/if}
 				{#each containerState.env as row, i}
+					{@const isSecretRow =
+						isSensitiveQuadletEnvKey(row.key) || row.value === QUADLET_SECRET_MASK}
+					{@const isRevealed = Boolean(revealedEnvRows[i])}
 					<div class="flex items-center gap-2">
 						<Input
 							bind:value={row.key}
@@ -256,14 +297,35 @@
 							class="w-40 text-xs font-[var(--font-mono)]"
 						/>
 						<Input
+							type={isSecretRow && !isRevealed ? 'password' : 'text'}
 							bind:value={row.value}
 							placeholder="value"
 							class="flex-1 text-xs font-[var(--font-mono)]"
 						/>
+						{#if isSecretRow}
+							<Button
+								variant="ghost"
+								size="xs"
+								shape="square"
+								title={isRevealed ? 'Mask secret value' : 'Reveal secret value'}
+								aria-label={isRevealed ? 'Mask secret value' : 'Reveal secret value'}
+								onclick={() => toggleRevealEnv(i)}
+							>
+								{#if isRevealed}
+									<EyeSlash size={13} />
+								{:else}
+									<Eye size={13} />
+								{/if}
+							</Button>
+						{/if}
 						<Button variant="ghost" size="xs" onclick={() => removeEnvRow(i)}>Remove</Button>
 					</div>
 				{:else}
-					<span class="text-[11px] text-[var(--text-tertiary)]">No environment directives.</span>
+					<span class="text-[11px] text-[var(--text-tertiary)]">
+						{envFiles.length > 0
+							? 'Managed via EnvironmentFile= (Environment tab).'
+							: 'No inline environment directives.'}
+					</span>
 				{/each}
 			</div>
 

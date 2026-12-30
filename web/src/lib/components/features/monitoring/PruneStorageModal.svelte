@@ -16,6 +16,7 @@
 	} from 'phosphor-svelte';
 
 	import { formatBytes } from '$lib/utils/format';
+	import { clampReclaimable, clampStorageSize, formatReclaimableDisplay } from './storage-utils';
 
 	interface Props {
 		open: boolean;
@@ -63,11 +64,21 @@
 	let containerUsage = $derived(dfData.find((d) => d.type?.toLowerCase().includes('container')));
 	let volumeUsage = $derived(dfData.find((d) => d.type?.toLowerCase().includes('volume')));
 
+	let imageReclaimable = $derived(
+		clampReclaimable(imageUsage?.rawReclaimable, clampStorageSize(imageUsage?.rawSize))
+	);
+	let containerReclaimable = $derived(
+		clampReclaimable(containerUsage?.rawReclaimable, clampStorageSize(containerUsage?.rawSize))
+	);
+	let volumeReclaimable = $derived(
+		clampReclaimable(volumeUsage?.rawReclaimable, clampStorageSize(volumeUsage?.rawSize))
+	);
+
 	let totalReclaimableBytes = $derived.by(() => {
 		let total = 0;
-		if (pruneImages && imageUsage) total += imageUsage.rawReclaimable || 0;
-		if (pruneContainers && containerUsage) total += containerUsage.rawReclaimable || 0;
-		if (pruneVolumes && volumeUsage) total += volumeUsage.rawReclaimable || 0;
+		if (pruneImages) total += imageReclaimable;
+		if (pruneContainers) total += containerReclaimable;
+		if (pruneVolumes) total += volumeReclaimable;
 		return total;
 	});
 
@@ -187,7 +198,9 @@
 							<span>Unused & Dangling Images</span>
 						</div>
 						<span class="font-mono text-xs font-semibold text-[var(--status-green)]">
-							{imageUsage?.reclaimable ? `~${imageUsage.reclaimable}` : '0 B'}
+							{imageReclaimable > 0
+								? `~${formatReclaimableDisplay(imageReclaimable, clampStorageSize(imageUsage?.rawSize))}`
+								: '0 B'}
 						</span>
 					</div>
 					<p class="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
@@ -209,7 +222,9 @@
 							<span>Stopped / Exited Containers</span>
 						</div>
 						<span class="font-mono text-xs font-semibold text-[var(--status-green)]">
-							{containerUsage?.reclaimable ? `~${containerUsage.reclaimable}` : '0 B'}
+							{containerReclaimable > 0
+								? `~${formatReclaimableDisplay(containerReclaimable, clampStorageSize(containerUsage?.rawSize))}`
+								: '0 B'}
 						</span>
 					</div>
 					<p class="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
@@ -252,7 +267,9 @@
 							<span>Unused Volumes (Caution)</span>
 						</div>
 						<span class="font-mono text-xs font-semibold text-[var(--status-amber)]">
-							{volumeUsage?.reclaimable ? `~${volumeUsage.reclaimable}` : '0 B'}
+							{volumeReclaimable > 0
+								? `~${formatReclaimableDisplay(volumeReclaimable, clampStorageSize(volumeUsage?.rawSize))}`
+								: '0 B'}
 						</span>
 					</div>
 					<p class="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--status-amber)]/90">

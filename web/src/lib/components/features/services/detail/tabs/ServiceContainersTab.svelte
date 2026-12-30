@@ -14,8 +14,10 @@
 	import { isGopodManaged, parsePorts } from '$lib/components/features/runtime/runtime-helpers';
 	import ContainerLogsModal from '$lib/components/features/runtime/ContainerLogsModal.svelte';
 	import ContainerTerminalModal from '$lib/components/features/runtime/ContainerTerminalModal.svelte';
+	import { api } from '$lib/api';
 	import { formatTimeAgo } from '$lib/utils/format';
-	import { ArrowsClockwise, Cube } from 'phosphor-svelte';
+	import { errorToastOptions } from '$lib/utils/toast';
+	import { ArrowsClockwise, Broom, Cube } from 'phosphor-svelte';
 
 	interface Props {
 		service: Service;
@@ -27,6 +29,7 @@
 	const actions = new RuntimeRowActions(toast);
 
 	let isRefreshing = $state(false);
+	let isPruningStopped = $state(false);
 	let logsContainer = $state<Container | null>(null);
 	let terminalContainer = $state<Container | null>(null);
 
@@ -58,10 +61,44 @@
 				out.push(c);
 			}
 		}
-		return out.sort((a, b) => a.name.localeCompare(b.name));
+		return out.sort((a, b) => {
+			const aRun = a.status === 'running' ? 0 : 1;
+			const bRun = b.status === 'running' ? 0 : 1;
+			if (aRun !== bRun) return aRun - bRun;
+			return a.name.localeCompare(b.name);
+		});
 	});
 
 	let runningCount = $derived(serviceContainers.filter((c) => c.status === 'running').length);
+	let stoppedContainers = $derived(serviceContainers.filter((c) => c.status !== 'running'));
+
+	async function handlePruneStopped() {
+		if (stoppedContainers.length === 0 || isPruningStopped) return;
+		isPruningStopped = true;
+		let removed = 0;
+		try {
+			for (const c of stoppedContainers) {
+				await api.runtime.containers.delete(c.id);
+				removed++;
+			}
+			await dataStore.fetchRuntimeData();
+			toast.add({
+				title: 'Stopped containers removed',
+				description: `Removed ${removed} stopped ${removed === 1 ? 'container' : 'containers'} for this service.`,
+				variant: 'default'
+			});
+		} catch (err) {
+			console.error('Failed to prune stopped service containers:', err);
+			toast.add(
+				errorToastOptions(
+					'Prune failed',
+					'Some stopped containers could not be removed — try refreshing.'
+				)
+			);
+		} finally {
+			isPruningStopped = false;
+		}
+	}
 
 	async function handleRefresh() {
 		isRefreshing = true;
@@ -90,10 +127,26 @@
 			</span>
 		</div>
 
-		<Button variant="secondary" size="sm" onclick={handleRefresh} disabled={isRefreshing}>
-			<ArrowsClockwise size={13} class={isRefreshing ? 'animate-spin' : ''} />
-			<span>Refresh</span>
-		</Button>
+		<div class="flex items-center gap-2">
+			{#if stoppedContainers.length > 0}
+				<Button
+					variant="secondary"
+					size="sm"
+					onclick={handlePruneStopped}
+					disabled={isPruningStopped}
+				>
+					<Broom size={13} class={isPruningStopped ? 'animate-spin' : ''} />
+					<span>
+						{isPruningStopped ? 'Pruning...' : `Prune stopped (${stoppedContainers.length})`}
+					</span>
+				</Button>
+			{/if}
+
+			<Button variant="secondary" size="sm" onclick={handleRefresh} disabled={isRefreshing}>
+				<ArrowsClockwise size={13} class={isRefreshing ? 'animate-spin' : ''} />
+				<span>Refresh</span>
+			</Button>
+		</div>
 	</div>
 
 	{#if serviceContainers.length === 0}

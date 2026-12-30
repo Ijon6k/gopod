@@ -32,6 +32,15 @@
 		storageTotal
 	}: Props = $props();
 
+	let safeCurrentCpu = $derived(Number.isFinite(currentCpu) && currentCpu > 0 ? currentCpu : 0);
+	let peakCpu = $derived(
+		Math.max(
+			0,
+			safeCurrentCpu,
+			...cpuHistory.map((p) => (Number.isFinite(p.value) && p.value > 0 ? p.value : 0))
+		)
+	);
+	let cpuMax = $derived(Math.max(100, Math.ceil(peakCpu / 100) * 100));
 	let hostMemMB = $derived(Math.max(Math.round((server.memory || 16) * 1024), currentMem, 512));
 	let chartMemMax = $derived(memLimit > 0 ? memLimit : hostMemMB);
 	let netMax = $derived(Math.max(1024, ...networkHistory.map((p) => p.value)) * 1.25);
@@ -48,35 +57,35 @@
 				<span
 					class="rounded border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent)]"
 				>
-					0% – 100% Scale
+					0% – {cpuMax}% Scale
 				</span>
 			</div>
 			<div
 				class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-tertiary)]"
 			>
 				<span>
-					Current: <strong class="text-[var(--text-primary)]">{currentCpu.toFixed(1)}%</strong>
+					Current: <strong class="text-[var(--text-primary)]">{safeCurrentCpu.toFixed(1)}%</strong>
 				</span>
 				<span>•</span>
 				<span>
 					Max (session): <strong class="text-[var(--text-secondary)]">
-						{Math.max(...cpuHistory.map((p) => p.value), currentCpu).toFixed(1)}%
+						{peakCpu.toFixed(1)}%
 					</strong>
 				</span>
 			</div>
 		</div>
 
 		<div class="relative w-full">
-			<AreaChart data={cpuHistory} height={350} maxValue={100} showGrid={true} />
+			<AreaChart data={cpuHistory} height={350} maxValue={cpuMax} showGrid={true} />
 			<div
 				class="pointer-events-none absolute top-1 right-1 font-mono text-[9px] text-[var(--text-tertiary)] select-none"
 			>
-				100%
+				{cpuMax}%
 			</div>
 			<div
 				class="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 font-mono text-[9px] text-[var(--text-tertiary)] select-none"
 			>
-				50%
+				{Math.round(cpuMax / 2)}%
 			</div>
 			<div
 				class="pointer-events-none absolute right-1 bottom-1 font-mono text-[9px] text-[var(--text-tertiary)] select-none"

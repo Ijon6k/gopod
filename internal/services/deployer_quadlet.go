@@ -24,10 +24,15 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 	// Split bundle into individual unit files (.pod and .container)
 	files := SplitQuadletUnits(content, cleanName)
 
-	// 1. Validate Image strictly across container units
+	// 1. Validate Image strictly across container units + defense-in-depth privilege check
 	for fname, uContent := range files {
 		if strings.HasSuffix(fname, ".container") {
 			parsed := ParseQuadlet(uContent)
+			if s.RestrictPrivileged && (parsed.Privileged || (s.Advanced != nil && s.Advanced.Security.Privileged)) {
+				errMsg := fmt.Sprintf("unit '%s' requests privileged execution, which is blocked by service security policy", fname)
+				logLine(fmt.Sprintf("[ERROR] %s", errMsg))
+				return nil, fmt.Errorf("%s", errMsg)
+			}
 			img := parsed.Image
 			if img == "" {
 				img = s.Image
@@ -49,13 +54,17 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 	}
 
 	// 2. Pre-flight Dry-Run validation
-	logLine("[INFO] Running pre-flight Quadlet validation (quadlet -dryrun -user)...")
-	valid, dryOut, err := ValidateQuadletFiles(files)
+	logLine("[INFO] Running pre-flight Quadlet validation...")
+	valid, dryOut, dryMode, err := ValidateQuadletFilesWithMode(files)
 	if !valid || err != nil {
-		logLine(fmt.Sprintf("[ERROR] Pre-flight Quadlet dry-run rejected: %v\n%s", err, dryOut))
+		logLine(fmt.Sprintf("[ERROR] Pre-flight Quadlet validation (%s) rejected: %v\n%s", dryMode, err, dryOut))
 		return nil, fmt.Errorf("pre-flight Quadlet validation failed: %w", err)
 	}
-	logLine("[OK] Quadlet syntax verified by podman systemd generator.")
+	if dryMode == "binary" {
+		logLine("[OK] Quadlet syntax verified by podman systemd generator (quadlet -dryrun).")
+	} else {
+		logLine("[OK] Quadlet syntax verified via AST validator (host quadlet binary unavailable).")
+	}
 	if trimmed := strings.TrimSpace(dryOut); trimmed != "" {
 		if len(trimmed) > 2000 {
 			trimmed = trimmed[:2000] + "…[truncated]"
@@ -132,6 +141,11 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		}
 	}
 
+	// 5b. Sync <unit>.env (0600) so EnvironmentFile= references stay aligned with the Environment tab
+	if err := d.syncQuadletEnvFile(s, cleanName, quadletDir, systemdQuadletDir, files, logLine); err != nil {
+		return nil, err
+	}
+
 	if primaryServiceName == "" && len(podMemberServices) > 0 {
 		primaryServiceName = podMemberServices[0]
 		podMemberServices = podMemberServices[1:]
@@ -201,16 +215,18 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 
 		logLine(fmt.Sprintf("[STEP] Activating systemd service: %s...", primaryServiceName))
 		if out, err := d.systemctlUser(ctx, "restart", primaryServiceName); err != nil {
-			logLine(fmt.Sprintf("[ERROR] systemctl restart failed: %v (%s)", err, strings.TrimSpace(out)))
-			return nil, fmt.Errorf("systemctl start failed: %s", strings.TrimSpace(out))
+			detail := d.formatSystemdStartFailure(ctx, primaryServiceName, err, out, logLine)
+			logLine(fmt.Sprintf("[ERROR] %s", detail))
+			return nil, fmt.Errorf("%s", detail)
 		}
 
 		// Also start member services if part of a Pod bundle and fail if any member cannot start
 		var memberErrs []string
 		for _, memberSvc := range podMemberServices {
 			if out, err := d.systemctlUser(ctx, "restart", memberSvc); err != nil {
-				logLine(fmt.Sprintf("[ERROR] Member service '%s' restart failed: %v (%s)", memberSvc, err, strings.TrimSpace(out)))
-				memberErrs = append(memberErrs, fmt.Sprintf("%s: %s", memberSvc, strings.TrimSpace(out)))
+				detail := d.formatSystemdStartFailure(ctx, memberSvc, err, out, logLine)
+				logLine(fmt.Sprintf("[ERROR] Member service '%s': %s", memberSvc, detail))
+				memberErrs = append(memberErrs, fmt.Sprintf("%s: %s", memberSvc, detail))
 			} else {
 				logLine(fmt.Sprintf("[OK] Member service '%s' restarted under systemd.", memberSvc))
 			}
@@ -407,6 +423,20 @@ func (d *Deployer) runQuadletUnitsDirectly(ctx context.Context, s Service, files
 			cmdArgs = strings.Fields(parsed.Command)
 		}
 		envMap := map[string]string{}
+		// 1. Merge Environment tab variables (single source of truth for EnvironmentFile=)
+		for _, ev := range s.EnvVars {
+			k := strings.TrimSpace(ev.Key)
+			if k != "" && !strings.HasPrefix(k, "#") {
+				envMap[k] = ev.Value
+			}
+		}
+		// 2. Load any readable EnvironmentFile= entries referenced by the unit
+		for _, ef := range parsed.EnvironmentFiles {
+			for k, v := range readEnvFileMap(ef) {
+				envMap[k] = v
+			}
+		}
+		// 3. Inline Environment= directives take highest precedence
 		for k, v := range parsed.Env {
 			envMap[k] = v
 		}
@@ -604,4 +634,278 @@ func (d *Deployer) GetServiceJournal(ctx context.Context, s Service, lines int) 
 	d.setupCmdEnv(cmd)
 	out, _ := cmd.CombinedOutput()
 	return string(out), nil
+}
+
+// syncQuadletEnvFile writes or removes <cleanName>.env (0600) in both the
+// local backup directory and systemd user quadlet directory. When s.EnvVars is
+// empty but a unit file still references <cleanName>.env, an empty 0600 file
+// is written so systemd/Podman does not fail on a missing EnvironmentFile=.
+func (d *Deployer) syncQuadletEnvFile(s Service, cleanName, quadletDir, systemdQuadletDir string, files map[string]string, logLine func(string)) error {
+	envFileName := fmt.Sprintf("%s.env", cleanName)
+	backupEnvPath := filepath.Join(quadletDir, envFileName)
+	var userEnvPath string
+	if systemdQuadletDir != "" {
+		userEnvPath = filepath.Join(systemdQuadletDir, envFileName)
+	}
+
+	envFileReferenced := false
+	for _, uContent := range files {
+		for _, ef := range ParseQuadlet(uContent).EnvironmentFiles {
+			if filepath.Base(strings.TrimSpace(ef)) == envFileName {
+				envFileReferenced = true
+				break
+			}
+		}
+		if envFileReferenced {
+			break
+		}
+	}
+
+	if len(s.EnvVars) == 0 {
+		if !envFileReferenced {
+			_ = os.Remove(backupEnvPath)
+			if userEnvPath != "" {
+				_ = os.Remove(userEnvPath)
+			}
+			return nil
+		}
+		_ = writeFileAtomic(backupEnvPath, []byte(""), 0600)
+		if userEnvPath != "" {
+			_ = os.MkdirAll(systemdQuadletDir, 0755)
+			if err := writeFileAtomic(userEnvPath, []byte(""), 0600); err != nil {
+				return fmt.Errorf("write empty Quadlet EnvironmentFile: %w", err)
+			}
+		}
+		return nil
+	}
+
+	envContent, countVars, err := formatComposeEnvFile(s.EnvVars)
+	if err != nil {
+		if logLine != nil {
+			logLine(fmt.Sprintf("[ERROR] Invalid environment variables for Quadlet EnvironmentFile: %v", err))
+		}
+		return fmt.Errorf("invalid environment variables: %w", err)
+	}
+	if err := writeFileAtomic(backupEnvPath, []byte(envContent), 0600); err != nil && logLine != nil {
+		logLine(fmt.Sprintf("[WARN] Failed to stage env backup '%s': %v", envFileName, err))
+	}
+	if userEnvPath != "" {
+		_ = os.MkdirAll(systemdQuadletDir, 0755)
+		if err := writeFileAtomic(userEnvPath, []byte(envContent), 0600); err != nil {
+			if logLine != nil {
+				logLine(fmt.Sprintf("[ERROR] Failed to write Quadlet EnvironmentFile '%s': %v", userEnvPath, err))
+			}
+			return fmt.Errorf("write Quadlet EnvironmentFile: %w", err)
+		}
+		if logLine != nil {
+			logLine(fmt.Sprintf("[INFO] Written Quadlet EnvironmentFile %s (%d variables, mode 0600)", userEnvPath, countVars))
+		}
+	}
+	return nil
+}
+
+// readEnvFileMap parses a KEY=VALUE env file if readable on disk (used by fallback-direct runner).
+func readEnvFileMap(path string) map[string]string {
+	out := map[string]string{}
+	clean := strings.TrimSpace(path)
+	if clean == "" {
+		return out
+	}
+	data, err := os.ReadFile(clean)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		kv := strings.SplitN(trimmed, "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		k := strings.TrimSpace(kv[0])
+		v := strings.Trim(strings.TrimSpace(kv[1]), "\"'")
+		if k != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// formatSystemdStartFailure enriches a failed systemctl/D-Bus start with unit
+// state properties (LoadError, Result, ExecMainStatus) and recent journalctl lines.
+func (d *Deployer) formatSystemdStartFailure(ctx context.Context, unitName string, startErr error, out string, logLine func(string)) string {
+	var parts []string
+	if trimmedOut := strings.TrimSpace(out); trimmedOut != "" {
+		parts = append(parts, trimmedOut)
+	} else if startErr != nil {
+		parts = append(parts, startErr.Error())
+	}
+
+	if states := d.querySystemdUnits(ctx, unitName); len(states) > 0 {
+		if st, ok := states[unitName]; ok {
+			var diag []string
+			if st.ActiveState != "" {
+				if st.SubState != "" {
+					diag = append(diag, fmt.Sprintf("state=%s (%s)", st.ActiveState, st.SubState))
+				} else {
+					diag = append(diag, fmt.Sprintf("state=%s", st.ActiveState))
+				}
+			}
+			if st.Result != "" && st.Result != "success" {
+				diag = append(diag, fmt.Sprintf("result=%s", st.Result))
+			}
+			if st.ExecMainStatus != 0 {
+				diag = append(diag, fmt.Sprintf("ExecMainStatus=%d", st.ExecMainStatus))
+			}
+			if st.LoadError != "" {
+				diag = append(diag, fmt.Sprintf("LoadError=%s", st.LoadError))
+			}
+			if len(diag) > 0 {
+				parts = append(parts, strings.Join(diag, ", "))
+			}
+		}
+	}
+
+	if _, lookErr := exec.LookPath("journalctl"); lookErr == nil {
+		jCmd := exec.CommandContext(ctx, "journalctl", "--user", "-u", unitName, "-n", "25", "--no-pager")
+		d.setupCmdEnv(jCmd)
+		if jOut, jErr := jCmd.CombinedOutput(); jErr == nil {
+			jText := strings.TrimSpace(string(jOut))
+			if jText != "" && logLine != nil {
+				logLine(fmt.Sprintf("[JOURNAL] Last lines for %s:\n%s", unitName, jText))
+			}
+		}
+	}
+
+	if len(parts) == 0 {
+		return fmt.Sprintf("systemctl start failed for %s", unitName)
+	}
+	return fmt.Sprintf("systemctl start failed for %s: %s", unitName, strings.Join(parts, " | "))
+}
+
+// QuadletSupervisionDetail is the structured status payload for the Quadlet
+// Systemd Supervision Status Bar.
+type QuadletSupervisionDetail struct {
+	HasUserManager bool   `json:"hasUserManager"`
+	UnitService    string `json:"unitService"`
+	UnitFile       string `json:"unitFile"`
+	LoadState      string `json:"loadState"`
+	ActiveState    string `json:"activeState"`
+	SubState       string `json:"subState"`
+	Result         string `json:"result"`
+	ExecMainStatus int    `json:"execMainStatus"`
+	ExecMainCode   int    `json:"execMainCode"`
+	LoadError      string `json:"loadError,omitempty"`
+	NRestarts      int    `json:"nRestarts"`
+	Active         bool   `json:"active"`
+}
+
+// GetQuadletSupervisionDetail returns live systemd supervision properties for a
+// Quadlet service's primary unit.
+func (d *Deployer) GetQuadletSupervisionDetail(ctx context.Context, s Service) QuadletSupervisionDetail {
+	unitSvc, unitFile, active := d.DescribeQuadletSupervision(s)
+	detail := QuadletSupervisionDetail{
+		HasUserManager: d.hasUserManager(),
+		UnitService:    unitSvc,
+		UnitFile:       unitFile,
+		Active:         active,
+	}
+	if !detail.HasUserManager || unitSvc == "" {
+		return detail
+	}
+	if states := d.querySystemdUnits(ctx, unitSvc); len(states) > 0 {
+		if st, ok := states[unitSvc]; ok {
+			detail.LoadState = st.LoadState
+			detail.ActiveState = st.ActiveState
+			detail.SubState = st.SubState
+			detail.Result = st.Result
+			detail.ExecMainStatus = st.ExecMainStatus
+			detail.ExecMainCode = st.ExecMainCode
+			detail.LoadError = st.LoadError
+			detail.NRestarts = st.NRestarts
+			detail.Active = st.ActiveState == "active"
+		}
+	}
+	return detail
+}
+
+// quadletServiceUnitNames returns the primary systemd service unit and any
+// member container service units for a Quadlet service (including multi-unit
+// Pod bundles).
+func (d *Deployer) quadletServiceUnitNames(ctx context.Context, s Service) (string, []string) {
+	cleanName := QuadletUnitName(s)
+	var content string
+	if s.Type == "pod" {
+		content = buildPodQuadletBundle(s, PodNameForService(s), extractPodPorts(s), d.podMemberServices(ctx, s))
+	} else {
+		content = d.prepareQuadletContent(ctx, s, cleanName)
+	}
+	files := SplitQuadletUnits(content, cleanName)
+	if len(files) == 0 {
+		return "", nil
+	}
+	ordered := make([]string, 0, len(files))
+	for fname := range files {
+		ordered = append(ordered, fname)
+	}
+	sort.Strings(ordered)
+
+	var primary string
+	var members []string
+	for _, fname := range ordered {
+		stem := strings.TrimSuffix(fname, filepath.Ext(fname))
+		if strings.HasSuffix(fname, ".pod") && primary == "" {
+			primary = fmt.Sprintf("%s-pod.service", stem)
+		} else if strings.HasSuffix(fname, ".container") {
+			members = append(members, fmt.Sprintf("%s.service", stem))
+		}
+	}
+	if primary == "" && len(members) > 0 {
+		primary = members[0]
+		members = members[1:]
+	}
+	return primary, members
+}
+
+// ControlQuadletUnit runs a native systemd user manager action ("start",
+// "stop", "restart", or "daemon-reload") against the service's Quadlet units.
+func (d *Deployer) ControlQuadletUnit(ctx context.Context, s Service, action string) (QuadletSupervisionDetail, error) {
+	if !d.hasUserManager() {
+		return d.GetQuadletSupervisionDetail(ctx, s), fmt.Errorf("systemd user manager is not reachable from the engine")
+	}
+	act := strings.ToLower(strings.TrimSpace(action))
+	switch act {
+	case "daemon-reload":
+		if out, err := d.systemctlUser(ctx, "daemon-reload"); err != nil {
+			return d.GetQuadletSupervisionDetail(ctx, s), fmt.Errorf("daemon-reload failed: %v (%s)", err, strings.TrimSpace(out))
+		}
+		return d.GetQuadletSupervisionDetail(ctx, s), nil
+	case "start", "stop", "restart":
+		primarySvc, memberSvcs := d.quadletServiceUnitNames(ctx, s)
+		if primarySvc == "" {
+			return d.GetQuadletSupervisionDetail(ctx, s), fmt.Errorf("no Quadlet unit resolved for service")
+		}
+		var targets []string
+		if act == "stop" {
+			// Stop member containers before stopping the parent pod unit
+			targets = append(targets, memberSvcs...)
+			targets = append(targets, primarySvc)
+		} else {
+			targets = append(targets, primarySvc)
+			targets = append(targets, memberSvcs...)
+		}
+		for _, unitSvc := range targets {
+			if act == "start" || act == "restart" {
+				_, _ = d.systemctlUser(ctx, "reset-failed", unitSvc)
+			}
+			if out, err := d.systemctlUser(ctx, act, unitSvc); err != nil {
+				return d.GetQuadletSupervisionDetail(ctx, s), fmt.Errorf("%s", d.formatSystemdStartFailure(ctx, unitSvc, err, out, nil))
+			}
+		}
+		return d.GetQuadletSupervisionDetail(ctx, s), nil
+	default:
+		return d.GetQuadletSupervisionDetail(ctx, s), fmt.Errorf("unsupported systemd action %q", action)
+	}
 }

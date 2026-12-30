@@ -108,6 +108,17 @@ export function buildProjectTree(
 						containers = containers.filter(isStopped);
 					}
 
+					containers = containers.map((c) =>
+						isStopped(c)
+							? {
+									...c,
+									cpu: 0,
+									memory: 0,
+									pids: 0
+								}
+							: c
+					);
+
 					containers.sort((a, b) => {
 						const valA: any = a[sortBy] ?? 0;
 						const valB: any = b[sortBy] ?? 0;
@@ -117,9 +128,18 @@ export function buildProjectTree(
 						return sortDesc ? valB - valA : valA - valB;
 					});
 
-					const totalCpu = containers.reduce((acc, c) => acc + (c.cpu || 0), 0);
-					const totalMem = containers.reduce((acc, c) => acc + (c.memory || 0), 0);
-					const totalPids = containers.reduce((acc, c) => acc + (c.pids || 0), 0);
+					const totalCpu = containers.reduce(
+						(acc, c) => acc + (isStopped(c) ? 0 : Math.max(0, c.cpu || 0)),
+						0
+					);
+					const totalMem = containers.reduce(
+						(acc, c) => acc + (isStopped(c) ? 0 : Math.max(0, c.memory || 0)),
+						0
+					);
+					const totalPids = containers.reduce(
+						(acc, c) => acc + (isStopped(c) ? 0 : Math.max(0, c.pids || 0)),
+						0
+					);
 
 					const matchesQuery =
 						!query ||

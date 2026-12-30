@@ -8,16 +8,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/ijon6k/gopod/internal/activity"
 )
 
 func (s *WorkloadService) ValidateQuadlet(ctx context.Context, content string, files map[string]string) (bool, string, error) {
+	valid, out, _, err := s.ValidateQuadletWithMode(ctx, content, files)
+	return valid, out, err
+}
+
+func (s *WorkloadService) ValidateQuadletWithMode(ctx context.Context, content string, files map[string]string) (bool, string, string, error) {
 	if len(files) == 0 {
 		files = SplitQuadletUnits(content, "validation")
 	}
-	return ValidateQuadletFiles(files)
+	return ValidateQuadletFilesWithMode(files)
 }
 
 // PreviewQuadlet compiles the service's declarative configuration to unit files
@@ -26,15 +30,20 @@ func (s *WorkloadService) ValidateQuadlet(ctx context.Context, content string, f
 // attached child. The output is data only: nothing touches the systemd search
 // path or the user manager.
 func (s *WorkloadService) PreviewQuadlet(ctx context.Context, id string) (map[string]string, bool, string, error) {
+	files, valid, dryrun, _, verr := s.PreviewQuadletWithMode(ctx, id)
+	return files, valid, dryrun, verr
+}
+
+func (s *WorkloadService) PreviewQuadletWithMode(ctx context.Context, id string) (map[string]string, bool, string, string, error) {
 	if s.deployer == nil {
-		return nil, false, "", errors.New("deployer not initialized")
+		return nil, false, "", "ast", errors.New("deployer not initialized")
 	}
 	svc, err := s.GetService(ctx, id)
 	if err != nil {
-		return nil, false, "", err
+		return nil, false, "", "ast", err
 	}
 	if svc == nil {
-		return nil, false, "", errors.New("service not found")
+		return nil, false, "", "ast", errors.New("service not found")
 	}
 
 	cleanName := QuadletUnitName(*svc)
@@ -50,15 +59,54 @@ func (s *WorkloadService) PreviewQuadlet(ctx context.Context, id string) (map[st
 		content = s.deployer.prepareQuadletContent(ctx, *svc, cleanName)
 	}
 	if strings.TrimSpace(content) == "" {
-		return nil, false, "", errors.New("service has no quadlet configuration to preview")
+		return nil, false, "", "ast", errors.New("service has no quadlet configuration to preview")
 	}
 
 	files := SplitQuadletUnits(content, cleanName)
 	if len(files) == 0 {
-		return nil, false, "", errors.New("quadlet configuration produced no unit files")
+		return nil, false, "", "ast", errors.New("quadlet configuration produced no unit files")
 	}
-	valid, dryrun, verr := ValidateQuadletFiles(files)
-	return files, valid, dryrun, verr
+	valid, dryrun, mode, verr := ValidateQuadletFilesWithMode(files)
+	return files, valid, dryrun, mode, verr
+}
+
+// GetQuadletStatus returns live systemd supervision properties for a service.
+func (s *WorkloadService) GetQuadletStatus(ctx context.Context, id string) (*QuadletSupervisionDetail, error) {
+	if s.deployer == nil {
+		return nil, errors.New("deployer not initialized")
+	}
+	svc, err := s.GetService(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if svc == nil {
+		return nil, errors.New("service not found")
+	}
+	detail := s.deployer.GetQuadletSupervisionDetail(ctx, *svc)
+	return &detail, nil
+}
+
+// ControlQuadlet runs a native systemd user manager action ("start", "stop",
+// "restart", or "daemon-reload") for a Quadlet service.
+func (s *WorkloadService) ControlQuadlet(ctx context.Context, id, action string) (*QuadletSupervisionDetail, error) {
+	if s.deployer == nil {
+		return nil, errors.New("deployer not initialized")
+	}
+	svc, err := s.GetService(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if svc == nil {
+		return nil, errors.New("service not found")
+	}
+	detail, err := s.deployer.ControlQuadletUnit(ctx, *svc, action)
+	if err != nil {
+		return &detail, err
+	}
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, "service.quadlet."+action, "operator", svc.Name, "runtime", "127.0.0.1", "success")
+	}
+	return &detail, nil
 }
 
 // DemoteQuadlet converts a Quadlet service back to a standalone container managed by Podman.
@@ -105,6 +153,7 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 	if systemdDir != "" {
 		_ = os.Remove(filepath.Join(systemdDir, fmt.Sprintf("%s.container", cleanName)))
 		_ = os.Remove(filepath.Join(systemdDir, fmt.Sprintf("%s.pod", cleanName)))
+		_ = os.Remove(filepath.Join(systemdDir, fmt.Sprintf("%s.env", cleanName)))
 		_ = os.Remove(filepath.Join(systemdDir, fmt.Sprintf("pod_%s.pod", cleanName)))
 		_ = os.Remove(filepath.Join(systemdDir, fmt.Sprintf("%s.container", svc.Name)))
 		if svc.QuadletConfig != "" {
@@ -125,6 +174,7 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 		quadletDir := filepath.Join(s.deployer.dataDir, "quadlets")
 		_ = os.Remove(filepath.Join(quadletDir, fmt.Sprintf("%s.container", cleanName)))
 		_ = os.Remove(filepath.Join(quadletDir, fmt.Sprintf("%s.pod", cleanName)))
+		_ = os.Remove(filepath.Join(quadletDir, fmt.Sprintf("%s.env", cleanName)))
 	}
 
 	// 4. Reload daemon and reset failed (supports both native systemctl and D-Bus user bus)
@@ -142,8 +192,26 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 		_ = exec.CommandContext(ctx, "systemctl", "--user", "reset-failed").Run()
 	}
 
-	// 4. Parse quadlet configuration to preserve image and ports
-	if svc.QuadletConfig != "" {
+	// 5. Restore origin workload anchor type losslessly (preserving database,
+	// Git-backed compose via ComposePath, kubernetes, pod, application, and image)
+	targetType := "image"
+	if svc.Type == "database" || svc.SourceType == "database" {
+		targetType = "database"
+	} else if svc.SourceType == "compose" || strings.TrimSpace(svc.ComposeYaml) != "" || strings.TrimSpace(svc.ComposePath) != "" {
+		targetType = "compose"
+	} else if svc.SourceType == "kubernetes" || strings.TrimSpace(svc.K8sYaml) != "" {
+		targetType = "kubernetes"
+	} else if svc.SourceType == "pod" || svc.Type == "pod" {
+		targetType = "pod"
+	} else if svc.SourceType == "git" || svc.SourceType == "dockerfile" || strings.TrimSpace(svc.GitRepo) != "" {
+		targetType = "application"
+	} else if svc.SourceType == "image" {
+		targetType = "image"
+	}
+
+	// Only extract image/port overrides from QuadletConfig when demoting back
+	// to a standalone image workload; database/compose/git/pod retain their own config.
+	if targetType == "image" && svc.QuadletConfig != "" {
 		parsed := ParseQuadlet(svc.QuadletConfig)
 		if parsed.Image != "" && ValidateContainerImage(parsed.Image) == nil {
 			svc.Image = parsed.Image
@@ -161,22 +229,8 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 		}
 	}
 
-	// 5. Restore origin workload anchor type
-	targetType := "image"
-	if svc.SourceType == "compose" || strings.TrimSpace(svc.ComposeYaml) != "" {
-		targetType = "compose"
-	} else if svc.SourceType == "kubernetes" || strings.TrimSpace(svc.K8sYaml) != "" {
-		targetType = "kubernetes"
-	} else if svc.SourceType == "pod" {
-		targetType = "pod"
-	} else if svc.SourceType == "git" || svc.SourceType == "dockerfile" || svc.GitRepo != "" {
-		targetType = "application"
-	} else if svc.SourceType == "image" {
-		targetType = "image"
-	}
-
 	svc.Type = targetType
-	if targetType == "pod" {
+	if targetType == "pod" || svc.InPod {
 		svc.RuntimeTarget = "pod"
 		svc.InPod = true
 	} else {
@@ -189,11 +243,20 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 		return nil, err
 	}
 
-	// 5. Deploy container directly via Podman
+	// 6. Run post-demote deployment in a monitored way so errors are surfaced
+	// cleanly in deployment history instead of being silently discarded.
 	if s.deployer != nil {
-		_, _ = s.deployer.DeployService(ctx, *svc, fmt.Sprintf("demote-%d", time.Now().Unix()))
-		svc.Status = s.deployer.GetRuntimeStatus(ctx, *svc)
-		_ = s.repo.Update(ctx, *svc)
+		if _, depErr := s.Deploy(ctx, svc.ID, "demote-quadlet"); depErr != nil {
+			// Still return updated service metadata if demote persisted, but record the error
+			svc.Status = s.deployer.GetRuntimeStatus(ctx, *svc)
+			_ = s.repo.Update(ctx, *svc)
+			activity.RecordActivity(ctx, "operator", "service.demote", "service", svc.ID, svc.ProjectID, svc.ID, "warning",
+				fmt.Sprintf("Service '%s' demoted from quadlet (type=%s), redeploy reported: %v", svc.Name, svc.Type, depErr), "127.0.0.1")
+			return svc, nil
+		}
+		if refreshed, gErr := s.GetService(ctx, svc.ID); gErr == nil && refreshed != nil {
+			svc = refreshed
+		}
 	}
 
 	if s.audit != nil {

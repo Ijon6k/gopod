@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { Button } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { CopyButton } from '$lib/components/ui';
 	import { Cpu, Database, Terminal } from 'phosphor-svelte';
 	import type { TopologyNode } from '../types';

@@ -664,5 +664,82 @@ func (c *Client) GetDiskUsage(ctx context.Context) ([]SystemDiskUsage, error) {
 	if err := json.Unmarshal(out, &rawList); err != nil {
 		return nil, err
 	}
-	return rawList, nil
+	return sanitizeDiskUsage(rawList), nil
+}
+
+func sanitizeDiskUsage(raw []SystemDiskUsage) []SystemDiskUsage {
+	out := make([]SystemDiskUsage, len(raw))
+	for i, item := range raw {
+		sizeClamped := false
+		if item.RawSize < 0 {
+			item.RawSize = 0
+			sizeClamped = true
+		}
+
+		reclaimClamped := false
+		if item.RawReclaimable < 0 {
+			item.RawReclaimable = 0
+			reclaimClamped = true
+		} else if item.RawReclaimable > item.RawSize {
+			item.RawReclaimable = item.RawSize
+			reclaimClamped = true
+		}
+
+		if sizeClamped || needsDiskFormatFix(item.Size) {
+			item.Size = formatDiskBytes(item.RawSize)
+		}
+		if reclaimClamped || needsDiskFormatFix(item.Reclaimable) {
+			if item.RawReclaimable <= 0 {
+				item.Reclaimable = "0 B"
+			} else if item.RawSize > 0 {
+				pct := int((float64(item.RawReclaimable) / float64(item.RawSize)) * 100.0)
+				if pct < 0 {
+					pct = 0
+				} else if pct > 100 {
+					pct = 100
+				}
+				item.Reclaimable = fmt.Sprintf("%s (%d%%)", formatDiskBytes(item.RawReclaimable), pct)
+			} else {
+				item.Reclaimable = formatDiskBytes(item.RawReclaimable)
+			}
+		}
+		out[i] = item
+	}
+	return out
+}
+
+func needsDiskFormatFix(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return true
+	}
+	return strings.Contains(trimmed, "-") ||
+		strings.Contains(trimmed, "e+") ||
+		strings.Contains(trimmed, "e-") ||
+		strings.Contains(trimmed, "E+") ||
+		strings.Contains(trimmed, "E-")
+}
+
+func formatDiskBytes(b int64) string {
+	if b <= 0 {
+		return "0 B"
+	}
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+	div, exp := int64(unit), 0
+	for n := b / unit; n >= unit && exp < 4; n /= unit {
+		div *= unit
+		exp++
+	}
+	suffixes := []string{"KB", "MB", "GB", "TB", "PB"}
+	val := float64(b) / float64(div)
+	if val >= 100 {
+		return fmt.Sprintf("%.0f %s", val, suffixes[exp])
+	}
+	if val >= 10 {
+		return fmt.Sprintf("%.1f %s", val, suffixes[exp])
+	}
+	return fmt.Sprintf("%.2f %s", val, suffixes[exp])
 }

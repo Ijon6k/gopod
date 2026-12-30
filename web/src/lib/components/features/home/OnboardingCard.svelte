@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { Button, LayerCard } from 'kumo-svelte';
+	import { LayerCard } from 'kumo-svelte';
+	import { Button } from '$lib/components/ui';
 	import { Empty } from 'kumo-svelte';
 	import { cn } from '$lib/utils/cn';
 

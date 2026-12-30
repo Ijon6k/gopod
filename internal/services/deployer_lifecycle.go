@@ -257,10 +257,24 @@ func (d *Deployer) cleanPreflightConflicts(ctx context.Context, s Service, logLi
 		}
 
 		// Comprehensive label sweep: ensure any leftover, zombie, or half-created
-		// compose/quadlet member belonging to this service is removed before recreation.
+		// compose/quadlet member belonging to this service is removed before recreation
+		// (including case-normalized compose project labels from podman-compose _1 vs Compose v2 -1).
 		if containers, err := d.podmanClient.GetContainers(ctx); err == nil {
 			for _, c := range containers {
-				if !containerOwnedBy(c, s) {
+				isOwned := containerOwnedBy(c, s)
+				if !isOwned && c.Labels != nil && s.ID != "" {
+					state := strings.ToLower(strings.TrimSpace(c.State))
+					status := strings.ToLower(strings.TrimSpace(c.Status))
+					isStopped := state != "running" && !strings.HasPrefix(status, "up")
+					if isStopped {
+						dockerProj := c.Labels["com.docker.compose.project"]
+						podmanProj := c.Labels["io.podman.compose.project"]
+						if strings.EqualFold(dockerProj, s.ID) || strings.EqualFold(podmanProj, s.ID) {
+							isOwned = true
+						}
+					}
+				}
+				if !isOwned {
 					continue
 				}
 				_ = d.podmanClient.StopContainer(ctx, c.ID)
@@ -394,17 +408,26 @@ func (d *Deployer) TeardownService(ctx context.Context, s Service, deleteVolumes
 		}
 	}
 	quadletDir := filepath.Join(d.dataDir, "quadlets")
+	cleanUnit := QuadletUnitName(s)
+	if systemdQuadletDir != "" && cleanUnit != "" {
+		removeFile(filepath.Join(systemdQuadletDir, fmt.Sprintf("%s.env", cleanUnit)))
+	}
+	if cleanUnit != "" {
+		removeFile(filepath.Join(quadletDir, fmt.Sprintf("%s.env", cleanUnit)))
+	}
 	for _, base := range candContainers {
 		if systemdQuadletDir != "" {
 			removeFile(filepath.Join(systemdQuadletDir, fmt.Sprintf("%s.container", base)))
 			removeFile(filepath.Join(systemdQuadletDir, fmt.Sprintf("%s.pod", base)))
 			removeFile(filepath.Join(systemdQuadletDir, fmt.Sprintf("%s.volume", base)))
 			removeFile(filepath.Join(systemdQuadletDir, fmt.Sprintf("%s.network", base)))
+			removeFile(filepath.Join(systemdQuadletDir, fmt.Sprintf("%s.env", base)))
 		}
 		removeFile(filepath.Join(quadletDir, fmt.Sprintf("%s.container", base)))
 		removeFile(filepath.Join(quadletDir, fmt.Sprintf("%s.pod", base)))
 		removeFile(filepath.Join(quadletDir, fmt.Sprintf("%s.volume", base)))
 		removeFile(filepath.Join(quadletDir, fmt.Sprintf("%s.network", base)))
+		removeFile(filepath.Join(quadletDir, fmt.Sprintf("%s.env", base)))
 	}
 
 	// Phase 3: Systemd Daemon-Reload so podman-system-generator purges generated services

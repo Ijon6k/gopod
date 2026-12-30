@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { Button } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { ArrowRight } from 'phosphor-svelte';
 	import { engineLabel, engineVersionLabel } from '$lib/utils/engine';
 

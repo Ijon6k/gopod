@@ -45,6 +45,15 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 	}
 
 	if s.ComposeYaml != "" {
+		envMap := buildServiceEnvMap(s)
+		workspaceHostDir := resolveComposeWorkspaceHostDir(d.dataDir, s)
+		interp := func(v string) string {
+			if out, err := InterpolateComposeString(v, envMap); err == nil {
+				return out
+			}
+			return v
+		}
+
 		allSvcs := ExtractAllComposeServices(s.ComposeYaml)
 		if len(allSvcs) > 1 {
 			var chunks []string
@@ -53,7 +62,9 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 			var podPublishes strings.Builder
 			for _, svc := range allSvcs {
 				for _, p := range svc.Ports {
-					fmt.Fprintf(&podPublishes, "PublishPort=%s\n", p)
+					if pVal := strings.TrimSpace(interp(p)); pVal != "" {
+						fmt.Fprintf(&podPublishes, "PublishPort=%s\n", pVal)
+					}
 				}
 			}
 
@@ -80,33 +91,35 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				return strings.TrimSpace(v)
 			}
 
+			envFilePath := ""
+			if len(s.EnvVars) > 0 {
+				envFilePath = quadletEnvFilePath(cleanName)
+			}
+
 			// 2. Member containers (namespaced by service ID so two projects
 			// promoting compose stacks with common names like web/db never collide)
 			for _, svc := range allSvcs {
-				cImg := svc.Image
+				cImg := strings.TrimSpace(interp(svc.Image))
 				if cImg == "" {
 					cImg = "docker.io/library/nginx:alpine"
 				}
 				var cExtras strings.Builder
+				if envFilePath != "" {
+					fmt.Fprintf(&cExtras, "EnvironmentFile=%s\n", envFilePath)
+				}
 				if svc.Exec != "" {
-					if execVal := sanitizeComposeLine(svc.Exec); execVal != "" {
+					if execVal := sanitizeComposeLine(interp(svc.Exec)); execVal != "" {
 						fmt.Fprintf(&cExtras, "Exec=%s\n", execVal)
 					}
 				}
 				for _, env := range svc.Environment {
-					if envVal := sanitizeComposeLine(env); envVal != "" {
+					if envVal := sanitizeComposeLine(interp(env)); envVal != "" {
 						fmt.Fprintf(&cExtras, "Environment=%s\n", envVal)
 					}
 				}
 				for _, vol := range svc.Volumes {
-					if !strings.Contains(vol, ":") {
-						fmt.Fprintf(&cExtras, "Volume=%s:%s:Z\n", SanitizeQuadletSlug(vol), vol)
-					} else {
-						if !strings.HasSuffix(vol, ":Z") && !strings.HasSuffix(vol, ":z") {
-							fmt.Fprintf(&cExtras, "Volume=%s:Z\n", vol)
-						} else {
-							fmt.Fprintf(&cExtras, "Volume=%s\n", vol)
-						}
+					if normVol := normalizeQuadletVolume(interp(vol), workspaceHostDir); normVol != "" {
+						fmt.Fprintf(&cExtras, "Volume=%s\n", normVol)
 					}
 				}
 				rPolicy := svc.Restart
@@ -129,6 +142,15 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 		}
 	}
 
+	envMap := buildServiceEnvMap(s)
+	workspaceHostDir := resolveComposeWorkspaceHostDir(d.dataDir, s)
+	interp := func(v string) string {
+		if out, err := InterpolateComposeString(v, envMap); err == nil {
+			return out
+		}
+		return v
+	}
+
 	var extracted ExtractedCompose
 	if s.ComposeYaml != "" {
 		extracted = ExtractComposeWorkload(s.ComposeYaml)
@@ -138,12 +160,12 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 	}
 
 	// Resolve image safely
-	image := s.Image
+	image := strings.TrimSpace(interp(s.Image))
 	if extracted.Image != "" {
-		image = extracted.Image
+		image = strings.TrimSpace(interp(extracted.Image))
 	} else if err := ValidateContainerImage(image); err != nil {
 		if s.ComposeYaml != "" {
-			extImg := ExtractFirstImageFromCompose(s.ComposeYaml)
+			extImg := strings.TrimSpace(interp(ExtractFirstImageFromCompose(s.ComposeYaml)))
 			if extImg != "" && ValidateContainerImage(extImg) == nil {
 				image = extImg
 			}
@@ -156,7 +178,9 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 	var publishDirectives strings.Builder
 	if len(extracted.Ports) > 0 {
 		for _, p := range extracted.Ports {
-			fmt.Fprintf(&publishDirectives, "PublishPort=%s\n", p)
+			if pVal := strings.TrimSpace(interp(p)); pVal != "" {
+				fmt.Fprintf(&publishDirectives, "PublishPort=%s\n", pVal)
+			}
 		}
 	} else if s.Type != "compose" && s.ComposeYaml == "" {
 		// Only non-compose services fall back to service.hostIp/hostPort/port
@@ -174,37 +198,24 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 		v = strings.ReplaceAll(v, "\x00", "")
 		return strings.TrimSpace(v)
 	}
-	escapeQuoted := func(v string) string {
-		v = sanitizeLine(v)
-		v = strings.ReplaceAll(v, `\`, `\\`)
-		v = strings.ReplaceAll(v, `"`, `\"`)
-		return v
+	if len(s.EnvVars) > 0 {
+		if envFilePath := quadletEnvFilePath(cleanName); envFilePath != "" {
+			fmt.Fprintf(&extraDirectives, "EnvironmentFile=%s\n", envFilePath)
+		}
 	}
 	if extracted.Exec != "" {
-		if execVal := sanitizeLine(extracted.Exec); execVal != "" {
+		if execVal := sanitizeLine(interp(extracted.Exec)); execVal != "" {
 			fmt.Fprintf(&extraDirectives, "Exec=%s\n", execVal)
 		}
 	}
 	for _, env := range extracted.Environment {
-		if envVal := sanitizeLine(env); envVal != "" {
+		if envVal := sanitizeLine(interp(env)); envVal != "" {
 			fmt.Fprintf(&extraDirectives, "Environment=%s\n", envVal)
 		}
 	}
-	for _, env := range s.EnvVars {
-		key := sanitizeLine(env.Key)
-		if key != "" && !strings.HasPrefix(key, "#") && !strings.Contains(key, "=") {
-			fmt.Fprintf(&extraDirectives, "Environment=\"%s=%s\"\n", key, escapeQuoted(env.Value))
-		}
-	}
 	for _, vol := range extracted.Volumes {
-		if !strings.Contains(vol, ":") {
-			fmt.Fprintf(&extraDirectives, "Volume=%s:%s:Z\n", SanitizeQuadletSlug(vol), vol)
-		} else {
-			if !strings.HasSuffix(vol, ":Z") && !strings.HasSuffix(vol, ":z") {
-				fmt.Fprintf(&extraDirectives, "Volume=%s:Z\n", vol)
-			} else {
-				fmt.Fprintf(&extraDirectives, "Volume=%s\n", vol)
-			}
+		if normVol := normalizeQuadletVolume(interp(vol), workspaceHostDir); normVol != "" {
+			fmt.Fprintf(&extraDirectives, "Volume=%s\n", normVol)
 		}
 	}
 
@@ -322,6 +333,7 @@ func (d *Deployer) prepareSingleQuadletContent(s Service, cleanName string, rawC
 	hasServiceLabel := strings.Contains(rawContent, "io.gopod.service")
 	hasServiceSection := strings.Contains(rawContent, "[Service]")
 	hasPodDirective := strings.Contains(rawContent, "Pod=")
+	hasEnvFile := strings.Contains(rawContent, "EnvironmentFile=")
 	var containerRestart string
 
 	if !hasUnit {
@@ -418,6 +430,11 @@ func (d *Deployer) prepareSingleQuadletContent(s Service, cleanName string, rawC
 				newLines = append(newLines, fmt.Sprintf("Label=io.gopod.service=%s", s.ID))
 				if s.ProjectID != "" {
 					newLines = append(newLines, fmt.Sprintf("Label=io.gopod.project=%s", s.ProjectID))
+				}
+			}
+			if !hasEnvFile && len(s.EnvVars) > 0 {
+				if envFilePath := quadletEnvFilePath(cleanName); envFilePath != "" {
+					newLines = append(newLines, fmt.Sprintf("EnvironmentFile=%s", envFilePath))
 				}
 			}
 		}

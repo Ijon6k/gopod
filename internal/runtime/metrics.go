@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"math"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"time"
@@ -268,7 +270,27 @@ func (s *Service) captureMetricTick(ctx context.Context, sampler *metricsSampler
 	containers, _ := s.GetContainers(tickCtx)
 
 	containerToService := make(map[string]string, len(containers)*2)
+	runningIDs := make(map[string]bool, len(containers)*2)
 	for _, c := range containers {
+		state := strings.ToLower(strings.TrimSpace(c.State))
+		status := strings.ToLower(strings.TrimSpace(c.Status))
+		isRunning := state == "running" || state == "healthy" || (state == "" && strings.HasPrefix(status, "up"))
+		if !isRunning {
+			continue
+		}
+		if c.ID != "" {
+			runningIDs[c.ID] = true
+			if len(c.ID) > 12 {
+				runningIDs[c.ID[:12]] = true
+			}
+		}
+		for _, n := range c.Names {
+			clean := strings.TrimPrefix(n, "/")
+			if clean != "" {
+				runningIDs[clean] = true
+			}
+		}
+
 		svcID := serviceIDFromContainerLabels(c.Labels)
 		if svcID == "" {
 			continue
@@ -297,10 +319,28 @@ func (s *Service) captureMetricTick(ctx context.Context, sampler *metricsSampler
 	svcMap := make(map[string]*svcAgg)
 	var hostNetRxTotal, hostNetTxTotal int64
 
+	maxHostCPU := float64(max(1, goruntime.NumCPU())) * 100.0
 	if statsErr == nil {
 		for _, st := range stats {
-			hostNetRxTotal += st.NetRx
-			hostNetTxTotal += st.NetTx
+			if len(runningIDs) > 0 {
+				shortID := st.ID
+				if len(shortID) > 12 {
+					shortID = shortID[:12]
+				}
+				if !runningIDs[st.ID] && !runningIDs[shortID] && !runningIDs[strings.TrimPrefix(st.Name, "/")] {
+					continue
+				}
+			}
+
+			cpuVal := st.CPUPercent
+			if math.IsNaN(cpuVal) || math.IsInf(cpuVal, 0) || cpuVal < 0 {
+				cpuVal = 0
+			} else if cpuVal > maxHostCPU {
+				cpuVal = maxHostCPU
+			}
+
+			hostNetRxTotal += max(int64(0), st.NetRx)
+			hostNetTxTotal += max(int64(0), st.NetTx)
 
 			targetSvc := containerToService[st.ID]
 			if targetSvc == "" && len(st.ID) > 12 {
@@ -317,11 +357,11 @@ func (s *Service) captureMetricTick(ctx context.Context, sampler *metricsSampler
 				agg = &svcAgg{}
 				svcMap[targetSvc] = agg
 			}
-			agg.cpu += st.CPUPercent
-			agg.memUsed += st.MemUsage
-			agg.memLimit += st.MemLimit
-			agg.netRx += st.NetRx
-			agg.netTx += st.NetTx
+			agg.cpu += cpuVal
+			agg.memUsed += max(int64(0), st.MemUsage)
+			agg.memLimit += max(int64(0), st.MemLimit)
+			agg.netRx += max(int64(0), st.NetRx)
+			agg.netTx += max(int64(0), st.NetTx)
 		}
 	}
 

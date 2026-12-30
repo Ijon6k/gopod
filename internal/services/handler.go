@@ -62,6 +62,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/services/{id}/journal", h.middleware.RequireAuth(h.handleGetJournal))
 	mux.HandleFunc("POST /api/services/{id}/quadlet/validate", h.middleware.RequireAuth(h.handleValidateQuadlet))
 	mux.HandleFunc("POST /api/services/{id}/quadlet/preview", h.middleware.RequireAuth(h.handleQuadletPreview))
+	mux.HandleFunc("GET /api/services/{id}/quadlet/status", h.middleware.RequireAuth(h.handleQuadletStatus))
+	mux.HandleFunc("POST /api/services/{id}/quadlet/control", h.middleware.RequireAuth(h.handleQuadletControl))
 	mux.HandleFunc("POST /api/quadlet/validate", h.middleware.RequireAdmin(h.handleValidateQuadletGlobal))
 	mux.HandleFunc("POST /api/services/{id}/quadlet/demote", h.middleware.RequireAuth(h.handleDemoteQuadlet))
 	mux.HandleFunc("POST /api/services/{id}/group-pod", h.middleware.RequireAuth(h.handleGroupIntoPod))

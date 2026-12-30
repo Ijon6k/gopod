@@ -26,6 +26,9 @@ func RedactService(s Service) Service {
 	out.HasWebhookSecret = s.HasWebhookSecret || s.WebhookSecret != "" || s.WebhookSecretError
 	out.WebhookSecret = ""
 	out.EnvVars = RedactEnvVars(s.EnvVars)
+	if out.QuadletConfig != "" {
+		out.QuadletConfig = RedactQuadletConfig(out.QuadletConfig, SecretEnvKeySet(s))
+	}
 	return out
 }
 
@@ -68,4 +71,126 @@ func SecretEnvKeySet(s Service) map[string]bool {
 		}
 	}
 	return set
+}
+
+// isLikelySecretEnvKey reports whether an inline Quadlet Environment= key name
+// looks sensitive (password, secret, token, api key, etc.).
+func isLikelySecretEnvKey(key string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(key))
+	if upper == "" {
+		return false
+	}
+	for _, tok := range []string{
+		"SECRET", "PASSWORD", "PASSWD", "TOKEN", "API_KEY", "APIKEY",
+		"PRIVATE_KEY", "ACCESS_KEY", "AUTH", "CREDENTIAL", "DSN", "DATABASE_URL",
+	} {
+		if strings.Contains(upper, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+// RedactQuadletConfig masks sensitive inline Environment= values in a Quadlet
+// INI string so API GET responses never leak secrets in plain text.
+func RedactQuadletConfig(raw string, secretKeys map[string]bool) string {
+	if strings.TrimSpace(raw) == "" {
+		return raw
+	}
+	lines := strings.Split(raw, "\n")
+	changed := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(strings.ToLower(trimmed), "environment=") {
+			continue
+		}
+		eqIdx := strings.Index(line, "=")
+		if eqIdx < 0 {
+			continue
+		}
+		prefix := line[:eqIdx+1]
+		rawVal := strings.TrimSpace(line[eqIdx+1:])
+		quote := ""
+		unquoted := rawVal
+		if len(rawVal) >= 2 && ((rawVal[0] == '"' && rawVal[len(rawVal)-1] == '"') || (rawVal[0] == '\'' && rawVal[len(rawVal)-1] == '\'')) {
+			quote = rawVal[:1]
+			unquoted = rawVal[1 : len(rawVal)-1]
+		}
+		kv := strings.SplitN(unquoted, "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		envKey := strings.TrimSpace(kv[0])
+		envVal := kv[1]
+		if envVal == "" || envVal == EnvSecretMask {
+			continue
+		}
+		if secretKeys[envKey] || isLikelySecretEnvKey(envKey) {
+			lines[i] = prefix + quote + envKey + "=" + EnvSecretMask + quote
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	return strings.Join(lines, "\n")
+}
+
+// RestoreRedactedQuadletConfig replaces EnvSecretMask sentinels in incoming
+// QuadletConfig Environment= lines with the original stored values from existing.
+func RestoreRedactedQuadletConfig(incoming, existing string) string {
+	if !strings.Contains(incoming, EnvSecretMask) || strings.TrimSpace(existing) == "" {
+		return incoming
+	}
+	existingEnv := map[string]string{}
+	for _, line := range strings.Split(existing, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(strings.ToLower(trimmed), "environment=") {
+			continue
+		}
+		rawVal := strings.TrimSpace(trimmed[len("environment="):])
+		unquoted := strings.Trim(rawVal, "\"'")
+		kv := strings.SplitN(unquoted, "=", 2)
+		if len(kv) == 2 {
+			existingEnv[strings.TrimSpace(kv[0])] = kv[1]
+		}
+	}
+	if len(existingEnv) == 0 {
+		return incoming
+	}
+	lines := strings.Split(incoming, "\n")
+	changed := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(strings.ToLower(trimmed), "environment=") {
+			continue
+		}
+		eqIdx := strings.Index(line, "=")
+		if eqIdx < 0 {
+			continue
+		}
+		prefix := line[:eqIdx+1]
+		rawVal := strings.TrimSpace(line[eqIdx+1:])
+		quote := ""
+		unquoted := rawVal
+		if len(rawVal) >= 2 && ((rawVal[0] == '"' && rawVal[len(rawVal)-1] == '"') || (rawVal[0] == '\'' && rawVal[len(rawVal)-1] == '\'')) {
+			quote = rawVal[:1]
+			unquoted = rawVal[1 : len(rawVal)-1]
+		}
+		kv := strings.SplitN(unquoted, "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		envKey := strings.TrimSpace(kv[0])
+		if kv[1] == EnvSecretMask {
+			if orig, ok := existingEnv[envKey]; ok {
+				lines[i] = prefix + quote + envKey + "=" + orig + quote
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return incoming
+	}
+	return strings.Join(lines, "\n")
 }

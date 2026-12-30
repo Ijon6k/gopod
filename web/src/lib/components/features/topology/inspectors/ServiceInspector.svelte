@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { Button, Badge } from 'kumo-svelte';
+	import { Badge } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { StatusBadge, CopyButton } from '$lib/components/ui';
 	import { Cpu, Database, Cube, FileText, ArrowRight, Terminal } from 'phosphor-svelte';
 	import type { Service, Domain } from '$lib/types';

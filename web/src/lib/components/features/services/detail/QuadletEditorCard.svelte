@@ -3,7 +3,8 @@
 	import { dataStore } from '$lib/data';
 	import { CodeEditor } from '$lib/components/ui';
 	import { CopyButton } from '$lib/components/ui';
-	import { LayerCard, Button, Banner, useKumoToastManager } from 'kumo-svelte';
+	import { LayerCard, Banner, useKumoToastManager } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import {
 		FileText,
@@ -13,11 +14,17 @@
 		Plus,
 		FileCode,
 		WarningCircle,
-		Info
+		Info,
+		Eye,
+		EyeSlash
 	} from 'phosphor-svelte';
 
 	import { QUADLET_TEMPLATES, type QuadletTemplate } from '../manifests/quadlet-templates';
 	import { getDefaultQuadletConfig } from '../manifests/defaults';
+	import {
+		hasSensitiveQuadletInlineEnv,
+		maskQuadletRawSecrets
+	} from '$lib/parsers/quadlet-secrets';
 
 	interface Props {
 		service: Service;
@@ -30,6 +37,11 @@
 	let providerTab = $state<'raw' | 'templates'>('raw');
 	let quadletConfig = $state('');
 	let saveStatus = $state<'idle' | 'saving' | 'saved'>('idle');
+	let maskSecrets = $state(true);
+	let hasInlineSecrets = $derived(hasSensitiveQuadletInlineEnv(quadletConfig));
+	let displayedQuadletConfig = $derived(
+		maskSecrets && hasInlineSecrets ? maskQuadletRawSecrets(quadletConfig) : quadletConfig
+	);
 
 	let lastLoadedServiceId = $state<string | null>(null);
 
@@ -292,6 +304,22 @@
 					/>
 				</div>
 				<div class="flex items-center gap-3">
+					{#if hasInlineSecrets}
+						<Button
+							variant="secondary"
+							size="xs"
+							onclick={() => (maskSecrets = !maskSecrets)}
+							class="gap-1.5"
+						>
+							{#if maskSecrets}
+								<Eye size={13} />
+								<span>Reveal secrets</span>
+							{:else}
+								<EyeSlash size={13} />
+								<span>Mask secrets</span>
+							{/if}
+						</Button>
+					{/if}
 					<div class="flex items-center gap-1.5 text-kumo-subtle">
 						<span class="shrink-0">Supervise:</span>
 						<code class="rounded bg-black/30 px-1 py-0.5 text-[11px] text-[var(--accent)]">
@@ -313,8 +341,23 @@
 
 			<!-- Monospace Code Editor -->
 			<div class="overflow-hidden rounded-md border border-[var(--border)] shadow-inner">
-				<CodeEditor bind:value={quadletConfig} language="quadlet" height="auto" />
+				{#if maskSecrets && hasInlineSecrets}
+					<CodeEditor
+						value={displayedQuadletConfig}
+						language="quadlet"
+						height="auto"
+						readOnly={true}
+					/>
+				{:else}
+					<CodeEditor bind:value={quadletConfig} language="quadlet" height="auto" />
+				{/if}
 			</div>
+			{#if maskSecrets && hasInlineSecrets}
+				<p class="m-0 text-[11px] text-[var(--text-tertiary)]">
+					Sensitive inline <code class="font-mono">Environment=</code> values are masked. Click
+					<strong>Reveal secrets</strong> to edit Raw INI directly.
+				</p>
+			{/if}
 		</div>
 
 		<!-- Card Footer (1 Explicit Save Button per Card) -->

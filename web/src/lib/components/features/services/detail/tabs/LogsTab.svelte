@@ -25,12 +25,19 @@
 
 	interface Props {
 		service: Service;
+		initialSource?: 'container' | 'journal';
 	}
 
-	let { service }: Props = $props();
+	let { service, initialSource = 'container' }: Props = $props();
 
 	let selectedContainer = $state<string>('all');
 	let logSource = $state<'container' | 'journal'>('container');
+
+	$effect(() => {
+		if (initialSource === 'journal') {
+			logSource = 'journal';
+		}
+	});
 	let searchQuery = $state('');
 	let selectedLevel = $state<'ALL' | LogLevel>('ALL');
 	let follow = $state(true);
@@ -73,7 +80,7 @@
 			);
 		}
 
-		return dataStore.containers.filter(
+		const matched = dataStore.containers.filter(
 			(c) =>
 				!c.name.endsWith('-infra') &&
 				(c.serviceId === service.id ||
@@ -85,6 +92,12 @@
 							c.labels['io.podman.compose.project'] === service.name ||
 							c.labels['io.gopod.service'] === service.id)))
 		);
+		return matched.sort((a, b) => {
+			const aRun = a.status === 'running' ? 0 : 1;
+			const bRun = b.status === 'running' ? 0 : 1;
+			if (aRun !== bRun) return aRun - bRun;
+			return a.name.localeCompare(b.name);
+		});
 	});
 
 	let containerOptions = $derived.by(() => {
@@ -95,8 +108,10 @@
 				cleanService &&
 				cleanService !== c.name &&
 				!c.name.toLowerCase().includes(cleanService.toLowerCase());
+			const baseLabel = showSuffix ? `${c.name} (${cleanService})` : c.name;
+			const statusSuffix = c.status !== 'running' ? ' (stopped)' : '';
 			opts.push({
-				label: showSuffix ? `${c.name} (${cleanService})` : c.name,
+				label: `${baseLabel}${statusSuffix}`,
 				value: c.id || c.name
 			});
 		}

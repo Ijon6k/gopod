@@ -3,10 +3,12 @@ package quadlet
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,6 +23,7 @@ type ParsedQuadlet struct {
 	Port                 int
 	Volumes              []string
 	Env                  map[string]string
+	EnvironmentFiles     []string
 	Network              string
 	RestartPolicy        string
 	UserNS               string
@@ -133,6 +136,10 @@ func ParseQuadlet(content string) ParsedQuadlet {
 				envParts := strings.SplitN(val, "=", 2)
 				if len(envParts) == 2 {
 					p.Env[envParts[0]] = envParts[1]
+				}
+			case strings.EqualFold(key, "EnvironmentFile"):
+				if val != "" {
+					p.EnvironmentFiles = append(p.EnvironmentFiles, val)
 				}
 			case strings.EqualFold(key, "UserNS"):
 				p.UserNS = val
@@ -291,31 +298,46 @@ func QuadletBinary() string {
 	return ""
 }
 
+// ValidateQuadletFiles runs official podman quadlet dryrun validation in an isolated directory.
 func ValidateQuadletFiles(files map[string]string) (bool, string, error) {
+	valid, out, _, err := ValidateQuadletFilesWithMode(files)
+	return valid, out, err
+}
+
+// ValidateQuadletFilesWithMode validates Quadlet unit files using strict AST
+// checks followed by the host quadlet -dryrun binary when available.
+// mode is "binary" when quadlet -dryrun executed, or "ast" when only AST checks ran.
+func ValidateQuadletFilesWithMode(files map[string]string) (bool, string, string, error) {
 	if len(files) == 0 {
-		return false, "", fmt.Errorf("no Quadlet unit files provided")
+		return false, "", "ast", fmt.Errorf("no Quadlet unit files provided")
 	}
 
-	// 1. Structural AST validation
+	// 1. Structural & semantic AST validation
 	for fileName, content := range files {
 		trimmed := strings.TrimSpace(content)
 		if !strings.Contains(trimmed, "[Unit]") {
-			return false, "", fmt.Errorf("unit file '%s' is missing [Unit] section", fileName)
+			return false, "", "ast", fmt.Errorf("unit file '%s' is missing [Unit] section", fileName)
+		}
+		if err := validateUnitDirectivesAST(fileName, trimmed); err != nil {
+			return false, "", "ast", err
 		}
 		if strings.HasSuffix(fileName, ".pod") {
 			if !strings.Contains(trimmed, "[Pod]") {
-				return false, "", fmt.Errorf("pod unit file '%s' is missing [Pod] section", fileName)
+				return false, "", "ast", fmt.Errorf("pod unit file '%s' is missing [Pod] section", fileName)
 			}
 		} else if strings.HasSuffix(fileName, ".container") {
 			if !strings.Contains(trimmed, "[Container]") {
-				return false, "", fmt.Errorf("container unit file '%s' is missing [Container] section", fileName)
+				return false, "", "ast", fmt.Errorf("container unit file '%s' is missing [Container] section", fileName)
 			}
 			parsed := ParseQuadlet(trimmed)
 			if parsed.Image == "" {
-				return false, "", fmt.Errorf("container unit file '%s' is missing Image= directive", fileName)
+				return false, "", "ast", fmt.Errorf("container unit file '%s' is missing Image= directive", fileName)
+			}
+			if containsUnexpandedVar(parsed.Image) {
+				return false, "", "ast", fmt.Errorf("container unit file '%s' has unexpanded variable in Image=%q", fileName, parsed.Image)
 			}
 			if err := ValidateContainerImage(parsed.Image); err != nil {
-				return false, "", fmt.Errorf("container unit file '%s' has invalid image '%s': %w", fileName, parsed.Image, err)
+				return false, "", "ast", fmt.Errorf("container unit file '%s' has invalid image '%s': %w", fileName, parsed.Image, err)
 			}
 		}
 	}
@@ -323,23 +345,24 @@ func ValidateQuadletFiles(files map[string]string) (bool, string, error) {
 	// 2. Binary dry-run validator if available
 	quadletBin := QuadletBinary()
 	if quadletBin == "" {
-		return true, "Syntax valid (AST verified). Quadlet dryrun binary not present.", nil
+		return true, "Syntax valid (AST verified; host quadlet binary unavailable for full dry-run).", "ast", nil
 	}
 
 	tempDir, err := os.MkdirTemp("", "gopod-quadlet-val-*")
 	if err != nil {
-		return true, "Syntax valid (AST)", nil
+		return true, "Syntax valid (AST verified; could not allocate temp dry-run directory).", "ast", nil
 	}
 	defer os.RemoveAll(tempDir)
+	_ = os.Chmod(tempDir, 0700)
 
 	unitDir := filepath.Join(tempDir, "units")
 	outDir := filepath.Join(tempDir, "out")
-	_ = os.MkdirAll(unitDir, 0755)
-	_ = os.MkdirAll(outDir, 0755)
+	_ = os.MkdirAll(unitDir, 0700)
+	_ = os.MkdirAll(outDir, 0700)
 
 	for fname, content := range files {
 		base := filepath.Base(fname)
-		_ = os.WriteFile(filepath.Join(unitDir, base), []byte(content), 0644)
+		_ = os.WriteFile(filepath.Join(unitDir, base), []byte(content), 0600)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -351,13 +374,165 @@ func ValidateQuadletFiles(files map[string]string) (bool, string, error) {
 	outStr := string(out)
 
 	if err != nil {
-		return false, outStr, fmt.Errorf("quadlet dryrun error: %s", strings.TrimSpace(outStr))
+		return false, outStr, "binary", fmt.Errorf("quadlet dryrun error: %s", strings.TrimSpace(outStr))
 	}
 	if strings.Contains(outStr, "converting") && strings.Contains(outStr, "error") {
-		return false, outStr, fmt.Errorf("quadlet conversion failed: %s", strings.TrimSpace(outStr))
+		return false, outStr, "binary", fmt.Errorf("quadlet conversion failed: %s", strings.TrimSpace(outStr))
 	}
 
-	return true, strings.TrimSpace(outStr), nil
+	return true, strings.TrimSpace(outStr), "binary", nil
+}
+
+func containsUnexpandedVar(v string) bool {
+	idx := strings.Index(v, "${")
+	if idx < 0 {
+		return false
+	}
+	return strings.Index(v[idx+2:], "}") >= 0
+}
+
+func validateUnitDirectivesAST(fileName, content string) error {
+	section := ""
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			section = strings.ToLower(trimmed)
+			continue
+		}
+		if section != "[container]" && section != "[pod]" {
+			continue
+		}
+		parts := strings.SplitN(trimmed, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(parts[0]))
+		val := strings.Trim(strings.TrimSpace(parts[1]), "\"'")
+		switch key {
+		case "image":
+			if containsUnexpandedVar(val) {
+				return fmt.Errorf("unit file '%s' has unexpanded variable in Image=%q", fileName, val)
+			}
+		case "publishport", "port":
+			if containsUnexpandedVar(val) {
+				return fmt.Errorf("unit file '%s' has unexpanded variable in PublishPort=%q", fileName, val)
+			}
+			if err := validateQuadletPublishPort(val); err != nil {
+				return fmt.Errorf("unit file '%s' has invalid PublishPort=%q: %w", fileName, val, err)
+			}
+		case "volume":
+			if containsUnexpandedVar(val) {
+				return fmt.Errorf("unit file '%s' has unexpanded variable in Volume=%q", fileName, val)
+			}
+			if err := validateQuadletVolume(val); err != nil {
+				return fmt.Errorf("unit file '%s' has invalid Volume=%q: %w", fileName, val, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateQuadletVolume(val string) error {
+	raw := strings.TrimSpace(val)
+	if raw == "" {
+		return fmt.Errorf("volume specification cannot be empty")
+	}
+	parts := strings.Split(raw, ":")
+	if len(parts) > 3 {
+		return fmt.Errorf("too many colon-separated segments (%d); expected source:destination[:options]", len(parts))
+	}
+	src := strings.TrimSpace(parts[0])
+	if src == "." || src == ".." || strings.HasPrefix(src, "./") || strings.HasPrefix(src, "../") {
+		return fmt.Errorf("relative bind mount %q is not supported by systemd Quadlet; use a named volume or an absolute host path", src)
+	}
+	if len(parts) == 3 {
+		hasLowerZ := false
+		hasUpperZ := false
+		for _, opt := range strings.Split(parts[2], ",") {
+			o := strings.TrimSpace(opt)
+			if o == "z" {
+				hasLowerZ = true
+			} else if o == "Z" {
+				hasUpperZ = true
+			}
+		}
+		if hasLowerZ && hasUpperZ {
+			return fmt.Errorf("conflicting SELinux volume options 'z' and 'Z' cannot be combined")
+		}
+	}
+	return nil
+}
+
+func validateQuadletPublishPort(val string) error {
+	raw := strings.TrimSpace(val)
+	if raw == "" {
+		return fmt.Errorf("port mapping cannot be empty")
+	}
+	// Strip optional /tcp or /udp suffix
+	if slash := strings.LastIndex(raw, "/"); slash >= 0 {
+		proto := strings.ToLower(strings.TrimSpace(raw[slash+1:]))
+		if proto != "tcp" && proto != "udp" && proto != "sctp" {
+			return fmt.Errorf("unsupported port protocol %q", proto)
+		}
+		raw = raw[:slash]
+	}
+	// Handle IPv6 bracketed prefix [::1]:8080:80
+	if strings.HasPrefix(raw, "[") {
+		end := strings.Index(raw, "]")
+		if end < 0 {
+			return fmt.Errorf("unterminated IPv6 address")
+		}
+		ipStr := raw[1:end]
+		if net.ParseIP(ipStr) == nil {
+			return fmt.Errorf("invalid IPv6 bind address %q", ipStr)
+		}
+		rest := strings.TrimPrefix(raw[end+1:], ":")
+		raw = rest
+	}
+	parts := strings.Split(raw, ":")
+	switch len(parts) {
+	case 1:
+		return validatePortToken(parts[0])
+	case 2:
+		if err := validatePortToken(parts[0]); err != nil {
+			return err
+		}
+		return validatePortToken(parts[1])
+	case 3:
+		if parts[0] != "" && net.ParseIP(parts[0]) == nil {
+			return fmt.Errorf("invalid bind IP %q", parts[0])
+		}
+		if err := validatePortToken(parts[1]); err != nil {
+			return err
+		}
+		return validatePortToken(parts[2])
+	default:
+		return fmt.Errorf("expected [ip:]hostPort:containerPort[/proto]")
+	}
+}
+
+func validatePortToken(tok string) error {
+	tok = strings.TrimSpace(tok)
+	if tok == "" {
+		return fmt.Errorf("empty port number")
+	}
+	if strings.Contains(tok, "-") {
+		bounds := strings.SplitN(tok, "-", 2)
+		p1, err1 := strconv.Atoi(bounds[0])
+		p2, err2 := strconv.Atoi(bounds[1])
+		if err1 != nil || err2 != nil || p1 < 1 || p1 > 65535 || p2 < 1 || p2 > 65535 || p1 > p2 {
+			return fmt.Errorf("invalid port range %q", tok)
+		}
+		return nil
+	}
+	p, err := strconv.Atoi(tok)
+	if err != nil || p < 1 || p > 65535 {
+		return fmt.Errorf("invalid port number %q", tok)
+	}
+	return nil
 }
 
 // CheckSystemdLinger checks if systemd lingering is enabled for user session persistence.

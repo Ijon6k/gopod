@@ -11,15 +11,16 @@ import (
 type ParsedQuadlet = quadlet.ParsedQuadlet
 
 var (
-	ValidateContainerImage = quadlet.ValidateContainerImage
-	ParseQuadlet           = quadlet.ParseQuadlet
-	SanitizeQuadletSlug    = quadlet.SanitizeQuadletSlug
-	SplitQuadletUnits      = quadlet.SplitQuadletUnits
-	ValidateQuadletFiles   = quadlet.ValidateQuadletFiles
-	CheckSystemdLinger     = quadlet.CheckSystemdLinger
-	extractDirective       = quadlet.ExtractDirective
-	quadletBinary          = quadlet.QuadletBinary
-	writeFileAtomic        = quadlet.WriteFileAtomic
+	ValidateContainerImage       = quadlet.ValidateContainerImage
+	ParseQuadlet                 = quadlet.ParseQuadlet
+	SanitizeQuadletSlug          = quadlet.SanitizeQuadletSlug
+	SplitQuadletUnits            = quadlet.SplitQuadletUnits
+	ValidateQuadletFiles         = quadlet.ValidateQuadletFiles
+	ValidateQuadletFilesWithMode = quadlet.ValidateQuadletFilesWithMode
+	CheckSystemdLinger           = quadlet.CheckSystemdLinger
+	extractDirective             = quadlet.ExtractDirective
+	quadletBinary                = quadlet.QuadletBinary
+	writeFileAtomic              = quadlet.WriteFileAtomic
 )
 
 // QuadletUnitName produces a consistent, sanitized systemd unit name for a service.

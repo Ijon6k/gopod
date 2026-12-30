@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Modal, Input, CopyButton, DatabaseIcon } from '$lib/components/ui';
-	import { Button } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { untrack } from 'svelte';
 	import { dataStore } from '$lib/data';
 	import type { Service } from '$lib/types';

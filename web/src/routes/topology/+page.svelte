@@ -34,7 +34,8 @@
 		CaretLeft
 	} from 'phosphor-svelte';
 	import { onMount, untrack } from 'svelte';
-	import { Button, Badge, DropdownMenu } from 'kumo-svelte';
+	import { Badge, DropdownMenu } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 
 	// Query param support (e.g., /topology?project=aerochat)
 	let initialProject = page.url.searchParams.get('project');

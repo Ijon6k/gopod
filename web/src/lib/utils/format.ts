@@ -51,7 +51,10 @@ export function parseNetToMb(netStr: string): number {
  * Format CPU percentage to one decimal place.
  */
 export function formatCpu(value: number): string {
-	return `${(value || 0).toFixed(1)}%`;
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+		return '0.0%';
+	}
+	return `${value.toFixed(1)}%`;
 }
 
 /**
@@ -115,8 +118,9 @@ export function formatRateBps(bps: number): string {
  * Compute semantic background color token for CPU consumption.
  */
 export function getCpuColor(cpu: number): string {
-	if (cpu >= 5.0) return 'bg-[var(--status-red)]';
-	if (cpu >= 2.0) return 'bg-[var(--status-amber)]';
+	if (!Number.isFinite(cpu) || cpu <= 0) return 'bg-[var(--accent)]';
+	if (cpu >= 80.0) return 'bg-[var(--status-red)]';
+	if (cpu >= 50.0) return 'bg-[var(--status-amber)]';
 	return 'bg-[var(--accent)]';
 }
 

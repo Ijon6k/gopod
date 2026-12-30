@@ -223,7 +223,34 @@ func busUnitState(ctx context.Context, unit string) (loaded bool, st SystemdUnit
 	st.LoadState = getProp("org.freedesktop.systemd1.Unit", "LoadState")
 	st.ActiveState = getProp("org.freedesktop.systemd1.Unit", "ActiveState")
 	st.SubState = getProp("org.freedesktop.systemd1.Unit", "SubState")
-	st.Result = getProp("org.freedesktop.systemd1.Unit", "Result")
+	if v, err := unitObj.GetProperty("org.freedesktop.systemd1.Unit.LoadError"); err == nil {
+		if pair, ok := v.Value().([]interface{}); ok && len(pair) >= 2 {
+			errName, _ := pair[0].(string)
+			errMsg, _ := pair[1].(string)
+			if errMsg != "" {
+				st.LoadError = errMsg
+			} else if errName != "" {
+				st.LoadError = errName
+			}
+		}
+	}
+	st.Result = getProp("org.freedesktop.systemd1.Service", "Result")
+	if v, err := unitObj.GetProperty("org.freedesktop.systemd1.Service.ExecMainStatus"); err == nil {
+		switch n := v.Value().(type) {
+		case int32:
+			st.ExecMainStatus = int(n)
+		case uint32:
+			st.ExecMainStatus = int(n)
+		}
+	}
+	if v, err := unitObj.GetProperty("org.freedesktop.systemd1.Service.ExecMainCode"); err == nil {
+		switch n := v.Value().(type) {
+		case int32:
+			st.ExecMainCode = int(n)
+		case uint32:
+			st.ExecMainCode = int(n)
+		}
+	}
 	if v, err := unitObj.GetProperty("org.freedesktop.systemd1.Service.NRestarts"); err == nil {
 		switch n := v.Value().(type) {
 		case uint32:

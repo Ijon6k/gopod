@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Copy, Check } from 'phosphor-svelte';
-	import { Button } from 'kumo-svelte';
+	import Button from './Button.svelte';
 	import { copyTextSync, copyToClipboard } from '$lib/utils/clipboard';
 
 	export type CopyButtonVariant = 'icon' | 'inline' | 'button' | 'ghost' | 'chip';

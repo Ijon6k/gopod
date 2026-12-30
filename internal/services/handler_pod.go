@@ -30,10 +30,11 @@ func (h *Handler) handleValidateQuadlet(w http.ResponseWriter, r *http.Request) 
 		content = svc.QuadletConfig
 	}
 
-	valid, out, err := h.service.ValidateQuadlet(r.Context(), content, req.Files)
+	valid, out, mode, err := h.service.ValidateQuadletWithMode(r.Context(), content, req.Files)
 	resp := map[string]interface{}{
-		"valid":  valid,
-		"output": out,
+		"valid":      valid,
+		"output":     out,
+		"dryRunMode": mode,
 	}
 	if err != nil {
 		resp["error"] = err.Error()
@@ -48,20 +49,57 @@ func (h *Handler) handleQuadletPreview(w http.ResponseWriter, r *http.Request) {
 	if !h.ensureServicePermission(w, r, id, auth.PermissionRevealSecrets) {
 		return
 	}
-	files, valid, dryrun, verr := h.service.PreviewQuadlet(r.Context(), id)
+	files, valid, dryrun, mode, verr := h.service.PreviewQuadletWithMode(r.Context(), id)
 	if files == nil && verr != nil {
 		httputil.WriteError(w, http.StatusBadRequest, verr.Error())
 		return
 	}
 	resp := map[string]interface{}{
-		"files":  files,
-		"valid":  valid,
-		"dryrun": dryrun,
+		"files":      files,
+		"valid":      valid,
+		"dryrun":     dryrun,
+		"dryRunMode": mode,
 	}
 	if verr != nil {
 		resp["error"] = verr.Error()
 	}
 	httputil.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (h *Handler) handleQuadletStatus(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := h.ensureServiceAccess(w, r, id); !ok {
+		return
+	}
+	detail, err := h.service.GetQuadletStatus(r.Context(), id)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, detail)
+}
+
+func (h *Handler) handleQuadletControl(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !h.ensureServicePermission(w, r, id, auth.PermissionDeployServices) {
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := httputil.DecodeJSONBody(w, r, &req, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	detail, err := h.service.ControlQuadlet(r.Context(), id, req.Action)
+	if err != nil {
+		httputil.WriteJSON(w, http.StatusBadRequest, map[string]interface{}{
+			"error":  err.Error(),
+			"status": detail,
+		})
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, detail)
 }
 
 func (h *Handler) handleValidateQuadletGlobal(w http.ResponseWriter, r *http.Request) {
@@ -73,10 +111,11 @@ func (h *Handler) handleValidateQuadletGlobal(w http.ResponseWriter, r *http.Req
 		httputil.WriteDecodeError(w, err)
 		return
 	}
-	valid, out, err := h.service.ValidateQuadlet(r.Context(), req.Content, req.Files)
+	valid, out, mode, err := h.service.ValidateQuadletWithMode(r.Context(), req.Content, req.Files)
 	resp := map[string]interface{}{
-		"valid":  valid,
-		"output": out,
+		"valid":      valid,
+		"output":     out,
+		"dryRunMode": mode,
 	}
 	if err != nil {
 		resp["error"] = err.Error()

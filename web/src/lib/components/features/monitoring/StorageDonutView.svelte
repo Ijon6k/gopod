@@ -30,7 +30,7 @@
 			backgroundColor: isDark ? '#18181b' : '#ffffff',
 			borderColor: isDark ? '#27272a' : '#e4e4e7',
 			textStyle: { color: isDark ? '#f4f4f5' : '#18181b', fontSize: 12 },
-			formatter: (params: any) => {
+			dangerousHtmlFormatter: (params: any) => {
 				const cat = storageCategories.find(
 					(c) => c.name.toLowerCase() === params.name.toLowerCase()
 				);
@@ -61,7 +61,7 @@
 					scaleSize: 4
 				},
 				data: storageCategories.map((c) => ({
-					value: c.sizeGB || 0,
+					value: Number(Math.max(0, c.sizeGB || 0).toFixed(2)),
 					name: c.name,
 					itemStyle: { color: c.hexColor }
 				}))
@@ -141,7 +141,7 @@
 					<Button
 						variant="secondary"
 						size="xs"
-						disabled={pruningTarget !== null || cat.rawReclaimable === 0}
+						disabled={pruningTarget !== null || cat.rawReclaimable <= 0}
 						onclick={() => onpruneCategory(cat.id as 'images' | 'containers' | 'volumes')}
 						aria-label={`Prune unreferenced ${cat.viewLabel}`}
 					>

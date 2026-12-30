@@ -1,9 +1,12 @@
 <script lang="ts">
 	import type { Service } from '$lib/types';
+	import type { QuadletSupervisionDetail } from '$lib/api/services/types';
 	import { api } from '$lib/api';
 	import { dataStore } from '$lib/data';
 	import { untrack } from 'svelte';
-	import { Button, Banner, LayerCard, useKumoToastManager } from 'kumo-svelte';
+	import { Badge, Banner, LayerCard, useKumoToastManager } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import {
 		Table,
@@ -13,7 +16,11 @@
 		ShieldCheck,
 		Lightning,
 		ArrowsClockwise,
-		WarningCircle
+		WarningCircle,
+		Play,
+		Stop,
+		ArrowCounterClockwise,
+		TerminalWindow
 	} from 'phosphor-svelte';
 	import QuadletEditorCard from '../QuadletEditorCard.svelte';
 	import QuadletUnitCard from '../QuadletUnitCard.svelte';
@@ -23,9 +30,10 @@
 
 	interface Props {
 		service: Service;
+		onNavigateLogs?: (source: 'container' | 'journal') => void;
 	}
 
-	let { service }: Props = $props();
+	let { service, onNavigateLogs }: Props = $props();
 
 	const toast = useKumoToastManager();
 
@@ -44,8 +52,125 @@
 	let previewError = $state('');
 	let files = $state<Record<string, string>>({});
 	let isValidating = $state(false);
-	let validateResult = $state<{ valid: boolean; output: string; error?: string } | null>(null);
+	let validateResult = $state<{
+		valid: boolean;
+		output: string;
+		dryRunMode?: 'binary' | 'ast';
+		error?: string;
+	} | null>(null);
 	let isSaving = $state(false);
+
+	// ── Systemd Supervision Status Bar state ────────────────────────────────
+	let supervision = $state<QuadletSupervisionDetail | null>(null);
+	let isLoadingStatus = $state(false);
+	let controllingAction = $state<'start' | 'stop' | 'restart' | 'daemon-reload' | null>(null);
+	let isDemoteDialogOpen = $state(false);
+	let isDemoting = $state(false);
+
+	let revertTargetLabel = $derived.by(() => {
+		if (service.sourceType === 'database') return 'Database (Podman)';
+		if (
+			service.sourceType === 'compose' ||
+			Boolean(service.composeYaml?.trim()) ||
+			Boolean(service.composePath?.trim())
+		) {
+			return 'Compose';
+		}
+		if (service.sourceType === 'kubernetes' || Boolean(service.k8sYaml?.trim())) {
+			return 'Kubernetes Pod';
+		}
+		if (service.sourceType === 'pod' || service.inPod) return 'Pod';
+		if (
+			service.sourceType === 'git' ||
+			Boolean(service.githubRepo?.trim()) ||
+			Boolean(service.source?.trim())
+		) {
+			return 'Application (Podman)';
+		}
+		return 'Podman Container';
+	});
+
+	let supervisionBadgeText = $derived.by(() => {
+		if (!supervision) return 'Checking systemd…';
+		if (!supervision.hasUserManager) return 'Unsupervised (fallback-direct)';
+		if (supervision.activeState) {
+			return supervision.subState
+				? `${supervision.activeState} (${supervision.subState})`
+				: supervision.activeState;
+		}
+		return supervision.active ? 'active (running)' : 'inactive';
+	});
+
+	let supervisionStateColor = $derived.by(() => {
+		if (!supervision || !supervision.hasUserManager) return 'text-[var(--status-amber)]';
+		if (supervision.activeState === 'active') return 'text-[var(--status-green)]';
+		if (supervision.activeState === 'failed') return 'text-[var(--status-red)]';
+		if (supervision.activeState === 'activating' || supervision.activeState === 'reloading') {
+			return 'text-[var(--status-amber)]';
+		}
+		return 'text-[var(--text-secondary)]';
+	});
+
+	async function loadSupervisionStatus() {
+		if (!isQuadletManaged) return;
+		isLoadingStatus = true;
+		try {
+			supervision = await api.services.getQuadletStatus(service.id);
+		} catch {
+			// Keep previous snapshot if transient error
+		} finally {
+			isLoadingStatus = false;
+		}
+	}
+
+	async function handleSystemdControl(action: 'start' | 'stop' | 'restart' | 'daemon-reload') {
+		controllingAction = action;
+		try {
+			supervision = await api.services.controlQuadlet(service.id, action);
+			await dataStore.refreshRuntime().catch(() => {});
+			toast.add({
+				title: `Systemd ${action} completed`,
+				description: supervision.unitService
+					? `${supervision.unitService}: ${supervision.activeState || 'updated'}`
+					: 'Systemd user daemon updated.',
+				variant: 'success'
+			});
+		} catch (err: any) {
+			await loadSupervisionStatus();
+			toast.add(
+				errorToastOptions(
+					`Systemd ${action} failed`,
+					err?.response?.data?.error || err?.message || `Could not run systemctl --user ${action}`
+				)
+			);
+		} finally {
+			controllingAction = null;
+		}
+	}
+
+	async function handleConfirmDemote() {
+		isDemoting = true;
+		try {
+			await api.services.demoteQuadlet(service.id);
+			isDemoteDialogOpen = false;
+			await Promise.allSettled([dataStore.fetchInitialData(0), dataStore.refreshRuntime()]);
+			toast.add({
+				title: `Reverted to ${revertTargetLabel}`,
+				description:
+					'Quadlet units were removed and the service was restored in-place with all metadata intact.',
+				variant: 'success'
+			});
+		} catch (err: any) {
+			toast.add(
+				errorToastOptions(
+					'Revert failed',
+					err?.response?.data?.error || err?.message || 'Could not revert service from Quadlet'
+				)
+			);
+		} finally {
+			isDemoting = false;
+		}
+	}
 
 	let units = $derived(splitQuadletText(toBundle(files)));
 
@@ -90,6 +215,7 @@
 		loadedFor = service.id;
 		untrack(() => {
 			loadPreview();
+			loadSupervisionStatus();
 		});
 	});
 
@@ -107,12 +233,17 @@
 		validateResult = null;
 		try {
 			const res = await api.services.validateQuadlet(service.id, { files: { ...files } });
-			validateResult = { valid: res.valid, output: res.output, error: res.error };
+			validateResult = {
+				valid: res.valid,
+				output: res.output,
+				dryRunMode: res.dryRunMode,
+				error: res.error
+			};
+			const modeLabel = res.dryRunMode === 'binary' ? 'quadlet -dryrun' : 'AST syntax validator';
 			toast.add({
-				title: res.valid ? 'Dry-run passed' : 'Dry-run failed',
+				title: res.valid ? 'Validation passed' : 'Validation failed',
 				description:
-					res.error ||
-					(res.valid ? 'Every unit passed quadlet -dryrun' : 'See the generator output'),
+					res.error || (res.valid ? `Every unit passed ${modeLabel}` : 'See the validation output'),
 				variant: res.valid ? 'success' : 'error'
 			});
 		} catch (err: any) {
@@ -168,13 +299,16 @@
 			const firstKey = Object.keys(promoFiles)[0] || '';
 			activePromoTab = firstKey;
 			promoCode = promoFiles[firstKey] || '';
+			const isBinary = res.dryRunMode === 'binary';
 			validationMessage = res.valid
 				? {
-						text: 'Generated unit files passed the real quadlet dry-run. Review and activate.',
+						text: isBinary
+							? 'Generated unit files passed the real quadlet -dryrun. Review and activate.'
+							: 'Generated unit files passed AST syntax validation (host quadlet binary unavailable). Review and activate.',
 						success: true
 					}
 				: {
-						text: `Generated units failed quadlet -dryrun: ${res.error || 'invalid definition'}`,
+						text: `Generated units failed ${isBinary ? 'quadlet -dryrun' : 'AST validation'}: ${res.error || 'invalid definition'}`,
 						success: false
 					};
 			dryrunOutput = res.dryrun || '';
@@ -204,10 +338,13 @@
 		promoFiles[activePromoTab] = promoCode;
 		try {
 			const res = await api.services.validateQuadlet(service.id, { files: { ...promoFiles } });
+			const isBinary = res.dryRunMode === 'binary';
 			validationMessage = {
 				text: res.valid
-					? 'Pre-flight dry-run passed! The Podman Quadlet generator validated every unit without errors.'
-					: `Pre-flight dry-run failed: ${res.error || 'Invalid Quadlet unit definition'}`,
+					? isBinary
+						? 'Pre-flight dry-run passed! The Podman Quadlet generator validated every unit without errors.'
+						: 'Pre-flight AST validation passed (host quadlet binary unavailable for full dry-run).'
+					: `Pre-flight validation failed: ${res.error || 'Invalid Quadlet unit definition'}`,
 				success: res.valid
 			};
 			dryrunOutput = res.output;
@@ -247,7 +384,11 @@
 					await new Promise((r) => setTimeout(r, 1500));
 					const cur = await api.services.getDeployment(dep.id).catch(() => null);
 					if (!cur || cur.status === 'building' || cur.status === 'deploying') continue;
-					await Promise.allSettled([dataStore.fetchInitialData(0), dataStore.refreshRuntime()]);
+					await Promise.allSettled([
+						dataStore.fetchInitialData(0),
+						dataStore.refreshRuntime(),
+						loadSupervisionStatus()
+					]);
 					if (cur.status === 'success') {
 						toast.add({
 							title: 'Promoted to Systemd Quadlet',
@@ -321,6 +462,115 @@
 			</div>
 		</LayerCard>
 	{:else}
+		<!-- Systemd Supervision Status Bar -->
+		<LayerCard class="w-full shadow-xs">
+			<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+				<div class="flex flex-wrap items-center gap-2.5 text-xs">
+					<ShieldCheck size={16} class={supervisionStateColor} />
+					<span class="font-semibold text-[var(--text-primary)]">
+						{supervision?.unitService || service.quadletUnit || `${service.name}.service`}
+					</span>
+					<Badge variant="secondary" class="font-mono text-[11px] {supervisionStateColor}">
+						{supervisionBadgeText}
+					</Badge>
+					{#if supervision && (supervision.execMainStatus !== 0 || supervision.activeState === 'failed')}
+						<span class="font-mono text-[11px] text-[var(--status-red)]">
+							ExecMainStatus={supervision.execMainStatus}
+							{#if supervision.result && supervision.result !== 'success'}
+								({supervision.result})
+							{/if}
+						</span>
+					{/if}
+					{#if supervision && supervision.nRestarts > 0}
+						<span class="font-mono text-[11px] text-[var(--text-tertiary)]">
+							Restarts: {supervision.nRestarts}
+						</span>
+					{/if}
+					{#if supervision?.loadError}
+						<span class="text-[11px] text-[var(--status-red)]">
+							LoadError: {supervision.loadError}
+						</span>
+					{/if}
+				</div>
+
+				<div class="flex flex-wrap items-center gap-1.5">
+					<Button
+						variant="secondary"
+						size="xs"
+						disabled={controllingAction !== null || !supervision?.hasUserManager}
+						onclick={() => handleSystemdControl('start')}
+						title="Start systemd user unit"
+						class="gap-1"
+					>
+						<Play size={12} weight="fill" />
+						<span>Start</span>
+					</Button>
+					<Button
+						variant="secondary"
+						size="xs"
+						disabled={controllingAction !== null || !supervision?.hasUserManager}
+						onclick={() => handleSystemdControl('stop')}
+						title="Stop systemd user unit"
+						class="gap-1"
+					>
+						<Stop size={12} weight="fill" />
+						<span>Stop</span>
+					</Button>
+					<Button
+						variant="secondary"
+						size="xs"
+						disabled={controllingAction !== null || !supervision?.hasUserManager}
+						onclick={() => handleSystemdControl('restart')}
+						title="Restart systemd user unit"
+						class="gap-1"
+					>
+						<ArrowsClockwise
+							size={12}
+							class={controllingAction === 'restart' ? 'animate-spin' : ''}
+						/>
+						<span>Restart</span>
+					</Button>
+					<Button
+						variant="secondary"
+						size="xs"
+						disabled={controllingAction !== null || !supervision?.hasUserManager}
+						onclick={() => handleSystemdControl('daemon-reload')}
+						title="Run systemctl --user daemon-reload"
+						class="gap-1"
+					>
+						<ArrowsClockwise
+							size={12}
+							class={controllingAction === 'daemon-reload' || isLoadingStatus ? 'animate-spin' : ''}
+						/>
+						<span>Daemon Reload</span>
+					</Button>
+					{#if onNavigateLogs}
+						<Button
+							variant="ghost"
+							size="xs"
+							onclick={() => onNavigateLogs('journal')}
+							title="Open systemd journal logs for this service"
+							class="gap-1 text-[var(--accent)]"
+						>
+							<TerminalWindow size={12} />
+							<span>Systemd Journal</span>
+						</Button>
+					{/if}
+					<Button
+						variant="secondary-destructive"
+						size="xs"
+						disabled={isDemoting}
+						onclick={() => (isDemoteDialogOpen = true)}
+						title={`Revert in-place to ${revertTargetLabel} without losing metadata`}
+						class="gap-1"
+					>
+						<ArrowCounterClockwise size={12} />
+						<span>Revert to {revertTargetLabel}</span>
+					</Button>
+				</div>
+			</div>
+		</LayerCard>
+
 		<!-- Mode switch bar -->
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<div
@@ -396,8 +646,24 @@
 					{#snippet icon()}
 						<WarningCircle size={18} weight="fill" class="text-kumo-warning shrink-0" />
 					{/snippet}
-					<span class="text-xs font-semibold text-[var(--text-primary)]">Unit preview failed</span>
-					<span class="text-xs text-[var(--text-secondary)]">{previewError}</span>
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div class="flex flex-col gap-0.5">
+							<span class="text-xs font-semibold text-[var(--text-primary)]">
+								Unit preview failed
+							</span>
+							<span class="text-xs text-[var(--text-secondary)]">{previewError}</span>
+						</div>
+						<Button
+							variant="secondary-destructive"
+							size="xs"
+							disabled={isDemoting}
+							onclick={() => (isDemoteDialogOpen = true)}
+							class="shrink-0 gap-1"
+						>
+							<ArrowCounterClockwise size={12} />
+							<span>Revert to {revertTargetLabel}</span>
+						</Button>
+					</div>
 				</Banner>
 			{:else if Object.keys(files).length === 0}
 				<LayerCard class="w-full shadow-xs">
@@ -420,9 +686,15 @@
 								: 'text-[var(--status-red)]'}"
 						>
 							{#if validateResult.valid}
-								<ShieldCheck size={14} /> quadlet -dryrun passed — verbatim generator output
+								<ShieldCheck size={14} />
+								{validateResult.dryRunMode === 'binary'
+									? 'quadlet -dryrun passed — verbatim generator output'
+									: 'AST validation passed (host quadlet binary unavailable for full dry-run)'}
 							{:else}
-								<WarningCircle size={14} /> quadlet -dryrun failed{validateResult.error
+								<WarningCircle size={14} />
+								{validateResult.dryRunMode === 'binary'
+									? 'quadlet -dryrun failed'
+									: 'AST validation failed'}{validateResult.error
 									? `: ${validateResult.error}`
 									: ''}
 							{/if}
@@ -453,5 +725,17 @@
 		onValidateDryRun={handlePromoDryRun}
 		onConfirm={handleConfirmPromotion}
 		onCancel={() => (isPromotionReviewOpen = false)}
+	/>
+
+	<!-- In-place Revert / Demote confirmation modal -->
+	<ConfirmDialog
+		open={isDemoteDialogOpen}
+		title={`Revert to ${revertTargetLabel}?`}
+		description={`This will stop and remove the systemd Quadlet unit files for "${service.name}" and redeploy it in-place as a ${revertTargetLabel} service. Your GitHub App / private repository link, domains & Caddy routes, environment variables, deployment history, and named volumes will remain intact.`}
+		confirmText={`Revert to ${revertTargetLabel}`}
+		isConfirming={isDemoting}
+		variant="warning"
+		onconfirm={handleConfirmDemote}
+		oncancel={() => (isDemoteDialogOpen = false)}
 	/>
 </div>

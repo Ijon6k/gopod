@@ -5,7 +5,6 @@
 
 // Native Cloudflare Kumo primitives (Single source of truth)
 export {
-	Button,
 	Input,
 	Textarea,
 	Badge,
@@ -47,6 +46,7 @@ export {
 } from 'kumo-svelte';
 
 // GOPOD specialized & composed UI components
+export { default as Button } from './Button.svelte';
 export { default as Tabs } from './Tabs.svelte';
 export { default as Select } from './Select.svelte';
 export { default as DataTable } from './DataTable.svelte';

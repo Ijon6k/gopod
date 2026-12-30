@@ -2,7 +2,8 @@
 	import type { Service } from '$lib/types';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
-	import { Banner, Button, useKumoToastManager } from 'kumo-svelte';
+	import { Banner, useKumoToastManager } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import { Tabs } from '$lib/components/ui';
 	import { Info, WarningCircle, ArrowClockwise } from 'phosphor-svelte';

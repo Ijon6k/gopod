@@ -87,7 +87,7 @@
 							<Button
 								variant="secondary"
 								size="xs"
-								disabled={pruningTarget !== null || cat.rawReclaimable === 0}
+								disabled={pruningTarget !== null || cat.rawReclaimable <= 0}
 								onclick={() => onpruneCategory(cat.id as 'images' | 'containers' | 'volumes')}
 							>
 								{#if pruningTarget === cat.id}

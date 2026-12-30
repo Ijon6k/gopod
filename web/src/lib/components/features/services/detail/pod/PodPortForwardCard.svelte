@@ -3,7 +3,6 @@
 	import {
 		LayerCard,
 		Badge,
-		Button,
 		Input,
 		Select,
 		Table,
@@ -14,6 +13,7 @@
 		TableCell,
 		useKumoToastManager
 	} from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import { Package, PlugsConnected, Globe, Plus } from 'phosphor-svelte';
 	import { dataStore } from '$lib/data';

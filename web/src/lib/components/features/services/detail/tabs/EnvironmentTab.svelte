@@ -4,7 +4,8 @@
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
 	import { errorToastOptions } from '$lib/utils/toast';
-	import { Button, useKumoToastManager } from 'kumo-svelte';
+	import { useKumoToastManager } from 'kumo-svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import {
 		Lock,
 		Plus,

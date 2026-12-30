@@ -486,6 +486,11 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 	if err := s.preserveRedactedEnvSecrets(ctx, &svc); err != nil {
 		return err
 	}
+	if strings.Contains(svc.QuadletConfig, EnvSecretMask) && svc.ID != "" {
+		if existing, err := s.repo.Get(ctx, svc.ID); err == nil && existing != nil {
+			svc.QuadletConfig = RestoreRedactedQuadletConfig(svc.QuadletConfig, existing.QuadletConfig)
+		}
+	}
 
 	if (svc.Type == "quadlet" || svc.RuntimeTarget == "quadlet") && strings.TrimSpace(svc.QuadletConfig) != "" {
 		parsed := ParseQuadlet(svc.QuadletConfig)
@@ -622,8 +627,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		}
 
 		for fname, uContent := range files {
-			// Unit files embed real env values (systemd needs them): keep them
-			// owner-only, and fix the mode of files written by older builds.
+			// Unit files stay owner-only; chmod fixes files written by older builds.
 			unitPath := filepath.Join(quadletDir, fname)
 			_ = os.WriteFile(unitPath, []byte(uContent), 0600)
 			_ = os.Chmod(unitPath, 0600)
@@ -633,6 +637,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 				_ = os.Chmod(userPath, 0600)
 			}
 		}
+		_ = s.deployer.syncQuadletEnvFile(svc, QuadletUnitName(svc), quadletDir, systemdDir, files, nil)
 
 		if s.deployer != nil && s.deployer.hasUserManager() {
 			_, _ = s.deployer.systemctlUser(ctx, "daemon-reload")

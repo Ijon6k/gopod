@@ -158,21 +158,28 @@
 				</span>
 			</div>
 
-			<div class="flex flex-wrap items-center gap-2">
+			<div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
 				{#if activeTab === 'services'}
-					<SearchInput
-						bind:value={searchQuery}
-						placeholder="Search services…"
-						class="w-44 text-xs sm:w-52"
-					/>
-					<Button variant="primary" size="sm" onclick={() => handleCreateService('application')}>
+					<div class="w-44 shrink-0 sm:w-56">
+						<SearchInput
+							bind:value={searchQuery}
+							placeholder="Search services…"
+							class="w-full text-xs"
+						/>
+					</div>
+					<Button
+						variant="primary"
+						size="sm"
+						class="shrink-0 whitespace-nowrap"
+						onclick={() => handleCreateService('application')}
+					>
 						<Plus size={13} /> New service
 					</Button>
 				{/if}
 				<button
 					type="button"
 					onclick={() => (isDeleteProjectOpen = true)}
-					class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-tertiary)] transition-colors hover:border-[var(--status-red-muted)] hover:bg-[var(--status-red-muted)] hover:text-[var(--status-red)]"
+					class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-tertiary)] transition-colors hover:border-[var(--status-red-muted)] hover:bg-[var(--status-red-muted)] hover:text-[var(--status-red)]"
 					title="Delete project"
 					aria-label="Delete project"
 				>

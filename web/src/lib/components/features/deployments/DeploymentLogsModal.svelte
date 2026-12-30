@@ -315,7 +315,7 @@
 			{#if activeDep}
 				<!-- Top Modal Header (Padding-right reserved for Kumo's close X button) -->
 				<div
-					class="flex shrink-0 items-center justify-between border-b border-kumo-hairline bg-kumo-base px-4 py-3 pr-14 sm:px-5 sm:py-3.5"
+					class="flex shrink-0 items-center justify-between border-b border-kumo-hairline bg-kumo-base px-4 py-3 pr-16 sm:px-5 sm:py-3.5 sm:pr-20"
 				>
 					<div class="flex min-w-0 items-center gap-2 sm:gap-3">
 						<div class="flex items-center gap-1.5 sm:gap-2">
@@ -366,7 +366,7 @@
 					</div>
 
 					<div
-						class="hidden shrink-0 items-center gap-2 text-xs text-kumo-subtle tabular-nums sm:flex"
+						class="mr-2 hidden shrink-0 items-center gap-2 text-xs text-kumo-subtle tabular-nums sm:flex"
 					>
 						<span>Duration: {liveDuration}</span>
 					</div>
@@ -461,7 +461,7 @@
 								size="sm"
 								onclick={copyAllLogs}
 								class="h-7 px-2 text-xs text-kumo-default"
-								aria-label="Copy logs"
+								aria-label={copiedLogs ? 'Copied' : 'Copy logs'}
 							>
 								{#if copiedLogs}
 									<Check size={13} class="text-kumo-success" />
@@ -502,9 +502,12 @@
 										class="mt-0.5 shrink-0 text-[var(--status-amber)]"
 									/>
 									<div class="flex min-w-0 flex-1 flex-col gap-0.5">
-										<span class="font-semibold text-[var(--text-primary)]">{diag.title}</span>
+										<span class="font-semibold text-[var(--text-primary)]">
+											<span class="text-[var(--status-amber)]">Troubleshooting Tip ·</span>
+											{' '}{diag.title}
+										</span>
 										<span class="leading-relaxed text-[var(--text-secondary)]">
-											{diag.summary}{#if diag.action} {diag.action}{/if}
+											{diag.summary}{#if diag.action}{' '}{diag.action}{/if}
 										</span>
 									</div>
 								</div>

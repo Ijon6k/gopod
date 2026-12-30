@@ -344,6 +344,7 @@ func (s *Service) CreateDatabaseDump(ctx context.Context, req DatabaseDumpReques
 
 		// Remote mirror push if destination specified
 		if req.DestinationID != "" {
+			snap.DestinationID = req.DestinationID
 			state := s.mirrorSnapshotToDestination(ctx, &snap, filePath)
 			snap.RemoteStatus = state.Status
 			snap.RemoteProvider = state.Provider

@@ -538,11 +538,11 @@ func buildPlatformActions(deps Deps) []Action {
 					return map[string]any{"destinations": dests}, nil
 				case "create":
 					created, err := deps.Storage.CreateDestination(ctx, storage.BackupDestination{
-						Name:           in.Name,
-						Endpoint:       in.Endpoint,
-						Region:         in.Region,
-						Bucket:         in.Bucket,
-						Prefix:         in.Prefix,
+						Name:      in.Name,
+						Endpoint:  in.Endpoint,
+						Region:    in.Region,
+						Bucket:    in.Bucket,
+						Prefix:    in.Prefix,
 						AccessKey: in.AccessKey,
 						SecretKey: in.SecretKey,
 						PathStyle: in.ForcePathStyle,

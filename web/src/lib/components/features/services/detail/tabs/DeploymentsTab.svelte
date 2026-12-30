@@ -46,7 +46,9 @@
 
 		if (statusFilter !== 'all') {
 			if (statusFilter === 'running') {
-				list = list.filter((d) => d.status === 'running' || d.status === 'healthy');
+				list = list.filter(
+					(d) => d.status === 'running' || d.status === 'healthy' || d.status === 'success'
+				);
 			} else if (statusFilter === 'building') {
 				list = list.filter((d) => d.status === 'building' || d.status === 'deploying');
 			} else if (statusFilter === 'failed') {
@@ -72,7 +74,7 @@
 	let counts = $derived.by(() => {
 		const total = rawDeployments.length;
 		const running = rawDeployments.filter(
-			(d) => d.status === 'running' || d.status === 'healthy'
+			(d) => d.status === 'running' || d.status === 'healthy' || d.status === 'success'
 		).length;
 		const building = rawDeployments.filter(
 			(d) => d.status === 'building' || d.status === 'deploying'

@@ -280,7 +280,19 @@ func resolveQuadletDirs() (string, string) {
 	}
 	hostDir := strings.TrimSpace(os.Getenv("QUADLET_HOST_DIR"))
 	if hostDir == "" {
-		hostDir = systemdDir
+		// When GOPOD runs inside a container with host ~/.config/containers/systemd
+		// mounted at /root/.config/containers/systemd, emit systemd's %h specifier
+		// so host rootless `systemctl --user` resolves the real user home directory.
+		if systemdDir == "/root/.config/containers/systemd" {
+			if _, err := os.Stat("/run/.containerenv"); err == nil {
+				hostDir = "%h/.config/containers/systemd"
+			} else if _, err := os.Stat("/.dockerenv"); err == nil {
+				hostDir = "%h/.config/containers/systemd"
+			}
+		}
+		if hostDir == "" {
+			hostDir = systemdDir
+		}
 	}
 	return systemdDir, hostDir
 }

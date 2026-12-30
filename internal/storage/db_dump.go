@@ -263,7 +263,7 @@ func (s *Service) CreateDatabaseDump(ctx context.Context, req DatabaseDumpReques
 			args = append(args, "-e", "PGPASSWORD")
 			extraEnv = append(extraEnv, "PGPASSWORD="+req.Password)
 		}
-		args = append(args, containerName, "pg_dump", "-U", user, "-h", "localhost", "--no-acl", "--no-owner", "--", dbName)
+		args = append(args, containerName, "pg_dump", "-U", user, "-h", "localhost", "--clean", "--if-exists", "--no-acl", "--no-owner", "--", dbName)
 		dumpErr = runDump(args, extraEnv...)
 
 	case "mysql", "mariadb":

@@ -238,6 +238,8 @@
 												<Badge variant="error">Revoked</Badge>
 											{:else if tok.isExpired}
 												<Badge variant="secondary">Expired</Badge>
+											{:else}
+												<Badge variant="success">Active</Badge>
 											{/if}
 										</div>
 										<div class="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
@@ -252,7 +254,7 @@
 									{:else}
 										<div class="w-32">
 											<Select
-												required={false}
+												required={true}
 												size="sm"
 												value={tok.preset}
 												disabled={updatingId === tok.id}

@@ -411,6 +411,9 @@ func validateUnitDirectivesAST(fileName, content string) error {
 		}
 		key := strings.ToLower(strings.TrimSpace(parts[0]))
 		val := strings.Trim(strings.TrimSpace(parts[1]), "\"'")
+		if section == "[pod]" && (key == "label" || key == "infraimage" || key == "share") {
+			return fmt.Errorf("unit file '%s' uses unsupported key %q in [Pod] (use PodmanArgs=--%s=... instead)", fileName, parts[0], key)
+		}
 		switch key {
 		case "image":
 			if containsUnexpandedVar(val) {

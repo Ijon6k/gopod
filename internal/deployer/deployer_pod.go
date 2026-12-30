@@ -845,19 +845,18 @@ func buildPodQuadletUnit(s Service, podName string, ports []string) string {
 			fmt.Fprintf(&publishes, "PublishPort=%s\n", n)
 		}
 	}
-	var podLabels strings.Builder
+	// NOTE: [Pod] in Podman 5.x Quadlet has no Label=/InfraImage=/Share= keys;
+	// an unknown key aborts conversion of the whole unit. Ownership labels and
+	// namespace sharing must be passed via PodmanArgs.
+	podArgs := []string{"--share=net,uts,ipc"}
 	if s.ID != "" {
-		fmt.Fprintf(&podLabels, "Label=io.gopod.service=%s\n", s.ID)
+		podArgs = append(podArgs, "--label=io.gopod.service="+s.ID)
 		if s.ProjectID != "" {
-			fmt.Fprintf(&podLabels, "Label=io.gopod.project=%s\n", s.ProjectID)
+			podArgs = append(podArgs, "--label=io.gopod.project="+s.ProjectID)
 		}
 	}
-	// NOTE: [Pod] has no InfraImage=/Share= keys in the Quadlet generator; an
-	// unknown key aborts conversion of the whole unit. podman's builtin infra
-	// image (registry.k8s.io/pause) is used implicitly, and namespace sharing is
-	// requested explicitly via PodmanArgs so the pod keeps sharing net/uts/ipc.
-	podUnit := fmt.Sprintf("# File: %s.pod\n[Unit]\nDescription=GoPod %s Pod\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Pod]\nPodName=%s\nNetwork=gopod-net\nPodmanArgs=--share=net,uts,ipc\n%s%s[Install]\nWantedBy=default.target\n",
-		podName, podName, podName, podLabels.String(), publishes.String())
+	podUnit := fmt.Sprintf("# File: %s.pod\n[Unit]\nDescription=GoPod %s Pod\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Pod]\nPodName=%s\nNetwork=gopod-net\nPodmanArgs=%s\n%s\n[Install]\nWantedBy=default.target\n",
+		podName, podName, podName, strings.Join(podArgs, " "), publishes.String())
 	return podUnit
 }
 

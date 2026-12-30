@@ -32,14 +32,12 @@ func buildWorkloadActions(deps Deps) []Action {
 					return nil, err
 				}
 				restricted, allowed := caller.AllowedProjectSet(ctx, deps.Access)
-				if !restricted {
-					return map[string]any{"projects": list}, nil
-				}
-				out := make([]projects.Project, 0, len(list))
+				out := make([]map[string]any, 0, len(list))
 				for _, p := range list {
-					if allowed[p.ID] {
-						out = append(out, p)
+					if restricted && !allowed[p.ID] {
+						continue
 					}
+					out = append(out, summarizeProject(p))
 				}
 				return map[string]any{"projects": out}, nil
 			},
@@ -153,12 +151,12 @@ func buildWorkloadActions(deps Deps) []Action {
 					return nil, err
 				}
 				restricted, allowed := caller.AllowedProjectSet(ctx, deps.Access)
-				out := make([]services.Service, 0, len(list))
+				out := make([]map[string]any, 0, len(list))
 				for _, s := range list {
 					if restricted && !allowed[s.ProjectID] {
 						continue
 					}
-					out = append(out, services.RedactService(s))
+					out = append(out, summarizeService(s))
 				}
 				return map[string]any{"services": out}, nil
 			},
@@ -918,10 +916,68 @@ func collectSecretValues(deps Deps, ctx context.Context, serviceID string) []str
 		return nil
 	}
 	out := make([]string, 0, len(vals))
+	projLower := strings.ToLower(strings.TrimSpace(svc.ProjectID))
+	nameLower := strings.ToLower(strings.TrimSpace(svc.Name))
+	idLower := strings.ToLower(strings.TrimSpace(svc.ID))
 	for _, v := range vals {
-		if v != "" {
-			out = append(out, v)
+		trimmed := strings.TrimSpace(v)
+		// Avoid over-redacting short tokens or values matching project/service identifiers.
+		if len(trimmed) < 8 {
+			continue
 		}
+		vl := strings.ToLower(trimmed)
+		if vl == projLower || vl == nameLower || vl == idLower {
+			continue
+		}
+		out = append(out, trimmed)
 	}
 	return out
+}
+
+func summarizeProject(p projects.Project) map[string]any {
+	return map[string]any{
+		"id":           p.ID,
+		"name":         p.Name,
+		"description":  p.Description,
+		"status":       p.Status,
+		"serviceCount": p.ServiceCount,
+		"domainCount":  p.DomainCount,
+		"cpu":          p.CPU,
+		"memory":       p.Memory,
+		"createdAt":    formatTimeISO(p.CreatedAt),
+	}
+}
+
+func summarizeService(s services.Service) map[string]any {
+	m := map[string]any{
+		"id":            s.ID,
+		"projectId":     s.ProjectID,
+		"name":          s.Name,
+		"type":          s.Type,
+		"status":        s.Status,
+		"image":         s.Image,
+		"port":          s.Port,
+		"runtimeTarget": s.RuntimeTarget,
+		"inPod":         s.InPod,
+		"envCount":      len(s.EnvVars),
+		"hasWebhook":    s.HasWebhook,
+		"createdAt":     formatTimeISO(s.CreatedAt),
+	}
+	if s.HostPort > 0 {
+		m["hostPort"] = s.HostPort
+	}
+	if s.PodID != "" {
+		m["podId"] = s.PodID
+	}
+	if s.SourceType != "" {
+		m["sourceType"] = s.SourceType
+	}
+	if s.GitBranch != "" {
+		m["gitBranch"] = s.GitBranch
+	}
+	if s.QuadletUnit != "" {
+		m["quadletUnit"] = s.QuadletUnit
+		m["quadletActive"] = s.QuadletActive
+	}
+	return m
 }

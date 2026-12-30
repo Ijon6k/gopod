@@ -7,6 +7,7 @@
 	import { Badge, Banner, LayerCard, useKumoToastManager } from 'kumo-svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import {
 		Table,
@@ -20,7 +21,9 @@
 		Play,
 		Stop,
 		ArrowCounterClockwise,
-		TerminalWindow
+		TerminalWindow,
+		CaretLeft,
+		CaretRight
 	} from 'phosphor-svelte';
 	import QuadletEditorCard from '../QuadletEditorCard.svelte';
 	import QuadletUnitCard from '../QuadletUnitCard.svelte';
@@ -172,7 +175,41 @@
 		}
 	}
 
-	let units = $derived(splitQuadletText(toBundle(files)));
+	let units = $derived(
+		[...splitQuadletText(toBundle(files))].sort((a, b) => {
+			// Put .pod unit first so operators see shared network/ports immediately (Serial Position Effect).
+			const aPod = a.name.endsWith('.pod') ? 0 : 1;
+			const bPod = b.name.endsWith('.pod') ? 0 : 1;
+			if (aPod !== bPod) return aPod - bPod;
+			return a.name.localeCompare(b.name);
+		})
+	);
+
+	let selectedUnitName = $state('');
+
+	$effect(() => {
+		if (units.length === 0) {
+			selectedUnitName = '';
+			return;
+		}
+		if (!units.some((u) => u.name === selectedUnitName)) {
+			selectedUnitName = units[0].name;
+		}
+	});
+
+	let selectedUnitIndex = $derived(units.findIndex((u) => u.name === selectedUnitName));
+	let selectedUnit = $derived(
+		selectedUnitIndex >= 0 ? units[selectedUnitIndex] : (units[0] ?? null)
+	);
+	let podUnitCount = $derived(units.filter((u) => u.name.endsWith('.pod')).length);
+	let containerUnitCount = $derived(units.filter((u) => u.name.endsWith('.container')).length);
+
+	function formatUnitOptionLabel(name: string): string {
+		if (name.endsWith('.pod')) return `${name} — Pod`;
+		if (name.endsWith('.network')) return `${name} — Network`;
+		if (name.endsWith('.volume')) return `${name} — Volume`;
+		return `${name} — Container`;
+	}
 
 	function toBundle(map: Record<string, string>): string {
 		const entries = Object.entries(map);
@@ -672,9 +709,78 @@
 					</div>
 				</LayerCard>
 			{:else}
-				{#each units as unit (unit.name)}
-					<QuadletUnitCard {unit} onApply={handleApplyUnit} />
-				{/each}
+				{#if units.length > 1}
+					<LayerCard class="w-full p-3 shadow-xs">
+						<div class="flex flex-wrap items-center justify-between gap-3">
+							<div class="flex min-w-[260px] flex-1 items-center gap-2.5">
+								<span class="shrink-0 text-xs font-medium text-[var(--text-secondary)]">Unit</span>
+								<div class="min-w-[220px] flex-1">
+									<Select
+										required={true}
+										size="sm"
+										value={selectedUnitName}
+										onValueChange={(v: unknown) => {
+											if (typeof v === 'string' && v) selectedUnitName = v;
+										}}
+										options={units.map((u) => ({
+											label: formatUnitOptionLabel(u.name),
+											value: u.name
+										}))}
+									/>
+								</div>
+							</div>
+							<div class="flex items-center gap-2">
+								<div class="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
+									<Badge variant="neutral">{units.length} units</Badge>
+									{#if podUnitCount > 0}
+										<Badge variant="secondary">{podUnitCount} pod</Badge>
+									{/if}
+									{#if containerUnitCount > 0}
+										<Badge variant="secondary">{containerUnitCount} containers</Badge>
+									{/if}
+								</div>
+								<div class="flex items-center gap-1">
+									<Button
+										variant="secondary"
+										size="xs"
+										class="min-h-[28px] min-w-[28px] p-1.5"
+										disabled={selectedUnitIndex <= 0}
+										title="Previous unit"
+										onclick={() => {
+											if (selectedUnitIndex > 0)
+												selectedUnitName = units[selectedUnitIndex - 1].name;
+										}}
+									>
+										<CaretLeft size={14} />
+									</Button>
+									<span
+										class="min-w-[44px] text-center font-mono text-[11px] text-[var(--text-tertiary)]"
+									>
+										{selectedUnitIndex + 1}/{units.length}
+									</span>
+									<Button
+										variant="secondary"
+										size="xs"
+										class="min-h-[28px] min-w-[28px] p-1.5"
+										disabled={selectedUnitIndex < 0 || selectedUnitIndex >= units.length - 1}
+										title="Next unit"
+										onclick={() => {
+											if (selectedUnitIndex < units.length - 1) {
+												selectedUnitName = units[selectedUnitIndex + 1].name;
+											}
+										}}
+									>
+										<CaretRight size={14} />
+									</Button>
+								</div>
+							</div>
+						</div>
+					</LayerCard>
+				{/if}
+
+				{#if selectedUnit}
+					<QuadletUnitCard unit={selectedUnit} onApply={handleApplyUnit} />
+				{/if}
 
 				{#if validateResult}
 					<div

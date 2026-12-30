@@ -222,7 +222,7 @@ func (h *Handler) buildServerForRequest(r *http.Request) *sdkmcp.Server {
 					Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: err.Error()}},
 				}, nil
 			}
-			encoded, marshalErr := json.MarshalIndent(result, "", "  ")
+			encoded, marshalErr := json.Marshal(result)
 			if marshalErr != nil {
 				return &sdkmcp.CallToolResult{
 					IsError: true,

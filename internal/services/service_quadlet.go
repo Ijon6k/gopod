@@ -154,8 +154,13 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 		_ = os.Remove(filepath.Join(systemdDir, fmt.Sprintf("%s.container", svc.Name)))
 		if svc.QuadletConfig != "" {
 			units := SplitQuadletUnits(svc.QuadletConfig, cleanName)
-			for fname := range units {
+			for fname, uBody := range units {
 				_ = os.Remove(filepath.Join(systemdDir, fname))
+				for _, ef := range ParseQuadlet(uBody).EnvironmentFiles {
+					if base := filepath.Base(strings.TrimSpace(ef)); strings.HasSuffix(base, ".env") {
+						_ = os.Remove(filepath.Join(systemdDir, base))
+					}
+				}
 			}
 			parsed := ParseQuadlet(svc.QuadletConfig)
 			if parsed.ContainerName != "" {

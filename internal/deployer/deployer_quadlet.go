@@ -632,6 +632,52 @@ func (d *Deployer) GetServiceJournal(ctx context.Context, s Service, lines int) 
 // empty but a unit file still references <cleanName>.env, an empty 0600 file
 // is written so systemd/Podman does not fail on a missing EnvironmentFile=.
 func (d *Deployer) syncQuadletEnvFile(s Service, cleanName, quadletDir, systemdQuadletDir string, files map[string]string, logLine func(string)) error {
+	// 1. Sync per-member <memberSlug>.env files for multi-container Compose stacks so
+	// each container receives ONLY its own Compose `environment:` block interpolated
+	// against the service's Environment tab (preventing cross-container key collisions
+	// like APP_NAME or PORT while keeping .container files free of inline Environment=).
+	if strings.TrimSpace(s.ComposeYaml) != "" {
+		allSvcs := activeComposeServices(s.ComposeYaml)
+		if len(allSvcs) > 1 {
+			svcPrefix := SanitizeQuadletSlug(s.ID)
+			if svcPrefix == "" {
+				svcPrefix = cleanName
+			}
+			envMap := buildServiceEnvMap(s)
+			for _, svc := range allSvcs {
+				if len(svc.Environment) == 0 {
+					continue
+				}
+				memberSlug := quadletComposeMemberSlug(svcPrefix, svc)
+				memberEnvName := fmt.Sprintf("%s.env", memberSlug)
+				memberVars := resolveComposeMemberEnvVars(svc.Environment, envMap)
+				mContent, mCount, mErr := formatComposeEnvFile(memberVars)
+				if mErr != nil {
+					if logLine != nil {
+						logLine(fmt.Sprintf("[ERROR] Invalid environment variables for member '%s': %v", memberSlug, mErr))
+					}
+					return fmt.Errorf("invalid environment variables for member %q: %w", memberSlug, mErr)
+				}
+				if err := writeFileAtomic(filepath.Join(quadletDir, memberEnvName), []byte(mContent), 0600); err != nil && logLine != nil {
+					logLine(fmt.Sprintf("[WARN] Failed to stage member env backup '%s': %v", memberEnvName, err))
+				}
+				if systemdQuadletDir != "" {
+					_ = os.MkdirAll(systemdQuadletDir, 0755)
+					mUserPath := filepath.Join(systemdQuadletDir, memberEnvName)
+					if err := writeFileAtomic(mUserPath, []byte(mContent), 0600); err != nil {
+						if logLine != nil {
+							logLine(fmt.Sprintf("[ERROR] Failed to write member EnvironmentFile '%s': %v", mUserPath, err))
+						}
+						return fmt.Errorf("write member EnvironmentFile %q: %w", memberEnvName, err)
+					}
+					if logLine != nil {
+						logLine(fmt.Sprintf("[INFO] Written member EnvironmentFile %s (%d variables, mode 0600)", mUserPath, mCount))
+					}
+				}
+			}
+		}
+	}
+
 	envFileName := fmt.Sprintf("%s.env", cleanName)
 	backupEnvPath := filepath.Join(quadletDir, envFileName)
 	var userEnvPath string
@@ -693,6 +739,45 @@ func (d *Deployer) syncQuadletEnvFile(s Service, cleanName, quadletDir, systemdQ
 		}
 	}
 	return nil
+}
+
+// resolveComposeMemberEnvVars interpolates a Compose service's `environment:` entries
+// against the service-level envMap (from the Environment tab) and returns clean EnvVars.
+func resolveComposeMemberEnvVars(rawEntries []string, envMap map[string]string) []EnvVar {
+	out := make([]EnvVar, 0, len(rawEntries))
+	seen := make(map[string]int, len(rawEntries))
+	for _, raw := range rawEntries {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		var key, val string
+		if idx := strings.IndexByte(trimmed, '='); idx >= 0 {
+			key = strings.TrimSpace(trimmed[:idx])
+			rawVal := trimmed[idx+1:]
+			if expanded, err := InterpolateComposeString(rawVal, envMap); err == nil {
+				val = expanded
+			} else {
+				val = rawVal
+			}
+		} else {
+			key = trimmed
+			val = envMap[key]
+		}
+		if key == "" {
+			continue
+		}
+		if existingIdx, ok := seen[key]; ok {
+			out[existingIdx].Value = val
+		} else {
+			seen[key] = len(out)
+			out = append(out, EnvVar{Key: key, Value: val})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Key < out[j].Key
+	})
+	return out
 }
 
 // readEnvFileMap parses a KEY=VALUE env file if readable on disk (used by fallback-direct runner).

@@ -197,11 +197,20 @@ func TestQuadletGeneratorMultiContainerDefaultsToBridgeNetworkAndEnvFile(t *test
         condition: service_healthy
     environment:
       DB_HOST: db
-      APP_NAME: "Codeva ServiceHub"
+      APP_NAME: ${APP_NAME:-Codeva ServiceHub}
   admin:
     image: ghcr.io/ijon6k/codeva-admin:latest
     ports:
       - "3001:3001"
+    environment:
+      PORT: "3001"
+  portal:
+    image: ghcr.io/ijon6k/codeva-portal:latest
+  cloudflared:
+    image: docker.io/cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
 `,
 		EnvVars: []EnvVar{
 			{Key: "APP_NAME", Value: `"Codeva ServiceHub"`},
@@ -211,6 +220,9 @@ func TestQuadletGeneratorMultiContainerDefaultsToBridgeNetworkAndEnvFile(t *test
 	out := d.generateDefaultQuadletContent(context.Background(), svc, "codeva")
 	if strings.Contains(out, ".pod") || strings.Contains(out, "Pod=") {
 		t.Fatalf("multi-container compose should default to bridge network, not pod:\n%s", out)
+	}
+	if strings.Contains(out, "cloudflared") {
+		t.Fatalf("profile-gated optional service cloudflared should be skipped by default:\n%s", out)
 	}
 	if !strings.Contains(out, "# File: codeva-codeva-4fe3db.network") || !strings.Contains(out, "NetworkName=codeva-codeva-4fe3db-net") {
 		t.Fatalf("expected per-stack .network unit:\n%s", out)
@@ -227,11 +239,41 @@ func TestQuadletGeneratorMultiContainerDefaultsToBridgeNetworkAndEnvFile(t *test
 	if !strings.Contains(out, "PublishPort=3001:3001") {
 		t.Fatalf("expected PublishPort directly on admin container in bridge mode:\n%s", out)
 	}
-	if !strings.Contains(out, "EnvironmentFile=/home/hostuser/.config/containers/systemd/codeva.env") {
-		t.Fatalf("expected EnvironmentFile= directive:\n%s", out)
+	if !strings.Contains(out, "EnvironmentFile=/home/hostuser/.config/containers/systemd/codeva-codeva-4fe3db-worker.env") {
+		t.Fatalf("expected per-member worker EnvironmentFile= directive:\n%s", out)
+	}
+	if !strings.Contains(out, "EnvironmentFile=/home/hostuser/.config/containers/systemd/codeva-codeva-4fe3db-admin.env") {
+		t.Fatalf("expected per-member admin EnvironmentFile= directive:\n%s", out)
+	}
+	if strings.Contains(out, "codeva-codeva-4fe3db-portal.env") {
+		t.Fatalf("portal has no compose environment block and must not receive an EnvironmentFile:\n%s", out)
 	}
 	if strings.Contains(out, "\nEnvironment=") {
 		t.Fatalf("must NOT emit inline Environment= lines when converting compose to quadlet:\n%s", out)
+	}
+
+	// Verify syncQuadletEnvFile writes isolated per-member .env files (0600)
+	quadletDir := filepath.Join(d.dataDir, "quadlets")
+	systemdDir := t.TempDir()
+	_ = os.MkdirAll(quadletDir, 0755)
+	files := SplitQuadletUnits(out, "codeva")
+	if err := d.syncQuadletEnvFile(svc, "codeva", quadletDir, systemdDir, files, nil); err != nil {
+		t.Fatalf("syncQuadletEnvFile failed: %v", err)
+	}
+	adminEnvBytes, err := os.ReadFile(filepath.Join(systemdDir, "codeva-codeva-4fe3db-admin.env"))
+	if err != nil {
+		t.Fatalf("expected admin member env file: %v", err)
+	}
+	if string(adminEnvBytes) != "PORT=3001\n" {
+		t.Fatalf("admin.env must contain ONLY PORT=3001 (no APP_NAME leak), got:\n%q", string(adminEnvBytes))
+	}
+	workerEnvBytes, err := os.ReadFile(filepath.Join(systemdDir, "codeva-codeva-4fe3db-worker.env"))
+	if err != nil {
+		t.Fatalf("expected worker member env file: %v", err)
+	}
+	workerEnv := string(workerEnvBytes)
+	if !strings.Contains(workerEnv, "DB_HOST=db\n") || !strings.Contains(workerEnv, "APP_NAME=Codeva ServiceHub\n") {
+		t.Fatalf("worker.env missing expected interpolated vars:\n%s", workerEnv)
 	}
 
 	// Explicitly opting into Pod mode should still emit .pod without inline Environment=

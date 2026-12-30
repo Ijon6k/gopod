@@ -6,6 +6,7 @@
 	import ApplicationConfigCard from '../ApplicationConfigCard.svelte';
 	import DatabaseCredentialsCard from '../DatabaseCredentialsCard.svelte';
 	import DatabaseSetupCatalog from '../DatabaseSetupCatalog.svelte';
+	import QuadletOverviewCard from '../QuadletOverviewCard.svelte';
 	import AddCredentialModal from '../modals/AddCredentialModal.svelte';
 
 	interface Props {
@@ -60,6 +61,14 @@
 				onChangeEngine={() => (isChangingEngine = true)}
 			/>
 		{/if}
+	{:else if service.type === 'quadlet'}
+		<!-- Declarative Systemd Quadlet Overview (replaces misleading single-container form) -->
+		<QuadletOverviewCard
+			{service}
+			onOpenQuadlet={() => onNavigateTab?.('quadlet')}
+			onOpenContainers={() => onNavigateTab?.('containers')}
+			onOpenEnvironment={() => onNavigateTab?.('environment')}
+		/>
 	{:else}
 		<!-- Standard Application / Image / Container Workloads (Unified Kumo UI) -->
 		<ApplicationConfigCard {service} onOpenCredentialModal={handleOpenCredentialModal} />

@@ -1,0 +1,927 @@
+package actions
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/internal/projects"
+	"github.com/ijon6k/gopod/internal/services"
+	"github.com/ijon6k/gopod/internal/workload"
+)
+
+func buildWorkloadActions(deps Deps) []Action {
+	return []Action{
+		// ── Projects (4) ───────────────────────────────────────────────────────
+		{
+			Name:        "projects_list",
+			Category:    "projects",
+			Description: "List all accessible projects with health, service counts, and domain counts.",
+			InputSchema: objSchema(nil),
+			Permission:  auth.PermissionViewMonitoring,
+			RiskLevel:   RiskRead,
+			Run: func(ctx context.Context, caller Caller, _ json.RawMessage) (any, error) {
+				if deps.Projects == nil {
+					return nil, errors.New("projects service unavailable")
+				}
+				list, err := deps.Projects.ListProjects(ctx)
+				if err != nil {
+					return nil, err
+				}
+				restricted, allowed := caller.AllowedProjectSet(ctx, deps.Access)
+				if !restricted {
+					return map[string]any{"projects": list}, nil
+				}
+				out := make([]projects.Project, 0, len(list))
+				for _, p := range list {
+					if allowed[p.ID] {
+						out = append(out, p)
+					}
+				}
+				return map[string]any{"projects": out}, nil
+			},
+		},
+		{
+			Name:          "projects_get",
+			Category:      "projects",
+			Description:   "Get details of a single project including its services and domains.",
+			InputSchema:   objSchema(map[string]any{"projectId": strProp("Project ID")}, "projectId"),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ProjectID string `json:"projectId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, in.ProjectID); err != nil {
+					return nil, err
+				}
+				p, err := deps.Projects.GetProject(ctx, strings.TrimSpace(in.ProjectID))
+				if err != nil {
+					return nil, err
+				}
+				if p == nil {
+					return nil, errors.New("project not found")
+				}
+				for i := range p.Services {
+					p.Services[i] = services.RedactService(p.Services[i])
+				}
+				return p, nil
+			},
+		},
+		{
+			Name:        "projects_create",
+			Category:    "projects",
+			Description: "Create a new project workspace.",
+			InputSchema: objSchema(map[string]any{
+				"id":          strProp("Optional project slug ID"),
+				"name":        strProp("Project display name"),
+				"description": strProp("Optional project description"),
+			}, "name"),
+			Permission: auth.PermissionCreateProjects,
+			RiskLevel:  RiskWrite,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in projects.CreateProjectInput
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				p, err := deps.Projects.CreateProject(ctx, in)
+				if err != nil {
+					return nil, err
+				}
+				if caller.User != nil && !caller.User.IsAdmin() && deps.Access != nil {
+					_ = deps.Access.GrantProjectAccess(ctx, p.ID, caller.User.ID, "owner")
+				}
+				return p, nil
+			},
+		},
+		{
+			Name:          "projects_delete",
+			Category:      "projects",
+			Description:   "Delete an empty project workspace.",
+			InputSchema:   objSchema(map[string]any{"projectId": strProp("Project ID to delete")}, "projectId"),
+			Permission:    auth.PermissionDeleteProjects,
+			RiskLevel:     RiskDestructive,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ProjectID string `json:"projectId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, in.ProjectID); err != nil {
+					return nil, err
+				}
+				if err := deps.Projects.DeleteProject(ctx, strings.TrimSpace(in.ProjectID)); err != nil {
+					return nil, err
+				}
+				return map[string]any{"deleted": true, "projectId": in.ProjectID}, nil
+			},
+		},
+
+		// ── Services (6) ───────────────────────────────────────────────────────
+		{
+			Name:          "services_list",
+			Category:      "services",
+			Description:   "List services across all accessible projects or filtered by projectId (secrets redacted).",
+			InputSchema:   objSchema(map[string]any{"projectId": strProp("Optional project ID filter")}),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ProjectID string `json:"projectId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				pid := strings.TrimSpace(in.ProjectID)
+				if pid != "" {
+					if err := ensureProjectAccess(ctx, caller, deps.Access, pid); err != nil {
+						return nil, err
+					}
+				}
+				list, err := deps.Services.ListServices(ctx, pid)
+				if err != nil {
+					return nil, err
+				}
+				restricted, allowed := caller.AllowedProjectSet(ctx, deps.Access)
+				out := make([]services.Service, 0, len(list))
+				for _, s := range list {
+					if restricted && !allowed[s.ProjectID] {
+						continue
+					}
+					out = append(out, services.RedactService(s))
+				}
+				return map[string]any{"services": out}, nil
+			},
+		},
+		{
+			Name:          "services_get",
+			Category:      "services",
+			Description:   "Get a single service configuration and live status (secrets redacted).",
+			InputSchema:   objSchema(map[string]any{"serviceId": strProp("Service ID")}, "serviceId"),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID string `json:"serviceId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil {
+					return nil, err
+				}
+				if svc == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				return services.RedactService(*svc), nil
+			},
+		},
+		{
+			Name:        "services_create",
+			Category:    "services",
+			Description: "Create a new service (application, compose, database, quadlet, or pod) in a project.",
+			InputSchema: objSchema(map[string]any{
+				"projectId":     strProp("Owning project ID"),
+				"name":          strProp("Service name"),
+				"type":          enumProp("Service type", "application", "compose", "database", "quadlet", "pod"),
+				"image":         strProp("Container image (for image-based workloads)"),
+				"sourceType":    strProp("Source type: image, git, or compose"),
+				"gitRepo":       strProp("Git repository URL"),
+				"gitBranch":     strProp("Git branch"),
+				"composePath":   strProp("Relative compose file path"),
+				"composeYaml":   strProp("Inline Compose YAML content"),
+				"quadletConfig": strProp("Inline Quadlet unit INI content"),
+				"port":          intProp("Internal container port"),
+				"hostPort":      intProp("Optional host port mapping"),
+				"runtimeTarget": strProp("Optional runtime target (standalone, pod, quadlet)"),
+				"description":   strProp("Optional description"),
+			}, "projectId", "name", "type"),
+			Permission:    auth.PermissionCreateServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var svc services.Service
+				if err := decodeArgs(raw, &svc); err != nil {
+					return nil, err
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				if caller.User == nil || !caller.User.IsAdmin() || caller.Token != nil {
+					svc.RestrictPrivileged = true
+				}
+				created, err := deps.Services.CreateService(ctx, svc)
+				if err != nil {
+					return nil, err
+				}
+				return services.RedactService(*created), nil
+			},
+		},
+		{
+			Name:        "services_update",
+			Category:    "services",
+			Description: "Update mutable fields of an existing service (secrets redacted on response).",
+			InputSchema: objSchema(map[string]any{
+				"serviceId":     strProp("Service ID to update"),
+				"name":          strProp("Updated name"),
+				"description":   strProp("Updated description"),
+				"image":         strProp("Updated container image"),
+				"gitBranch":     strProp("Updated Git branch"),
+				"composePath":   strProp("Updated relative compose path"),
+				"composeYaml":   strProp("Updated inline Compose YAML"),
+				"quadletConfig": strProp("Updated inline Quadlet config"),
+				"port":          intProp("Updated container port"),
+				"hostPort":      intProp("Updated host port"),
+				"autoDeploy":    boolProp("Enable or disable auto deploy on webhook"),
+				"command":       strProp("Updated command override"),
+				"entrypoint":    strProp("Updated entrypoint override"),
+			}, "serviceId"),
+			Permission:    auth.PermissionDeployServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in map[string]any
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				sid, _ := in["serviceId"].(string)
+				sid = strings.TrimSpace(sid)
+				if sid == "" {
+					return nil, fmt.Errorf("%w: serviceId is required", ErrBadInput)
+				}
+				existing, err := deps.Services.GetService(ctx, sid)
+				if err != nil || existing == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
+					return nil, err
+				}
+				if v, ok := in["name"].(string); ok && strings.TrimSpace(v) != "" {
+					existing.Name = v
+				}
+				if v, ok := in["description"].(string); ok {
+					existing.Description = v
+				}
+				if v, ok := in["image"].(string); ok {
+					existing.Image = v
+				}
+				if v, ok := in["gitBranch"].(string); ok {
+					existing.GitBranch = v
+					existing.Branch = v
+				}
+				if v, ok := in["composePath"].(string); ok {
+					existing.ComposePath = v
+				}
+				if v, ok := in["composeYaml"].(string); ok {
+					existing.ComposeYaml = v
+				}
+				if v, ok := in["quadletConfig"].(string); ok {
+					existing.QuadletConfig = v
+				}
+				if v, ok := in["port"].(float64); ok {
+					existing.Port = int(v)
+				}
+				if v, ok := in["hostPort"].(float64); ok {
+					existing.HostPort = int(v)
+				}
+				if v, ok := in["autoDeploy"].(bool); ok {
+					existing.AutoDeploy = v
+				}
+				if v, ok := in["command"].(string); ok {
+					existing.Command = v
+				}
+				if v, ok := in["entrypoint"].(string); ok {
+					existing.Entrypoint = v
+				}
+				if err := deps.Services.UpdateService(ctx, *existing); err != nil {
+					return nil, err
+				}
+				updated, _ := deps.Services.GetService(ctx, sid)
+				if updated != nil {
+					return services.RedactService(*updated), nil
+				}
+				return services.RedactService(*existing), nil
+			},
+		},
+		{
+			Name:        "services_delete",
+			Category:    "services",
+			Description: "Delete a service and optionally its persistent volumes.",
+			InputSchema: objSchema(map[string]any{
+				"serviceId":     strProp("Service ID to delete"),
+				"deleteVolumes": boolProp("Also delete associated named volumes"),
+			}, "serviceId"),
+			Permission:    auth.PermissionDeleteServices,
+			RiskLevel:     RiskDestructive,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID     string `json:"serviceId"`
+					DeleteVolumes bool   `json:"deleteVolumes"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				existing, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || existing == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
+					return nil, err
+				}
+				if err := deps.Services.DeleteService(ctx, existing.ID, in.DeleteVolumes); err != nil {
+					return nil, err
+				}
+				return map[string]any{"deleted": true, "serviceId": existing.ID}, nil
+			},
+		},
+		{
+			Name:        "services_lifecycle",
+			Category:    "services",
+			Description: "Control a service lifecycle: start, stop, restart, deploy, cancel, or rollback.",
+			InputSchema: objSchema(map[string]any{
+				"serviceId":    strProp("Service ID"),
+				"action":       enumProp("Lifecycle action", "start", "stop", "restart", "deploy", "cancel", "rollback"),
+				"deploymentId": strProp("Target deployment ID (for rollback or cancel)"),
+				"image":        strProp("Optional image override for rollback"),
+				"commit":       strProp("Optional commit override for rollback"),
+			}, "serviceId", "action"),
+			Permission:    auth.PermissionDeployServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID    string `json:"serviceId"`
+					Action       string `json:"action"`
+					DeploymentID string `json:"deploymentId"`
+					Image        string `json:"image"`
+					Commit       string `json:"commit"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				existing, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || existing == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "start":
+					s, err := deps.Services.StartService(ctx, existing.ID)
+					if err != nil {
+						return nil, err
+					}
+					return services.RedactService(*s), nil
+				case "stop":
+					s, err := deps.Services.StopService(ctx, existing.ID)
+					if err != nil {
+						return nil, err
+					}
+					return services.RedactService(*s), nil
+				case "restart":
+					s, err := deps.Services.RestartService(ctx, existing.ID)
+					if err != nil {
+						return nil, err
+					}
+					return services.RedactService(*s), nil
+				case "deploy":
+					dep, err := deps.Services.StartDeploy(ctx, existing.ID, caller.Source)
+					if err != nil {
+						return nil, err
+					}
+					dep.ConfigSnapshot = ""
+					return dep, nil
+				case "cancel":
+					if in.DeploymentID != "" {
+						dep, err := deps.Services.CancelDeployment(ctx, in.DeploymentID)
+						if err != nil {
+							return nil, err
+						}
+						return dep, nil
+					}
+					s, err := deps.Services.CancelServiceDeployment(ctx, existing.ID)
+					if err != nil {
+						return nil, err
+					}
+					return services.RedactService(*s), nil
+				case "rollback":
+					dep, err := deps.Services.StartDeploy(ctx, existing.ID, "rollback", in.Commit, in.Image, in.DeploymentID)
+					if err != nil {
+						return nil, err
+					}
+					dep.ConfigSnapshot = ""
+					return dep, nil
+				default:
+					return nil, fmt.Errorf("%w: unsupported action %q", ErrBadInput, in.Action)
+				}
+			},
+		},
+
+		// ── Deployments & Logs (3) ─────────────────────────────────────────────
+		{
+			Name:          "deployments_list",
+			Category:      "deployments",
+			Description:   "List deployment history for a service (config snapshots redacted).",
+			InputSchema:   objSchema(map[string]any{"serviceId": strProp("Service ID")}, "serviceId"),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID string `json:"serviceId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				existing, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || existing == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
+					return nil, err
+				}
+				list, err := deps.Services.ListDeployments(ctx, existing.ID)
+				if err != nil {
+					return nil, err
+				}
+				for i := range list {
+					list[i].ConfigSnapshot = ""
+				}
+				return map[string]any{"deployments": list}, nil
+			},
+		},
+		{
+			Name:          "deployment_logs",
+			Category:      "deployments",
+			Description:   "Retrieve redacted build/rollout logs for a deployment ID.",
+			InputSchema:   objSchema(map[string]any{"deploymentId": strProp("Deployment ID")}, "deploymentId"),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					DeploymentID string `json:"deploymentId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				dep, err := deps.Services.GetDeployment(ctx, strings.TrimSpace(in.DeploymentID))
+				if err != nil || dep == nil {
+					return nil, errors.New("deployment not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, dep.ProjectID); err != nil {
+					return nil, err
+				}
+				logs, err := deps.Services.GetDeploymentLogs(ctx, dep.ID)
+				if err != nil {
+					return nil, err
+				}
+				secrets := collectSecretValues(deps, ctx, dep.ServiceID)
+				return map[string]any{
+					"deploymentId": dep.ID,
+					"serviceId":    dep.ServiceID,
+					"status":       dep.Status,
+					"logs":         RedactText(logs, secrets),
+				}, nil
+			},
+		},
+		{
+			Name:        "service_logs",
+			Category:    "deployments",
+			Description: "Retrieve redacted container stdout/stderr or systemd journal logs for a service.",
+			InputSchema: objSchema(map[string]any{
+				"serviceId":   strProp("Service ID"),
+				"containerId": strProp("Optional container name or ID (for container source)"),
+				"source":      enumProp("Log source", "container", "journal"),
+				"tail":        intProp("Number of trailing lines (default 200)"),
+			}, "serviceId"),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID   string `json:"serviceId"`
+					ContainerID string `json:"containerId"`
+					Source      string `json:"source"`
+					Tail        int    `json:"tail"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || svc == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				tail := in.Tail
+				if tail <= 0 {
+					tail = 200
+				}
+				if tail > 2000 {
+					tail = 2000
+				}
+				secrets := collectSecretValues(deps, ctx, svc.ID)
+				if strings.EqualFold(in.Source, "journal") {
+					out, err := deps.Services.GetServiceJournal(ctx, svc.ID, tail)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"serviceId": svc.ID, "source": "journal", "logs": RedactText(out, secrets)}, nil
+				}
+				target := strings.TrimSpace(in.ContainerID)
+				if target == "" {
+					target = svc.ID
+				} else if target != svc.ID && !strings.HasPrefix(target, svc.ID+"-") && !strings.HasPrefix(target, svc.ID+"_") {
+					// Prevent cross-project IDOR: confirm the requested container belongs to svc.ID.
+					owned := false
+					if containers, listErr := deps.Runtime.GetContainers(ctx); listErr == nil {
+						for _, ctr := range containers {
+							matchesTarget := ctr.ID == target || strings.HasPrefix(ctr.ID, target)
+							matchesService := ctr.Labels["io.gopod.service"] == svc.ID
+							for _, n := range ctr.Names {
+								clean := strings.TrimPrefix(n, "/")
+								if clean == target {
+									matchesTarget = true
+								}
+								if clean == svc.ID || strings.HasPrefix(clean, svc.ID+"-") || strings.HasPrefix(clean, svc.ID+"_") {
+									matchesService = true
+								}
+							}
+							if matchesTarget && matchesService {
+								owned = true
+								break
+							}
+						}
+					}
+					if !owned {
+						return nil, fmt.Errorf("%w: container %q does not belong to service %s", ErrForbidden, target, svc.ID)
+					}
+				}
+				out, err := deps.Runtime.GetContainerLogsWithOptions(ctx, target, tail, true)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"serviceId": svc.ID, "containerId": target, "source": "container", "logs": RedactText(out, secrets)}, nil
+			},
+		},
+
+		// ── Environment & Secrets (3) ──────────────────────────────────────────
+		{
+			Name:          "env_list",
+			Category:      "environment",
+			Description:   "List environment variable keys for a service. Secret values are masked (write-only by default).",
+			InputSchema:   objSchema(map[string]any{"serviceId": strProp("Service ID")}, "serviceId"),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID string `json:"serviceId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || svc == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				redacted := services.RedactEnvVars(svc.EnvVars)
+				return map[string]any{"serviceId": svc.ID, "envVars": redacted}, nil
+			},
+		},
+		{
+			Name:        "env_set",
+			Category:    "environment",
+			Description: "Upsert or remove environment variables on a service.",
+			InputSchema: objSchema(map[string]any{
+				"serviceId": strProp("Service ID"),
+				"upsert": map[string]any{
+					"type":        "array",
+					"description": "Environment variables to add or update",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"key":    strProp("Variable name"),
+							"value":  strProp("Variable value"),
+							"secret": boolProp("Mark variable as secret (masked on read)"),
+						},
+						"required": []string{"key", "value"},
+					},
+				},
+				"remove": map[string]any{
+					"type":        "array",
+					"description": "Variable keys to remove",
+					"items":       map[string]any{"type": "string"},
+				},
+			}, "serviceId"),
+			Permission:    auth.PermissionDeployServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID string            `json:"serviceId"`
+					Upsert    []workload.EnvVar `json:"upsert"`
+					Remove    []string          `json:"remove"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || svc == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				removeSet := make(map[string]bool, len(in.Remove))
+				for _, k := range in.Remove {
+					removeSet[strings.TrimSpace(k)] = true
+				}
+				idx := make(map[string]int, len(svc.EnvVars))
+				merged := make([]workload.EnvVar, 0, len(svc.EnvVars)+len(in.Upsert))
+				for _, ev := range svc.EnvVars {
+					if removeSet[ev.Key] {
+						continue
+					}
+					idx[ev.Key] = len(merged)
+					merged = append(merged, ev)
+				}
+				for _, ev := range in.Upsert {
+					k := strings.TrimSpace(ev.Key)
+					if k == "" {
+						continue
+					}
+					ev.Key = k
+					if pos, ok := idx[k]; ok {
+						merged[pos] = ev
+					} else {
+						idx[k] = len(merged)
+						merged = append(merged, ev)
+					}
+				}
+				svc.EnvVars = merged
+				if err := deps.Services.UpdateService(ctx, *svc); err != nil {
+					return nil, err
+				}
+				return map[string]any{"serviceId": svc.ID, "envVars": services.RedactEnvVars(svc.EnvVars)}, nil
+			},
+		},
+		{
+			Name:        "env_reveal",
+			Category:    "environment",
+			Description: "Reveal decrypted values for requested secret environment variable keys (requires explicit canRevealSecrets permission).",
+			InputSchema: objSchema(map[string]any{
+				"serviceId": strProp("Service ID"),
+				"keys": map[string]any{
+					"type":        "array",
+					"description": "Keys to reveal (empty reveals all secret keys)",
+					"items":       map[string]any{"type": "string"},
+				},
+			}, "serviceId"),
+			Permission:    auth.PermissionRevealSecrets,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID string   `json:"serviceId"`
+					Keys      []string `json:"keys"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || svc == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				keys := in.Keys
+				if len(keys) == 0 {
+					for _, ev := range svc.EnvVars {
+						keys = append(keys, ev.Key)
+					}
+				}
+				vals, err := deps.Services.RevealEnvValues(ctx, svc.ID, keys)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"serviceId": svc.ID, "values": vals}, nil
+			},
+		},
+
+		// ── Quadlet & Pod (3) ──────────────────────────────────────────────────
+		{
+			Name:        "quadlet_preview_validate",
+			Category:    "quadlet",
+			Description: "Preview generated systemd Quadlet unit files for a service or validate Quadlet unit content.",
+			InputSchema: objSchema(map[string]any{
+				"mode":      enumProp("Operation mode", "preview", "validate"),
+				"serviceId": strProp("Service ID (required for preview)"),
+				"content":   strProp("Quadlet INI content (for validate)"),
+			}, "mode"),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					Mode      string `json:"mode"`
+					ServiceID string `json:"serviceId"`
+					Content   string `json:"content"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Mode)) {
+				case "preview":
+					svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+					if err != nil || svc == nil {
+						return nil, errors.New("service not found")
+					}
+					if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+						return nil, err
+					}
+					files, valid, output, dryRun, err := deps.Services.PreviewQuadletWithMode(ctx, svc.ID)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"serviceId": svc.ID, "files": files, "valid": valid, "output": output, "dryRunMode": dryRun}, nil
+				case "validate":
+					valid, output, dryRun, err := deps.Services.ValidateQuadletWithMode(ctx, in.Content, nil)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"valid": valid, "output": output, "dryRunMode": dryRun}, nil
+				default:
+					return nil, fmt.Errorf("%w: mode must be preview or validate", ErrBadInput)
+				}
+			},
+		},
+		{
+			Name:        "quadlet_lifecycle",
+			Category:    "quadlet",
+			Description: "Manage Quadlet lifecycle for a service: promote, demote, reload, or status.",
+			InputSchema: objSchema(map[string]any{
+				"action":    enumProp("Quadlet lifecycle action", "promote", "demote", "reload", "status"),
+				"serviceId": strProp("Service ID (required for promote, demote, status)"),
+			}, "action"),
+			Permission:    auth.PermissionDeployServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					Action    string `json:"action"`
+					ServiceID string `json:"serviceId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				action := strings.ToLower(strings.TrimSpace(in.Action))
+				if action == "reload" {
+					if err := deps.Runtime.ReloadQuadlets(ctx); err != nil {
+						return nil, err
+					}
+					return map[string]any{"reloaded": true}, nil
+				}
+				svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || svc == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				switch action {
+				case "status":
+					return deps.Services.GetQuadletStatus(ctx, svc.ID)
+				case "demote":
+					updated, err := deps.Services.DemoteQuadlet(ctx, svc.ID)
+					if err != nil {
+						return nil, err
+					}
+					return services.RedactService(*updated), nil
+				case "promote":
+					svc.RuntimeTarget = "quadlet"
+					svc.Type = "quadlet"
+					if err := deps.Services.UpdateService(ctx, *svc); err != nil {
+						return nil, err
+					}
+					dep, err := deps.Services.StartDeploy(ctx, svc.ID, "promote-quadlet")
+					if err != nil {
+						return nil, err
+					}
+					dep.ConfigSnapshot = ""
+					return dep, nil
+				default:
+					return nil, fmt.Errorf("%w: action must be promote, demote, reload, or status", ErrBadInput)
+				}
+			},
+		},
+		{
+			Name:        "pod_membership",
+			Category:    "quadlet",
+			Description: "Attach or detach a service from a Podman pod.",
+			InputSchema: objSchema(map[string]any{
+				"serviceId": strProp("Service ID"),
+				"action":    enumProp("Membership action", "attach", "detach"),
+				"podName":   strProp("Target pod name (required for attach)"),
+				"ports": map[string]any{
+					"type":        "array",
+					"description": "Optional pod port mappings when auto-creating a pod",
+					"items":       map[string]any{"type": "string"},
+				},
+			}, "serviceId", "action"),
+			Permission:    auth.PermissionDeployServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID string   `json:"serviceId"`
+					Action    string   `json:"action"`
+					PodName   string   `json:"podName"`
+					Ports     []string `json:"ports"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil || svc == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "attach":
+					if strings.TrimSpace(in.PodName) == "" {
+						return nil, fmt.Errorf("%w: podName is required for attach", ErrBadInput)
+					}
+					updated, err := deps.Services.GroupIntoPod(ctx, svc.ID, in.PodName, true, in.Ports)
+					if err != nil {
+						return nil, err
+					}
+					return services.RedactService(*updated), nil
+				case "detach":
+					updated, err := deps.Services.UngroupFromPod(ctx, svc.ID)
+					if err != nil {
+						return nil, err
+					}
+					return services.RedactService(*updated), nil
+				default:
+					return nil, fmt.Errorf("%w: action must be attach or detach", ErrBadInput)
+				}
+			},
+		},
+	}
+}
+
+func collectSecretValues(deps Deps, ctx context.Context, serviceID string) []string {
+	if deps.Services == nil || serviceID == "" {
+		return nil
+	}
+	svc, err := deps.Services.GetService(ctx, serviceID)
+	if err != nil || svc == nil {
+		return nil
+	}
+	var secretKeys []string
+	for _, ev := range svc.EnvVars {
+		if ev.Secret && ev.Key != "" {
+			secretKeys = append(secretKeys, ev.Key)
+		}
+	}
+	if len(secretKeys) == 0 {
+		return nil
+	}
+	vals, err := deps.Services.RevealEnvValues(ctx, serviceID, secretKeys)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}

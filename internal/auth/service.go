@@ -27,6 +27,7 @@ type ActivityRecorder interface {
 // Service encapsulates authentication and user session business logic.
 type Service struct {
 	repo         Repository
+	tokenRepo    APITokenRepository
 	audit        AuditRecorder
 	activity     ActivityRecorder
 	grantManager *StreamGrantManager
@@ -34,10 +35,19 @@ type Service struct {
 
 // NewService creates a new auth domain service.
 func NewService(repo Repository) *Service {
-	return &Service{
+	svc := &Service{
 		repo:         repo,
 		grantManager: NewStreamGrantManager(60 * time.Second),
 	}
+	if tr, ok := repo.(APITokenRepository); ok {
+		svc.tokenRepo = tr
+	}
+	return svc
+}
+
+// SetAPITokenRepository configures the scoped API token store.
+func (s *Service) SetAPITokenRepository(tr APITokenRepository) {
+	s.tokenRepo = tr
 }
 
 // SetAuditRecorder configures audit recording.
@@ -59,17 +69,25 @@ func GenerateRandomToken(bytesLen int) (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// ExtractTokenHeader retrieves the session token from the session cookie or
-// the Authorization bearer header only.
-func ExtractTokenHeader(r *http.Request) string {
-	if cookie, err := r.Cookie("gopod_session"); err == nil && cookie.Value != "" {
-		return cookie.Value
+// ExtractBearerToken retrieves the raw token from Authorization: Bearer <token> only.
+func ExtractBearerToken(r *http.Request) string {
+	if r == nil {
+		return ""
 	}
 	authHeader := r.Header.Get("Authorization")
 	if strings.HasPrefix(authHeader, "Bearer ") {
 		return strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 	}
 	return ""
+}
+
+// ExtractTokenHeader retrieves the session token from the session cookie or
+// the Authorization bearer header only.
+func ExtractTokenHeader(r *http.Request) string {
+	if cookie, err := r.Cookie("gopod_session"); err == nil && cookie.Value != "" {
+		return cookie.Value
+	}
+	return ExtractBearerToken(r)
 }
 
 // ExtractToken retrieves the session token from Cookie, Bearer header, or

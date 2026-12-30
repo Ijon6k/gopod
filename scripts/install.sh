@@ -443,6 +443,15 @@ ${BOLD}Caddy Admin API (via unix socket, no TCP):${NC}
   ${CYAN}caddy status${NC}          Check the admin socket and dump active config
   ${CYAN}caddy errors${NC}          Return the last reload error message
 
+${BOLD}API Client Commands (forwarded to Go CLI using scoped Bearer token):${NC}
+  ${CYAN}login|logout|whoami${NC}   Authenticate against a GOPOD server
+  ${CYAN}projects|services${NC}     Manage projects, services, and rollouts
+  ${CYAN}deployments|env${NC}       Inspect deployments and environment variables
+  ${CYAN}quadlet|domains${NC}       Manage Quadlet units and ingress routes
+  ${CYAN}backups|gc|runtime${NC}    Manage snapshots, GC, and Podman inventory
+  ${CYAN}audit|actions${NC}         Query audit logs or invoke registry actions
+  ${CYAN}api <status|logs>${NC}     Call API variants of host-ops commands
+
 ${BOLD}Context:${NC}
   Service User : ${BOLD}${GOPOD_USER}${NC} (UID: ${GOPOD_UID})
   Deployment   : detected at runtime via ${DIM}detect_mode${NC}
@@ -763,6 +772,33 @@ ${BLUE}${BOLD}=== GOPOD System & Environment Info ===${NC}
   Dashboard URL: ${BOLD}http://localhost:${ACTUAL_PORT}${NC}
   Ingress HTTP : ${BOLD}http://localhost:${ACTUAL_CADDY_PORT}${NC}
 EOF
+        ;;
+
+    # Forward API client subcommands to the Go CLI binary without disturbing host-ops commands.
+    login|logout|whoami|projects|services|deployments|env|quadlet|domains|backups|gc|runtime|audit|actions|api)
+        if [ "$CMD" = "api" ]; then
+            if [ $# -eq 0 ]; then
+                echo -e "${RED}Usage: gopod api <status|logs|projects|services|...>${NC}" >&2
+                exit 1
+            fi
+            sub_args=("$@")
+        else
+            sub_args=("$CMD" "$@")
+        fi
+        if command -v gopod-cli &>/dev/null; then
+            exec gopod-cli "${sub_args[@]}"
+        elif [ -x "${HOME}/.local/bin/gopod-cli" ]; then
+            exec "${HOME}/.local/bin/gopod-cli" "${sub_args[@]}"
+        elif [ -x "/usr/local/lib/gopod/gopod" ]; then
+            exec /usr/local/lib/gopod/gopod "${sub_args[@]}"
+        else
+            ensure_socket
+            if [ -t 0 ] && [ -t 1 ]; then
+                run_rootless podman exec -it gopod /app/gopod "${sub_args[@]}"
+            else
+                run_rootless podman exec -i gopod /app/gopod "${sub_args[@]}"
+            fi
+        fi
         ;;
 
     help|-h|--help)

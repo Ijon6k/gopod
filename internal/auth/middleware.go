@@ -11,7 +11,10 @@ import (
 
 type contextKey string
 
-const userContextKey contextKey = "gopod_auth_user"
+const (
+	userContextKey     contextKey = "gopod_auth_user"
+	apiTokenContextKey contextKey = "gopod_api_token"
+)
 
 // WithUser returns a copy of ctx carrying the authenticated User.
 func WithUser(ctx context.Context, user *User) context.Context {
@@ -25,6 +28,20 @@ func UserFromContext(ctx context.Context) (*User, bool) {
 	}
 	u, ok := ctx.Value(userContextKey).(*User)
 	return u, ok && u != nil
+}
+
+// WithAPIToken returns a copy of ctx carrying the authenticated scoped APIToken.
+func WithAPIToken(ctx context.Context, tok *APIToken) context.Context {
+	return context.WithValue(ctx, apiTokenContextKey, tok)
+}
+
+// APITokenFromContext returns the scoped APIToken placed into ctx by auth middleware.
+func APITokenFromContext(ctx context.Context) (*APIToken, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	tok, ok := ctx.Value(apiTokenContextKey).(*APIToken)
+	return tok, ok && tok != nil
 }
 
 // Middleware provides HTTP authentication and authorization guards.
@@ -45,9 +62,13 @@ func (m *Middleware) SetAccessChecker(ac *AccessChecker) {
 }
 
 // IsAdmin reports whether the authenticated caller holds the admin role.
+// Scoped API tokens never satisfy IsAdmin so a token cannot escalate to admin-only routes.
 // Fails closed when no user exists in context.
 func (m *Middleware) IsAdmin(r *http.Request) bool {
 	if r == nil {
+		return false
+	}
+	if _, isToken := APITokenFromContext(r.Context()); isToken {
 		return false
 	}
 	user, ok := UserFromContext(r.Context())
@@ -55,7 +76,8 @@ func (m *Middleware) IsAdmin(r *http.Request) bool {
 }
 
 // HasPermission reports whether the authenticated caller holds perm.
-// Fails closed when no user exists in context or user is unauthenticated.
+// When authenticated via a scoped API token, token permissions are strictly enforced
+// with no admin bypass. Fails closed when unauthenticated.
 func (m *Middleware) HasPermission(r *http.Request, perm Permission) bool {
 	if r == nil {
 		return false
@@ -63,6 +85,9 @@ func (m *Middleware) HasPermission(r *http.Request, perm Permission) bool {
 	user, ok := UserFromContext(r.Context())
 	if !ok {
 		return false
+	}
+	if tok, isToken := APITokenFromContext(r.Context()); isToken {
+		return tok.Permissions.Has(perm)
 	}
 	return user.HasPermission(perm)
 }
@@ -89,6 +114,11 @@ func (m *Middleware) CanAccessProject(r *http.Request, projectID string) bool {
 	if !ok {
 		return false
 	}
+	if tok, isToken := APITokenFromContext(r.Context()); isToken {
+		if !TokenAllowsProject(tok.ProjectScope, projectID) {
+			return false
+		}
+	}
 	if user.IsAdmin() {
 		return true
 	}
@@ -108,6 +138,11 @@ func (m *Middleware) CanAccessService(r *http.Request, projectID, serviceID stri
 	user, ok := UserFromContext(r.Context())
 	if !ok {
 		return false
+	}
+	if tok, isToken := APITokenFromContext(r.Context()); isToken {
+		if !TokenAllowsProject(tok.ProjectScope, projectID) {
+			return false
+		}
 	}
 	if user.IsAdmin() {
 		return true
@@ -130,8 +165,19 @@ func (m *Middleware) AllowedProjectSet(r *http.Request) (restricted bool, allowe
 	if !ok {
 		return true, map[string]bool{}
 	}
+	var tokenScopeIDs []string
+	if tok, isToken := APITokenFromContext(r.Context()); isToken {
+		tokenScopeIDs = ParseProjectScope(tok.ProjectScope)
+	}
 	if user.IsAdmin() {
-		return false, nil
+		if len(tokenScopeIDs) == 0 {
+			return false, nil
+		}
+		set := make(map[string]bool, len(tokenScopeIDs))
+		for _, id := range tokenScopeIDs {
+			set[id] = true
+		}
+		return true, set
 	}
 	if m == nil || m.access == nil {
 		return true, map[string]bool{}
@@ -142,7 +188,16 @@ func (m *Middleware) AllowedProjectSet(r *http.Request) (restricted bool, allowe
 	}
 	set := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		set[id] = true
+		if len(tokenScopeIDs) > 0 {
+			for _, sid := range tokenScopeIDs {
+				if id == sid {
+					set[id] = true
+					break
+				}
+			}
+		} else {
+			set[id] = true
+		}
 	}
 	return true, set
 }
@@ -191,8 +246,7 @@ func (m *Middleware) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 // the "admin" role. Non-admin members receive 403 Forbidden.
 func (m *Middleware) RequireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return m.guard(false, func(w http.ResponseWriter, r *http.Request) {
-		user, ok := UserFromContext(r.Context())
-		if !ok || !user.IsAdmin() {
+		if !m.IsAdmin(r) {
 			httputil.WriteError(w, http.StatusForbidden, "Administrator privileges required for this action")
 			return
 		}
@@ -221,6 +275,18 @@ func (m *Middleware) guard(allowQueryToken bool, next http.HandlerFunc) http.Han
 				return
 			}
 			m.initialized.Store(true)
+		}
+
+		if bearer := ExtractBearerToken(r); IsAPITokenString(bearer) {
+			tok, tokUser, tokErr := m.authService.ValidateAPIToken(r.Context(), bearer)
+			if tokErr != nil || tok == nil || tokUser == nil {
+				httputil.WriteError(w, http.StatusUnauthorized, "Invalid, expired, or revoked API token.")
+				return
+			}
+			m.authService.RecordAPITokenUsage(r.Context(), tok.ID, ClientIP(r), r.UserAgent(), "")
+			ctx := WithAPIToken(WithUser(r.Context(), tokUser), tok)
+			next(w, r.WithContext(ctx))
+			return
 		}
 
 		var session *Session

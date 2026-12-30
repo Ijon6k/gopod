@@ -39,6 +39,7 @@ The technical reason GOPOD exists: almost every self-hosted PaaS is built on the
 - **Caddy ingress** — per-service domains with automatic Let's Encrypt TLS, custom path prefixes, basic auth, WebSocket pass-through, panel domain lock, and DNS verification driven through the Caddy admin Unix socket.
 - **Operate, watch, debug** — live CPU/RAM/storage telemetry over SSE, 7-day SQLite historical metrics, per-workload resource tree, interactive topology graph, streaming build and container logs, browser exec/terminal, Discord/Telegram notifications, self-updater, and an audit log.
 - **Centralized credentials & RBAC** — reusable Git SSH deploy keys, personal access tokens, private registry credentials, and role-based access control (`/access`) with per-project and per-service scoping.
+- **Scoped API tokens, MCP server & CLI** — manage everything from the Web UI, a single-binary cross-platform CLI (`gopod`), or AI clients over Streamable HTTP MCP (`/api/mcp`), backed by SHA-256 hashed scoped tokens and live permission switching. See [docs/api-mcp-cli.md](docs/api-mcp-cli.md).
 - **Small by construction** — one Go binary with embedded SQLite plus two small containers; it idles well under ~100 MB, which is what makes a 1–2 GB VPS realistic.
 
 ## Known limitations

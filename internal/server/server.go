@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ijon6k/gopod/internal/actions"
 	"github.com/ijon6k/gopod/internal/activity"
 	"github.com/ijon6k/gopod/internal/audit"
 	"github.com/ijon6k/gopod/internal/auth"
@@ -24,6 +25,7 @@ import (
 	"github.com/ijon6k/gopod/internal/db"
 	"github.com/ijon6k/gopod/internal/githubapp"
 	"github.com/ijon6k/gopod/internal/ingress"
+	mcpserver "github.com/ijon6k/gopod/internal/mcp"
 	"github.com/ijon6k/gopod/internal/notifications"
 	"github.com/ijon6k/gopod/internal/podman"
 	"github.com/ijon6k/gopod/internal/projects"
@@ -354,6 +356,26 @@ func NewServer(cfg Config) (http.Handler, error) {
 	updaterHandler := updater.NewHandler(updaterService, authMiddleware)
 	updaterHandler.RegisterRoutes(mux)
 
+	// ── Unified Action Registry & Streamable HTTP MCP Server ──
+	actionRegistry := actions.NewRegistry(actions.Deps{
+		Projects:    projectService,
+		Services:    workloadService,
+		Ingress:     ingressService,
+		Runtime:     runtimeService,
+		Storage:     storageService,
+		Credentials: credentialsService,
+		GitHubApps:  githubAppService,
+		Audit:       auditService,
+		Activity:    activityStore,
+		Auth:        authService,
+		Access:      accessChecker,
+		Version:     updater.Version,
+	})
+	actionsHandler := actions.NewHandler(actionRegistry, authMiddleware)
+	actionsHandler.RegisterRoutes(mux)
+	mcpHandler := mcpserver.NewHandler(actionRegistry, authService, updater.Version)
+	mcpHandler.RegisterRoutes(mux)
+
 	// ── License & Build Metadata (AGPL-3.0 §13) ──
 	// Public route: any user interacting with the service over the network can
 	// discover under which license, from which repository, and from which VCS
@@ -473,7 +495,7 @@ func withMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version")
 		w.Header().Add("Vary", "Origin")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")

@@ -8,6 +8,7 @@
 	import SecuritySettingsTab from '$lib/components/features/settings/SecuritySettingsTab.svelte';
 	import UpdatesSettingsTab from '$lib/components/features/settings/UpdatesSettingsTab.svelte';
 	import NotificationsSettingsTab from '$lib/components/features/settings/NotificationsSettingsTab.svelte';
+	import ApiTokensMcpTab from '$lib/components/features/settings/ApiTokensMcpTab.svelte';
 
 	let isAdmin = $derived(authStore.user?.role === 'admin');
 	let activeTab = $state('general');
@@ -19,9 +20,13 @@
 					{ id: 'engine', label: 'Podman Engine' },
 					{ id: 'backups', label: 'Backups' },
 					{ id: 'notifications', label: 'Notifications' },
+					{ id: 'tokens', label: 'API Tokens & MCP' },
 					{ id: 'security', label: 'Security & Sessions' }
 				]
-			: [{ id: 'security', label: 'Security & Sessions' }]
+			: [
+					{ id: 'tokens', label: 'API Tokens & MCP' },
+					{ id: 'security', label: 'Security & Sessions' }
+				]
 	);
 
 	$effect(() => {
@@ -30,7 +35,7 @@
 			activeTab = requested;
 			return;
 		}
-		if (!isAdmin && activeTab !== 'security') {
+		if (!isAdmin && activeTab !== 'security' && activeTab !== 'tokens') {
 			activeTab = 'security';
 		}
 	});
@@ -57,6 +62,8 @@
 		<BackupSettingsTab />
 	{:else if activeTab === 'notifications' && isAdmin}
 		<NotificationsSettingsTab />
+	{:else if activeTab === 'tokens'}
+		<ApiTokensMcpTab />
 	{:else if activeTab === 'security'}
 		<SecuritySettingsTab />
 	{/if}

@@ -1,0 +1,620 @@
+package actions
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/internal/ingress"
+	"github.com/ijon6k/gopod/internal/services"
+	"github.com/ijon6k/gopod/internal/storage"
+)
+
+func buildPlatformActions(deps Deps) []Action {
+	return []Action{
+		// ── Domains & Ingress (4) ──────────────────────────────────────────────
+		{
+			Name:          "domains_list",
+			Category:      "domains",
+			Description:   "List configured ingress domains, optionally filtered by projectId.",
+			InputSchema:   objSchema(map[string]any{"projectId": strProp("Optional project ID filter")}),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ProjectID string `json:"projectId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				pid := strings.TrimSpace(in.ProjectID)
+				if pid != "" {
+					if err := ensureProjectAccess(ctx, caller, deps.Access, pid); err != nil {
+						return nil, err
+					}
+				}
+				list, err := deps.Ingress.ListDomains(ctx, pid)
+				if err != nil {
+					return nil, err
+				}
+				restricted, allowed := caller.AllowedProjectSet(ctx, deps.Access)
+				if !restricted {
+					return map[string]any{"domains": list}, nil
+				}
+				out := make([]ingress.Domain, 0, len(list))
+				for _, d := range list {
+					if allowed[d.ProjectID] {
+						out = append(out, d)
+					}
+				}
+				return map[string]any{"domains": out}, nil
+			},
+		},
+		{
+			Name:        "domains_upsert",
+			Category:    "domains",
+			Description: "Create or update a reverse proxy domain route.",
+			InputSchema: objSchema(map[string]any{
+				"id":              strProp("Existing domain ID to update (omit to create)"),
+				"projectId":       strProp("Owning project ID"),
+				"serviceId":       strProp("Target service ID"),
+				"targetContainer": strProp("Optional compose/pod container target name"),
+				"hostname":        strProp("Public hostname (e.g. app.example.com)"),
+				"containerPort":   intProp("Target container port"),
+				"tls":             boolProp("Enable automatic HTTPS/TLS"),
+				"httpsRedirect":   boolProp("Redirect HTTP to HTTPS"),
+				"pathPrefix":      strProp("Path prefix (default /)"),
+				"stripPathPrefix": boolProp("Strip path prefix before forwarding"),
+				"websocket":       boolProp("Enable WebSocket forwarding"),
+				"cors":            boolProp("Enable CORS headers"),
+				"hsts":            boolProp("Enable HSTS header"),
+			}, "projectId", "serviceId", "hostname"),
+			Permission:    auth.PermissionManageDomains,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var d ingress.Domain
+				if err := decodeArgs(raw, &d); err != nil {
+					return nil, err
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, d.ProjectID); err != nil {
+					return nil, err
+				}
+				if d.ContainerPort <= 0 {
+					d.ContainerPort = 80
+				}
+				if d.PathPrefix == "" {
+					d.PathPrefix = "/"
+				}
+				if strings.TrimSpace(d.ID) != "" {
+					existing, err := deps.Ingress.GetDomain(ctx, d.ID)
+					if err != nil || existing == nil {
+						return nil, errors.New("domain not found")
+					}
+					if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
+						return nil, err
+					}
+					return deps.Ingress.UpdateDomain(ctx, d)
+				}
+				return deps.Ingress.CreateDomain(ctx, d)
+			},
+		},
+		{
+			Name:          "domains_delete",
+			Category:      "domains",
+			Description:   "Delete an ingress domain route and reconcile Caddy.",
+			InputSchema:   objSchema(map[string]any{"domainId": strProp("Domain ID to delete")}, "domainId"),
+			Permission:    auth.PermissionManageDomains,
+			RiskLevel:     RiskDestructive,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					DomainID string `json:"domainId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				existing, err := deps.Ingress.GetDomain(ctx, strings.TrimSpace(in.DomainID))
+				if err != nil || existing == nil {
+					return nil, errors.New("domain not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
+					return nil, err
+				}
+				if err := deps.Ingress.DeleteDomain(ctx, existing.ID); err != nil {
+					return nil, err
+				}
+				return map[string]any{"deleted": true, "domainId": existing.ID}, nil
+			},
+		},
+		{
+			Name:        "domains_revalidate_dns",
+			Category:    "domains",
+			Description: "Revalidate DNS A-record status for a domain and optionally reload Caddy ingress.",
+			InputSchema: objSchema(map[string]any{
+				"domainId":    strProp("Domain ID to revalidate (optional when only reloading Caddy)"),
+				"caddyReload": boolProp("Also trigger Caddy config reconcile and reload"),
+			}),
+			Permission:    auth.PermissionManageDomains,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					DomainID    string `json:"domainId"`
+					CaddyReload bool   `json:"caddyReload"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				result := map[string]any{}
+				if strings.TrimSpace(in.DomainID) != "" {
+					existing, err := deps.Ingress.GetDomain(ctx, strings.TrimSpace(in.DomainID))
+					if err != nil || existing == nil {
+						return nil, errors.New("domain not found")
+					}
+					if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
+						return nil, err
+					}
+					updated, err := deps.Ingress.RevalidateDomain(ctx, existing.ID)
+					if err != nil {
+						return nil, err
+					}
+					result["domain"] = updated
+				}
+				if in.CaddyReload {
+					if err := deps.Ingress.ReloadCaddy(ctx); err != nil {
+						return nil, err
+					}
+					result["caddyReloaded"] = true
+				}
+				if len(result) == 0 {
+					return nil, fmt.Errorf("%w: provide domainId or caddyReload=true", ErrBadInput)
+				}
+				return result, nil
+			},
+		},
+
+		// ── Runtime & Monitoring (3) ───────────────────────────────────────────
+		{
+			Name:        "runtime_inventory",
+			Category:    "runtime",
+			Description: "List Podman runtime inventory: containers, images, volumes, networks, pods, or quadlets.",
+			InputSchema: objSchema(map[string]any{
+				"kind": enumProp("Resource kind", "containers", "images", "volumes", "networks", "pods", "quadlets"),
+			}, "kind"),
+			Permission: auth.PermissionAccessRuntime,
+			RiskLevel:  RiskRead,
+			Run: func(ctx context.Context, _ Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					Kind string `json:"kind"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Kind)) {
+				case "containers":
+					items, err := deps.Runtime.GetContainers(ctx)
+					return map[string]any{"kind": "containers", "items": items}, err
+				case "images":
+					items, err := deps.Runtime.GetImages(ctx)
+					return map[string]any{"kind": "images", "items": items}, err
+				case "volumes":
+					items, err := deps.Runtime.GetVolumes(ctx)
+					return map[string]any{"kind": "volumes", "items": items}, err
+				case "networks":
+					items, err := deps.Runtime.GetNetworks(ctx)
+					return map[string]any{"kind": "networks", "items": items}, err
+				case "pods":
+					items, err := deps.Runtime.GetPods(ctx)
+					return map[string]any{"kind": "pods", "items": items}, err
+				case "quadlets":
+					items, err := deps.Runtime.ListQuadlets(ctx)
+					return map[string]any{"kind": "quadlets", "items": items}, err
+				default:
+					return nil, fmt.Errorf("%w: unsupported kind %q", ErrBadInput, in.Kind)
+				}
+			},
+		},
+		{
+			Name:        "runtime_action",
+			Category:    "runtime",
+			Description: "Run a lifecycle action (start, stop, restart, remove) on a Podman container, pod, image, volume, or network.",
+			InputSchema: objSchema(map[string]any{
+				"kind":   enumProp("Target resource kind", "container", "pod", "image", "volume", "network"),
+				"id":     strProp("Container ID/name, pod ID/name, image ID, volume name, or network name"),
+				"action": enumProp("Action to run", "start", "stop", "restart", "remove"),
+				"force":  boolProp("Force removal when applicable"),
+			}, "kind", "id", "action"),
+			Permission: auth.PermissionControlRuntime,
+			RiskLevel:  RiskWrite,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: project-scoped tokens cannot run cluster-wide runtime mutations", ErrForbidden)
+				}
+				var in struct {
+					Kind   string `json:"kind"`
+					ID     string `json:"id"`
+					Action string `json:"action"`
+					Force  bool   `json:"force"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				id := strings.TrimSpace(in.ID)
+				if id == "" {
+					return nil, fmt.Errorf("%w: id is required", ErrBadInput)
+				}
+				var err error
+				switch strings.ToLower(strings.TrimSpace(in.Kind)) {
+				case "container":
+					switch strings.ToLower(in.Action) {
+					case "start":
+						err = deps.Runtime.StartContainer(ctx, id)
+					case "stop":
+						err = deps.Runtime.StopContainer(ctx, id)
+					case "restart":
+						err = deps.Runtime.RestartContainer(ctx, id)
+					case "remove":
+						err = deps.Runtime.DeleteContainer(ctx, id, in.Force)
+					default:
+						return nil, fmt.Errorf("%w: invalid container action %q", ErrBadInput, in.Action)
+					}
+				case "pod":
+					switch strings.ToLower(in.Action) {
+					case "start":
+						err = deps.Runtime.StartPod(ctx, id)
+					case "stop":
+						err = deps.Runtime.StopPod(ctx, id)
+					case "restart":
+						err = deps.Runtime.RestartPod(ctx, id)
+					case "remove":
+						err = deps.Runtime.DeletePod(ctx, id, in.Force)
+					default:
+						return nil, fmt.Errorf("%w: invalid pod action %q", ErrBadInput, in.Action)
+					}
+				case "image":
+					if strings.ToLower(in.Action) != "remove" {
+						return nil, fmt.Errorf("%w: image only supports remove", ErrBadInput)
+					}
+					err = deps.Runtime.RemoveImage(ctx, id, in.Force)
+				case "volume":
+					if strings.ToLower(in.Action) != "remove" {
+						return nil, fmt.Errorf("%w: volume only supports remove", ErrBadInput)
+					}
+					err = deps.Runtime.DeleteVolume(ctx, id, in.Force)
+				case "network":
+					if strings.ToLower(in.Action) != "remove" {
+						return nil, fmt.Errorf("%w: network only supports remove", ErrBadInput)
+					}
+					err = deps.Runtime.RemoveNetwork(ctx, id)
+				default:
+					return nil, fmt.Errorf("%w: unsupported kind %q", ErrBadInput, in.Kind)
+				}
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"success": true, "kind": in.Kind, "id": id, "action": in.Action}, nil
+			},
+		},
+		{
+			Name:        "monitoring_summary",
+			Category:    "monitoring",
+			Description: "Query monitoring metrics for host resources, container stats, or Podman disk usage.",
+			InputSchema: objSchema(map[string]any{
+				"scope":    enumProp("Metric scope", "host", "service", "storage_df"),
+				"targetId": strProp("Service ID when scope is service"),
+				"range":    strProp("Optional history range: 1h, 6h, 24h, 7d"),
+			}, "scope"),
+			Permission: auth.PermissionViewMonitoring,
+			RiskLevel:  RiskRead,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					Scope    string `json:"scope"`
+					TargetID string `json:"targetId"`
+					Range    string `json:"range"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				rng := in.Range
+				if rng == "" {
+					rng = "1h"
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Scope)) {
+				case "host":
+					info, err := deps.Runtime.GetSystemInfo(ctx)
+					if err != nil {
+						return nil, err
+					}
+					stats, _ := deps.Runtime.GetContainerStats(ctx)
+					return map[string]any{"scope": "host", "system": info, "containerStats": stats}, nil
+				case "service":
+					if strings.TrimSpace(in.TargetID) == "" {
+						return nil, fmt.Errorf("%w: targetId is required for scope=service", ErrBadInput)
+					}
+					svc, err := deps.Services.GetService(ctx, strings.TrimSpace(in.TargetID))
+					if err != nil || svc == nil {
+						return nil, errors.New("service not found")
+					}
+					if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+						return nil, err
+					}
+					history, err := deps.Runtime.QueryMetricsHistory(ctx, "service", svc.ID, rng)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"scope": "service", "serviceId": svc.ID, "range": rng, "samples": history}, nil
+				case "storage_df":
+					df, err := deps.Runtime.GetDiskUsage(ctx)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"scope": "storage_df", "usage": df}, nil
+				default:
+					return nil, fmt.Errorf("%w: scope must be host, service, or storage_df", ErrBadInput)
+				}
+			},
+		},
+
+		// ── Storage, Backups & GC (3) ──────────────────────────────────────────
+		{
+			Name:        "backups_manage",
+			Category:    "storage",
+			Description: "Manage volume backups and snapshots: list, create, delete, or restore.",
+			InputSchema: objSchema(map[string]any{
+				"action":        enumProp("Backup action", "list", "create", "delete", "restore"),
+				"projectId":     strProp("Project ID (for list/create)"),
+				"serviceId":     strProp("Optional service ID (for create)"),
+				"volumeName":    strProp("Volume name (for create)"),
+				"snapshotId":    strProp("Snapshot ID (for delete/restore)"),
+				"destinationId": strProp("Optional remote S3 destination ID (for create)"),
+			}, "action"),
+			Permission:    auth.PermissionManageBackups,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					Action        string `json:"action"`
+					ProjectID     string `json:"projectId"`
+					ServiceID     string `json:"serviceId"`
+					VolumeName    string `json:"volumeName"`
+					SnapshotID    string `json:"snapshotId"`
+					DestinationID string `json:"destinationId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "list":
+					pid := strings.TrimSpace(in.ProjectID)
+					if pid != "" {
+						if err := ensureProjectAccess(ctx, caller, deps.Access, pid); err != nil {
+							return nil, err
+						}
+					}
+					list, err := deps.Storage.ListSnapshots(ctx, pid)
+					if err != nil {
+						return nil, err
+					}
+					restricted, allowed := caller.AllowedProjectSet(ctx, deps.Access)
+					if !restricted {
+						return map[string]any{"snapshots": list}, nil
+					}
+					out := make([]storage.VolumeSnapshot, 0, len(list))
+					for _, s := range list {
+						if allowed[s.ProjectID] {
+							out = append(out, s)
+						}
+					}
+					return map[string]any{"snapshots": out}, nil
+				case "create":
+					if err := ensureProjectAccess(ctx, caller, deps.Access, in.ProjectID); err != nil {
+						return nil, err
+					}
+					return deps.Storage.CreateSnapshot(ctx, storage.VolumeSnapshot{
+						ProjectID:     strings.TrimSpace(in.ProjectID),
+						ServiceID:     strings.TrimSpace(in.ServiceID),
+						VolumeName:    strings.TrimSpace(in.VolumeName),
+						DestinationID: strings.TrimSpace(in.DestinationID),
+					})
+				case "delete":
+					snap, err := deps.Storage.GetSnapshot(ctx, strings.TrimSpace(in.SnapshotID))
+					if err != nil || snap == nil {
+						return nil, errors.New("snapshot not found")
+					}
+					if err := ensureProjectAccess(ctx, caller, deps.Access, snap.ProjectID); err != nil {
+						return nil, err
+					}
+					if err := deps.Storage.DeleteSnapshot(ctx, snap.ID); err != nil {
+						return nil, err
+					}
+					return map[string]any{"deleted": true, "snapshotId": snap.ID}, nil
+				case "restore":
+					snap, err := deps.Storage.GetSnapshot(ctx, strings.TrimSpace(in.SnapshotID))
+					if err != nil || snap == nil {
+						return nil, errors.New("snapshot not found")
+					}
+					if err := ensureProjectAccess(ctx, caller, deps.Access, snap.ProjectID); err != nil {
+						return nil, err
+					}
+					if err := deps.Storage.RestoreSnapshot(ctx, snap.ID); err != nil {
+						return nil, err
+					}
+					return map[string]any{"restored": true, "snapshotId": snap.ID}, nil
+				default:
+					return nil, fmt.Errorf("%w: action must be list, create, delete, or restore", ErrBadInput)
+				}
+			},
+		},
+		{
+			Name:        "storage_gc",
+			Category:    "storage",
+			Description: "Preview reclaimable storage artifacts or run garbage collection safely.",
+			InputSchema: objSchema(map[string]any{
+				"mode":           enumProp("GC mode", "preview", "run"),
+				"includeVolumes": boolProp("Include orphaned volumes when running GC"),
+			}, "mode"),
+			Permission: auth.PermissionControlRuntime,
+			RiskLevel:  RiskWrite,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					Mode           string `json:"mode"`
+					IncludeVolumes bool   `json:"includeVolumes"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Mode)) {
+				case "preview":
+					return deps.Services.GCPreview(ctx)
+				case "run":
+					if caller.IsProjectScopedToken() {
+						return nil, fmt.Errorf("%w: project-scoped tokens cannot run cluster-wide garbage collection", ErrForbidden)
+					}
+					return deps.Services.RunGC(ctx, services.GCScopeAll, in.IncludeVolumes, nil)
+				default:
+					return nil, fmt.Errorf("%w: mode must be preview or run", ErrBadInput)
+				}
+			},
+		},
+		{
+			Name:        "system_health",
+			Category:    "system",
+			Description: "Check GOPOD control-plane health, Podman socket status, and running version.",
+			InputSchema: objSchema(nil),
+			Permission:  auth.PermissionViewMonitoring,
+			RiskLevel:   RiskRead,
+			Run: func(_ context.Context, _ Caller, _ json.RawMessage) (any, error) {
+				socketOK := false
+				socketPath := ""
+				if deps.Runtime != nil {
+					socketOK = deps.Runtime.PingSocket()
+					socketPath = deps.Runtime.SocketPath()
+				}
+				status := "healthy"
+				if !socketOK {
+					status = "degraded"
+				}
+				return map[string]any{
+					"status":           status,
+					"version":          deps.Version,
+					"podmanSocket":     socketPath,
+					"podman_socket_ok": socketOK,
+				}, nil
+			},
+		},
+
+		// ── Credentials & Audit (2) ────────────────────────────────────────────
+		{
+			Name:        "credentials_list",
+			Category:    "credentials",
+			Description: "List configured SSH keys, Git tokens, container registries, secrets, and GitHub Apps (metadata only, no secret values).",
+			InputSchema: objSchema(nil),
+			Permission:  auth.PermissionViewMonitoring,
+			RiskLevel:   RiskRead,
+			Run: func(ctx context.Context, _ Caller, _ json.RawMessage) (any, error) {
+				out := map[string]any{}
+				if deps.Credentials != nil {
+					if keys, err := deps.Credentials.ListSSHKeys(ctx); err == nil {
+						meta := make([]map[string]any, 0, len(keys))
+						for _, k := range keys {
+							meta = append(meta, map[string]any{"id": k.ID, "name": k.Name, "type": k.Type, "fingerprint": k.Fingerprint, "createdAt": formatTimeISO(k.CreatedAt)})
+						}
+						out["sshKeys"] = meta
+					}
+					if tokens, err := deps.Credentials.ListGitTokens(ctx); err == nil {
+						meta := make([]map[string]any, 0, len(tokens))
+						for _, t := range tokens {
+							meta = append(meta, map[string]any{"id": t.ID, "name": t.Name, "provider": t.Provider, "username": t.Username, "createdAt": formatTimeISO(t.CreatedAt)})
+						}
+						out["gitTokens"] = meta
+					}
+					if regs, err := deps.Credentials.ListRegistries(ctx); err == nil {
+						meta := make([]map[string]any, 0, len(regs))
+						for _, reg := range regs {
+							meta = append(meta, map[string]any{"id": reg.ID, "name": reg.Name, "url": reg.URL, "username": reg.Username, "createdAt": formatTimeISO(reg.CreatedAt)})
+						}
+						out["registries"] = meta
+					}
+					if secs, err := deps.Credentials.ListSecrets(ctx); err == nil {
+						meta := make([]map[string]any, 0, len(secs))
+						for _, s := range secs {
+							meta = append(meta, map[string]any{"id": s.ID, "name": s.Name, "driver": s.Driver, "createdAt": formatTimeISO(s.CreatedAt)})
+						}
+						out["secrets"] = meta
+					}
+				}
+				if deps.GitHubApps != nil {
+					if apps, err := deps.GitHubApps.List(ctx); err == nil {
+						meta := make([]map[string]any, 0, len(apps))
+						for _, a := range apps {
+							meta = append(meta, map[string]any{"id": a.ID, "name": a.Name, "slug": a.Slug, "ownerLogin": a.OwnerLogin, "installationId": a.InstallationID})
+						}
+						out["githubApps"] = meta
+					}
+				}
+				return out, nil
+			},
+		},
+		{
+			Name:        "audit_query",
+			Category:    "audit",
+			Description: "Query security audit logs or operational activity logs.",
+			InputSchema: objSchema(map[string]any{
+				"source":    enumProp("Log stream", "audit", "activity"),
+				"category":  strProp("Optional category filter (for audit source)"),
+				"projectId": strProp("Optional project filter (for activity source)"),
+				"serviceId": strProp("Optional service filter (for activity source)"),
+				"limit":     intProp("Max entries (default 50, max 200)"),
+			}),
+			Permission: auth.PermissionViewActivity,
+			RiskLevel:  RiskRead,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					Source    string `json:"source"`
+					Category  string `json:"category"`
+					ProjectID string `json:"projectId"`
+					ServiceID string `json:"serviceId"`
+					Limit     int    `json:"limit"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				limit := in.Limit
+				if limit <= 0 {
+					limit = 50
+				}
+				if limit > 200 {
+					limit = 200
+				}
+				if strings.EqualFold(in.Source, "activity") {
+					if strings.TrimSpace(in.ProjectID) != "" {
+						if err := ensureProjectAccess(ctx, caller, deps.Access, in.ProjectID); err != nil {
+							return nil, err
+						}
+					}
+					if strings.TrimSpace(in.ProjectID) == "" && caller.IsProjectScopedToken() {
+						return nil, fmt.Errorf("%w: project-scoped tokens must specify an allowed projectId for activity queries", ErrForbidden)
+					}
+					items, total, err := deps.Activity.ListActivity(ctx, in.ProjectID, in.ServiceID, "", "", limit, 0)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"source": "activity", "total": total, "entries": items}, nil
+				}
+				if caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: project-scoped tokens cannot query cluster-wide audit logs", ErrForbidden)
+				}
+				items, err := deps.Audit.List(ctx, in.Category, limit)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"source": "audit", "entries": items}, nil
+			},
+		},
+	}
+}

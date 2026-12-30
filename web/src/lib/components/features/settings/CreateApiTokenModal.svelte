@@ -1,0 +1,286 @@
+<script lang="ts">
+	import { ShieldCheck, CaretDown, CaretRight } from 'phosphor-svelte';
+	import {
+		Badge,
+		Banner,
+		Button,
+		Checkbox,
+		CopyButton,
+		Field,
+		Input,
+		Modal,
+		Select,
+		useKumoToastManager
+	} from '$lib/components/ui';
+	import {
+		tokensApi,
+		TOKEN_PERMISSION_OPTIONS,
+		TOKEN_PRESET_PERMISSIONS,
+		type APIToken,
+		type TokenPreset
+	} from '$lib/api/tokens';
+	import type { PermissionKey, UserPermissions } from '$lib/api/auth/types';
+
+	interface Props {
+		open: boolean;
+		projects: { id: string; name: string }[];
+		origin: string;
+		onclose: () => void;
+		oncreated: (token: APIToken) => void;
+	}
+
+	let { open, projects, origin, onclose, oncreated }: Props = $props();
+
+	const toast = useKumoToastManager();
+
+	let creating = $state(false);
+	let formName = $state('');
+	let formPreset = $state<TokenPreset>('observer');
+	let formProjectScope = $state('');
+	let formExpiryDays = $state('90');
+	let formPerms = $state<UserPermissions>({ ...TOKEN_PRESET_PERMISSIONS.observer });
+	let showCustomPerms = $state(false);
+
+	// One-time reveal modal state
+	let revealOpen = $state(false);
+	let revealedRawToken = $state('');
+	let revealedTokenMeta = $state<APIToken | null>(null);
+
+	$effect(() => {
+		if (open) {
+			formName = '';
+			formPreset = 'observer';
+			formProjectScope = '';
+			formExpiryDays = '90';
+			formPerms = { ...TOKEN_PRESET_PERMISSIONS.observer };
+			showCustomPerms = false;
+		}
+	});
+
+	function applyPreset(preset: TokenPreset) {
+		formPreset = preset;
+		if (preset !== 'custom') {
+			formPerms = { ...TOKEN_PRESET_PERMISSIONS[preset] };
+		}
+	}
+
+	function togglePermission(key: PermissionKey) {
+		formPerms = { ...formPerms, [key]: !formPerms[key] };
+		if (key === 'canControlRuntime' && formPerms.canControlRuntime) {
+			formPerms.canAccessRuntime = true;
+		}
+		formPreset = 'custom';
+	}
+
+	async function handleCreateToken() {
+		const trimmed = formName.trim();
+		if (trimmed.length < 2) {
+			toast.add({
+				title: 'Token name required',
+				description: 'Enter at least 2 characters.',
+				variant: 'error'
+			});
+			return;
+		}
+		creating = true;
+		try {
+			const expiresDays = Number(formExpiryDays);
+			const res = await tokensApi.create({
+				name: trimmed,
+				preset: formPreset,
+				permissions: formPerms,
+				projectScope: formProjectScope.trim() || undefined,
+				expiresInDays: expiresDays > 0 ? expiresDays : undefined
+			});
+			onclose();
+			revealedRawToken = res.token;
+			revealedTokenMeta = res.apiToken;
+			revealOpen = true;
+			oncreated(res.apiToken);
+			toast.add({
+				title: 'API token created',
+				description: 'Copy it now—it will not be shown again.',
+				variant: 'success'
+			});
+		} catch (e) {
+			toast.add({
+				title: 'Failed to create token',
+				description: e instanceof Error ? e.message : 'Unknown error',
+				variant: 'error'
+			});
+		} finally {
+			creating = false;
+		}
+	}
+
+	function closeReveal() {
+		revealOpen = false;
+		revealedRawToken = '';
+		revealedTokenMeta = null;
+	}
+</script>
+
+<!-- Create Token Modal -->
+<Modal
+	{open}
+	{onclose}
+	title="Create API Token"
+	subtitle="Issue a scoped Bearer token for CLI or MCP clients. The secret is shown only once."
+	size="lg"
+>
+	<div class="flex flex-col gap-4">
+		<Field label="Token Name" description="A label to identify the device, agent, or workflow.">
+			<Input bind:value={formName} placeholder="e.g. Laptop CLI or Claude Code" />
+		</Field>
+
+		<div class="grid gap-4 sm:grid-cols-2">
+			<Select
+				label="Permission Preset"
+				required={true}
+				value={formPreset}
+				onValueChange={(v: unknown) => {
+					if (v === 'observer' || v === 'operator' || v === 'sysadmin' || v === 'custom') {
+						applyPreset(v);
+					}
+				}}
+				options={[
+					{ label: 'Observer (read-only)', value: 'observer' },
+					{ label: 'Operator (deploy & ops, no deletes)', value: 'operator' },
+					{ label: 'Sysadmin (full, secret reveal OFF)', value: 'sysadmin' },
+					{ label: 'Custom', value: 'custom' }
+				]}
+			/>
+
+			<Select
+				label="Expiration"
+				required={true}
+				value={formExpiryDays}
+				onValueChange={(v: unknown) => {
+					if (typeof v === 'string') formExpiryDays = v;
+				}}
+				options={[
+					{ label: '7 days', value: '7' },
+					{ label: '30 days', value: '30' },
+					{ label: '90 days', value: '90' },
+					{ label: '1 year', value: '365' },
+					{ label: 'Never expires', value: '0' }
+				]}
+			/>
+		</div>
+
+		<Select
+			label="Project Scope (optional)"
+			required={false}
+			value={formProjectScope}
+			onValueChange={(v: unknown) => {
+				if (typeof v === 'string') formProjectScope = v;
+			}}
+			options={[
+				{ label: 'All accessible projects', value: '' },
+				...projects.map((p) => ({ label: `${p.name} (${p.id})`, value: p.id }))
+			]}
+		/>
+
+		<div class="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]">
+			<button
+				type="button"
+				class="flex w-full items-center justify-between px-3 py-2.5 text-left text-[13px] font-medium text-[var(--text-primary)]"
+				onclick={() => (showCustomPerms = !showCustomPerms)}
+			>
+				<span class="flex items-center gap-2">
+					<ShieldCheck size={15} class="text-[var(--text-secondary)]" />
+					Customize permissions
+				</span>
+				{#if showCustomPerms}
+					<CaretDown size={14} />
+				{:else}
+					<CaretRight size={14} />
+				{/if}
+			</button>
+			{#if showCustomPerms}
+				<div class="grid gap-2 border-t border-[var(--border-subtle)] p-3 sm:grid-cols-2">
+					{#each TOKEN_PERMISSION_OPTIONS as opt (opt.key)}
+						{@const checked = formPerms[opt.key]}
+						<label
+							class="flex cursor-pointer items-start gap-2.5 rounded-md border px-2.5 py-2 text-[13px] transition-colors {checked
+								? 'border-[var(--accent)]/40 bg-[var(--bg-surface)]'
+								: 'border-transparent hover:bg-[var(--bg-surface)]/60'}"
+						>
+							<Checkbox
+								{checked}
+								onCheckedChange={() => togglePermission(opt.key)}
+								class="mt-0.5 shrink-0"
+							/>
+							<div class="flex min-w-0 flex-col gap-0.5">
+								<span class="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+									{opt.label}
+									{#if opt.sensitive}
+										<Badge variant="error">Sensitive</Badge>
+									{/if}
+								</span>
+								<span class="text-xs leading-snug text-[var(--text-tertiary)]">{opt.hint}</span>
+							</div>
+						</label>
+					{/each}
+				</div>
+			{/if}
+		</div>
+	</div>
+
+	{#snippet footer()}
+		<Button variant="secondary" size="sm" onclick={onclose}>Cancel</Button>
+		<Button variant="primary" size="sm" disabled={creating} onclick={handleCreateToken}>
+			{creating ? 'Creating...' : 'Create Token'}
+		</Button>
+	{/snippet}
+</Modal>
+
+<!-- One-Time Reveal Modal -->
+<Modal
+	open={revealOpen}
+	onclose={closeReveal}
+	title="Copy Your New API Token"
+	subtitle="For security, this plaintext token is displayed only once and is stored as a SHA-256 hash."
+	size="md"
+>
+	<div class="flex flex-col gap-4">
+		<Banner variant="alert" size="sm">
+			Store this token in a password manager or your CLI config now. You will not be able to view it
+			again after closing this dialog.
+		</Banner>
+
+		<div class="flex flex-col gap-1.5">
+			<span class="text-xs font-medium text-[var(--text-secondary)]">
+				{revealedTokenMeta?.name || 'API Token'}
+			</span>
+			<div
+				class="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-2.5"
+			>
+				<code class="flex-1 font-mono text-[13px] break-all text-[var(--text-primary)]">
+					{revealedRawToken}
+				</code>
+				<CopyButton text={revealedRawToken} variant="button" label="Copy" />
+			</div>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span class="text-xs font-medium text-[var(--text-secondary)]">Quick CLI Login</span>
+			<div
+				class="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2"
+			>
+				<code class="truncate font-mono text-xs text-[var(--text-secondary)]">
+					gopod login --url {origin} --token {revealedRawToken}
+				</code>
+				<CopyButton
+					text={`gopod login --url ${origin} --token ${revealedRawToken}`}
+					variant="icon"
+					title="Copy CLI login command"
+				/>
+			</div>
+		</div>
+	</div>
+
+	{#snippet footer()}
+		<Button variant="primary" size="sm" onclick={closeReveal}>Done</Button>
+	{/snippet}
+</Modal>

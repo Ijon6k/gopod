@@ -17,6 +17,7 @@ export * as activityDomain from './activity';
 export * as engineDomain from './engine';
 export * as trafficDomain from './traffic';
 export * as authDomain from './auth';
+export * as tokensDomain from './tokens';
 export * as githubAppDomain from './githubapp';
 
 export { projectsApi } from './projects/api';
@@ -32,6 +33,7 @@ export { activityApi } from './activity/api';
 export { engineEventsApi } from './engine/api';
 export { trafficApi } from './traffic/api';
 export { authApi } from './auth/api';
+export { tokensApi } from './tokens/api';
 
 import { projectsApi } from './projects/api';
 import { servicesApi } from './services/api';
@@ -45,6 +47,7 @@ import { activityApi } from './activity/api';
 import { engineEventsApi } from './engine/api';
 import { trafficApi } from './traffic/api';
 import { authApi } from './auth/api';
+import { tokensApi } from './tokens/api';
 import { githubAppsApi } from './githubapp/api';
 
 export const api = {
@@ -60,7 +63,8 @@ export const api = {
 	activity: activityApi,
 	engineEvents: engineEventsApi,
 	traffic: trafficApi,
-	auth: authApi
+	auth: authApi,
+	tokens: tokensApi
 };
 
 export default api;

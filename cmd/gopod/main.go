@@ -14,12 +14,26 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ijon6k/gopod/internal/cli"
 	"github.com/ijon6k/gopod/internal/podman"
 	"github.com/ijon6k/gopod/internal/server"
+	"github.com/ijon6k/gopod/internal/updater"
 	"github.com/ijon6k/gopod/web"
 )
 
 func main() {
+	// One binary, two roles: no arguments, `serve`, or server flags start the
+	// control plane; any other first argument is an API client subcommand.
+	if len(os.Args) > 1 {
+		first := os.Args[1]
+		switch {
+		case first == "serve":
+			os.Args = append(os.Args[:1], os.Args[2:]...)
+		case !strings.HasPrefix(first, "-"), isClientFlag(first):
+			cli.Version = updater.Version
+			os.Exit(cli.Execute(os.Args[1:], os.Stdout, os.Stderr))
+		}
+	}
 	defaultPort := os.Getenv("PORT")
 	if defaultPort == "" {
 		defaultPort = "8085"
@@ -154,4 +168,14 @@ func main() {
 	}
 
 	log.Println("GoPod server cleanly stopped.")
+}
+
+// isClientFlag reports leading flags that belong to the API client, not the server.
+func isClientFlag(arg string) bool {
+	name, _, _ := strings.Cut(arg, "=")
+	switch name {
+	case "--help", "-h", "--version", "--json", "--url", "--token", "--profile":
+		return true
+	}
+	return false
 }

@@ -21,6 +21,7 @@ type ExtractedCompose struct {
 	Exec          string
 	Restart       string
 	DependsOn     []string
+	Profiles      []string
 }
 
 // MapDockerRestartToSystemd translates container restart policies into valid systemd Restart= directives.
@@ -147,6 +148,7 @@ func ExtractAllComposeServices(composeYaml string) []ExtractedCompose {
 			Command       interface{} `yaml:"command"`
 			Restart       string      `yaml:"restart"`
 			DependsOn     interface{} `yaml:"depends_on"`
+			Profiles      []string    `yaml:"profiles"`
 		} `yaml:"services"`
 	}
 
@@ -220,6 +222,11 @@ func ExtractAllComposeServices(composeYaml string) []ExtractedCompose {
 			}
 		}
 		sort.Strings(item.DependsOn)
+		for _, prof := range svc.Profiles {
+			if p := strings.TrimSpace(prof); p != "" {
+				item.Profiles = append(item.Profiles, p)
+			}
+		}
 
 		results = append(results, item)
 	}

@@ -24,12 +24,39 @@ func (d *Deployer) prepareQuadletContent(ctx context.Context, s Service, cleanNa
 			if trimmed == "" {
 				continue
 			}
-			processedChunks = append(processedChunks, d.prepareSingleQuadletContent(s, cleanName, trimmed))
+			processedChunks = append(processedChunks, d.prepareSingleQuadletContent(s, cleanName, trimmed, true))
 		}
 		return strings.Join(processedChunks, "\n---\n")
 	}
 
-	return d.prepareSingleQuadletContent(s, cleanName, rawContent)
+	return d.prepareSingleQuadletContent(s, cleanName, rawContent, false)
+}
+
+// quadletComposeMemberSlug computes the deterministic, service-ID-namespaced
+// Quadlet unit stem for a Compose member service.
+func quadletComposeMemberSlug(svcPrefix string, svc ExtractedCompose) string {
+	memberSlug := SanitizeQuadletSlug(svc.ContainerName)
+	if svcPrefix != "" && memberSlug != "" && !strings.HasPrefix(memberSlug, svcPrefix+"-") {
+		memberSlug = svcPrefix + "-" + memberSlug
+	}
+	if memberSlug == "" {
+		memberSlug = svc.ContainerName
+	}
+	return memberSlug
+}
+
+// activeComposeServices returns Compose services that run by default (excluding
+// optional profile-gated services such as `profiles: ["tunnel"]`).
+func activeComposeServices(composeYaml string) []ExtractedCompose {
+	all := ExtractAllComposeServices(composeYaml)
+	out := make([]ExtractedCompose, 0, len(all))
+	for _, svc := range all {
+		if len(svc.Profiles) > 0 {
+			continue
+		}
+		out = append(out, svc)
+	}
+	return out
 }
 
 func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service, cleanName string) string {
@@ -54,7 +81,7 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 			return v
 		}
 
-		allSvcs := ExtractAllComposeServices(s.ComposeYaml)
+		allSvcs := activeComposeServices(s.ComposeYaml)
 		if len(allSvcs) > 1 {
 			var chunks []string
 			usePod := s.InPod || s.RuntimeTarget == "pod"
@@ -70,21 +97,10 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				return strings.TrimSpace(v)
 			}
 
-			memberSlugFor := func(svc ExtractedCompose) string {
-				memberSlug := SanitizeQuadletSlug(svc.ContainerName)
-				if svcPrefix != "" && memberSlug != "" && !strings.HasPrefix(memberSlug, svcPrefix+"-") {
-					memberSlug = svcPrefix + "-" + memberSlug
-				}
-				if memberSlug == "" {
-					memberSlug = svc.ContainerName
-				}
-				return memberSlug
-			}
-
 			slugByServiceName := make(map[string]string, len(allSvcs))
 			for _, svc := range allSvcs {
 				if svc.ServiceName != "" {
-					slugByServiceName[svc.ServiceName] = memberSlugFor(svc)
+					slugByServiceName[svc.ServiceName] = quadletComposeMemberSlug(svcPrefix, svc)
 				}
 			}
 
@@ -121,13 +137,13 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				chunks = append(chunks, netUnit)
 			}
 
-			// Always use EnvironmentFile= instead of inline Environment= directives so values
-			// containing spaces, quotes, or secrets cannot break systemd/Podman parsing or leak into units.
-			envFilePath := quadletEnvFilePath(cleanName)
-
 			// 2. Member containers (namespaced by service ID so two projects
-			// promoting compose stacks with common names like web/db never collide)
+			// promoting compose stacks with common names like web/db never collide).
+			// Each member with a Compose `environment:` block receives its own dedicated
+			// `<memberSlug>.env` (0600) file so services never collide on shared keys
+			// (e.g. APP_NAME or PORT) and inline Environment= directives are never emitted.
 			for _, svc := range allSvcs {
+				memberSlug := quadletComposeMemberSlug(svcPrefix, svc)
 				cImg := strings.TrimSpace(interp(svc.Image))
 				if cImg == "" {
 					cImg = "docker.io/library/nginx:alpine"
@@ -154,8 +170,10 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 						}
 					}
 				}
-				if envFilePath != "" {
-					fmt.Fprintf(&cExtras, "EnvironmentFile=%s\n", envFilePath)
+				if len(svc.Environment) > 0 {
+					if memberEnvPath := quadletEnvFilePath(memberSlug); memberEnvPath != "" {
+						fmt.Fprintf(&cExtras, "EnvironmentFile=%s\n", memberEnvPath)
+					}
 				}
 				if svc.Exec != "" {
 					if execVal := sanitizeComposeLine(interp(svc.Exec)); execVal != "" {
@@ -171,7 +189,6 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				if rPolicy == "" {
 					rPolicy = "always"
 				}
-				memberSlug := memberSlugFor(svc)
 
 				mUnit := fmt.Sprintf("# File: %s.container\n[Unit]\nDescription=GoPod Stack Member %s\nAfter=network-online.target\n%sStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Container]\nContainerName=%s\nImage=%s\nLabel=io.gopod.service=%s\nLabel=io.gopod.project=%s\n%s[Service]\nRestart=%s\nTimeoutStartSec=300\n\n[Install]\nWantedBy=default.target\n",
 					memberSlug, svc.ContainerName, unitDeps.String(), memberSlug, cImg, s.ID, s.ProjectID, cExtras.String(), rPolicy)
@@ -350,7 +367,7 @@ func quadletResourceDirectives(s Service) string {
 	return b.String()
 }
 
-func (d *Deployer) prepareSingleQuadletContent(s Service, cleanName string, rawContent string) string {
+func (d *Deployer) prepareSingleQuadletContent(s Service, cleanName string, rawContent string, isMultiUnit bool) string {
 	targetContainerName := SanitizeQuadletSlug(s.ID)
 	if targetContainerName == "" {
 		targetContainerName = cleanName
@@ -495,7 +512,7 @@ func (d *Deployer) prepareSingleQuadletContent(s Service, cleanName string, rawC
 					newLines = append(newLines, fmt.Sprintf("Label=io.gopod.project=%s", s.ProjectID))
 				}
 			}
-			if !hasEnvFile && len(s.EnvVars) > 0 {
+			if !isMultiUnit && !hasEnvFile && len(s.EnvVars) > 0 {
 				if envFilePath := quadletEnvFilePath(cleanName); envFilePath != "" {
 					newLines = append(newLines, fmt.Sprintf("EnvironmentFile=%s", envFilePath))
 				}

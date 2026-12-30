@@ -10,20 +10,11 @@ import (
 	"strings"
 
 	"github.com/ijon6k/gopod/internal/quadlet"
+	"github.com/ijon6k/gopod/internal/systemd"
 )
 
 // SystemdUnitState captures systemctl show status properties.
-type SystemdUnitState struct {
-	ID             string `json:"id"`
-	LoadState      string `json:"loadState"`
-	ActiveState    string `json:"activeState"`
-	SubState       string `json:"subState"`
-	Result         string `json:"result"`
-	ExecMainStatus int    `json:"execMainStatus"`
-	ExecMainCode   int    `json:"execMainCode"`
-	LoadError      string `json:"loadError,omitempty"`
-	NRestarts      int    `json:"nRestarts"`
-}
+type SystemdUnitState = systemd.UnitState
 
 func parseSystemdShowOutput(output string) map[string]SystemdUnitState {
 	units := make(map[string]SystemdUnitState)

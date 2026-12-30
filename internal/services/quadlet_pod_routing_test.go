@@ -14,6 +14,7 @@ import (
 
 	"github.com/ijon6k/gopod/internal/db"
 	"github.com/ijon6k/gopod/internal/podman"
+	"github.com/ijon6k/gopod/internal/systemd"
 )
 
 func startFakePodmanUnix(t *testing.T, handler http.HandlerFunc) *podman.Client {
@@ -36,17 +37,7 @@ func disableUserManagerForTest(t *testing.T) {
 	t.Helper()
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("GOPOD_USER_BUS", filepath.Join(t.TempDir(), "missing-bus.sock"))
-	busProbeMu.Lock()
-	prevOK, prevAt := busProbeOK, busProbeAt
-	busProbeOK = false
-	busProbeAt = time.Now()
-	busProbeMu.Unlock()
-	t.Cleanup(func() {
-		busProbeMu.Lock()
-		busProbeOK = prevOK
-		busProbeAt = prevAt
-		busProbeMu.Unlock()
-	})
+	t.Cleanup(systemd.SetBusProbeForTest(false, time.Now()))
 }
 
 // TestPhase1_DeployServiceRoutesPromotedPodToQuadlet verifies that a Pod

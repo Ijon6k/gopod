@@ -211,6 +211,21 @@ func (s *Service) CreateDatabaseDump(ctx context.Context, req DatabaseDumpReques
 	_ = os.MkdirAll(backupDir, 0700)
 	filePath := filepath.Join(backupDir, filename)
 
+	if (req.Username == "" || req.Password == "" || req.Database == "") && s.envResolver != nil {
+		if envMap, envErr := s.envResolver(ctx, req.ServiceID); envErr == nil && len(envMap) > 0 {
+			eu, ep, edb := extractDBCredsFromEnv(engine, envMap)
+			if req.Username == "" {
+				req.Username = eu
+			}
+			if req.Password == "" {
+				req.Password = ep
+			}
+			if req.Database == "" {
+				req.Database = edb
+			}
+		}
+	}
+
 	if strings.HasPrefix(strings.TrimSpace(req.Username), "-") {
 		return nil, errors.New("database username must not start with '-'")
 	}
@@ -247,83 +262,11 @@ func (s *Service) CreateDatabaseDump(ctx context.Context, req DatabaseDumpReques
 		return runErr
 	}
 
-	switch engine {
-	case "postgres":
-		user := req.Username
-		if user == "" {
-			user = "postgres"
-		}
-		dbName := req.Database
-		if dbName == "" {
-			dbName = user
-		}
-		args := []string{"exec", "-i"}
-		var extraEnv []string
-		if req.Password != "" {
-			args = append(args, "-e", "PGPASSWORD")
-			extraEnv = append(extraEnv, "PGPASSWORD="+req.Password)
-		}
-		args = append(args, containerName, "pg_dump", "-U", user, "-h", "localhost", "--clean", "--if-exists", "--no-acl", "--no-owner", "--", dbName)
+	args, extraEnv, buildErr := buildDatabaseDumpArgs(engine, containerName, req)
+	if buildErr != nil {
+		dumpErr = buildErr
+	} else {
 		dumpErr = runDump(args, extraEnv...)
-
-	case "mysql", "mariadb":
-		user := req.Username
-		if user == "" {
-			user = "root"
-		}
-		dbName := req.Database
-		bin := "mysqldump"
-		if engine == "mariadb" {
-			bin = "mariadb-dump"
-		}
-		args := []string{"exec", "-i"}
-		var extraEnv []string
-		if req.Password != "" {
-			args = append(args, "-e", "MYSQL_PWD")
-			extraEnv = append(extraEnv, "MYSQL_PWD="+req.Password)
-		}
-		args = append(args, containerName, bin, "-u", user, "--single-transaction", "--quick")
-		if dbName != "" {
-			args = append(args, "--", dbName)
-		} else {
-			args = append(args, "--all-databases")
-		}
-		dumpErr = runDump(args, extraEnv...)
-
-	case "mongodb":
-		args := []string{"exec", "-i"}
-		var extraEnv []string
-		mongoArgs := []string{"mongodump"}
-		if req.Username != "" {
-			mongoArgs = append(mongoArgs, "-u", req.Username)
-		}
-		if req.Database != "" {
-			mongoArgs = append(mongoArgs, "-d", req.Database)
-		}
-		mongoArgs = append(mongoArgs, "--archive")
-		if req.Password != "" {
-			args = append(args, "-e", "GOPOD_MONGO_PASS")
-			extraEnv = append(extraEnv, "GOPOD_MONGO_PASS="+req.Password)
-			args = append(args, containerName, "sh", "-c", `exec "$@" -p "$GOPOD_MONGO_PASS"`, "sh")
-			args = append(args, mongoArgs...)
-		} else {
-			args = append(args, containerName)
-			args = append(args, mongoArgs...)
-		}
-		dumpErr = runDump(args, extraEnv...)
-
-	case "redis":
-		args := []string{"exec", "-i"}
-		var extraEnv []string
-		if req.Password != "" {
-			args = append(args, "-e", "REDISCLI_AUTH")
-			extraEnv = append(extraEnv, "REDISCLI_AUTH="+req.Password)
-		}
-		args = append(args, containerName, "redis-cli", "--rdb", "-")
-		dumpErr = runDump(args, extraEnv...)
-
-	default:
-		dumpErr = fmt.Errorf("unsupported database engine '%s'", engine)
 	}
 
 	snap := VolumeSnapshot{
@@ -436,46 +379,46 @@ func (s *Service) RestoreDatabaseDump(ctx context.Context, snap *VolumeSnapshot,
 	switch engine {
 	case "postgres":
 		if user == "" {
-			user = firstNonEmptyEnv(env, "POSTGRES_USER")
+			user = firstNonEmptyEnv(env, "POSTGRES_USER", "DB_USERNAME", "DB_USER")
 			if user == "" {
 				user = "postgres"
 			}
 		}
 		if dbName == "" {
-			dbName = firstNonEmptyEnv(env, "POSTGRES_DB")
+			dbName = firstNonEmptyEnv(env, "POSTGRES_DB", "DB_DATABASE", "DB_NAME")
 			if dbName == "" {
 				dbName = user
 			}
 		}
 		if pass == "" {
-			pass = firstNonEmptyEnv(env, "POSTGRES_PASSWORD")
+			pass = firstNonEmptyEnv(env, "POSTGRES_PASSWORD", "DB_PASSWORD")
 		}
 	case "mysql", "mariadb":
 		if user == "" {
-			user = firstNonEmptyEnv(env, "MYSQL_USER", "MARIADB_USER")
+			user = firstNonEmptyEnv(env, "MYSQL_USER", "MARIADB_USER", "DB_USERNAME", "DB_USER")
 			if user == "" {
 				user = "root"
 			}
 		}
 		if dbName == "" {
-			dbName = firstNonEmptyEnv(env, "MYSQL_DATABASE", "MARIADB_DATABASE")
+			dbName = firstNonEmptyEnv(env, "MYSQL_DATABASE", "MARIADB_DATABASE", "DB_DATABASE", "DB_NAME")
 		}
 		if pass == "" {
 			if user == "root" {
-				pass = firstNonEmptyEnv(env, "MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD", "MYSQL_PASSWORD", "MARIADB_PASSWORD")
+				pass = firstNonEmptyEnv(env, "MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD", "MYSQL_PASSWORD", "MARIADB_PASSWORD", "DB_PASSWORD")
 			} else {
-				pass = firstNonEmptyEnv(env, "MYSQL_PASSWORD", "MARIADB_PASSWORD", "MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD")
+				pass = firstNonEmptyEnv(env, "MYSQL_PASSWORD", "MARIADB_PASSWORD", "MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD", "DB_PASSWORD")
 			}
 		}
 	case "mongodb":
 		if user == "" {
-			user = firstNonEmptyEnv(env, "MONGO_INITDB_ROOT_USERNAME")
+			user = firstNonEmptyEnv(env, "MONGO_INITDB_ROOT_USERNAME", "DB_USERNAME", "DB_USER")
 		}
 		if dbName == "" {
-			dbName = firstNonEmptyEnv(env, "MONGO_INITDB_DATABASE")
+			dbName = firstNonEmptyEnv(env, "MONGO_INITDB_DATABASE", "DB_DATABASE", "DB_NAME")
 		}
 		if pass == "" {
-			pass = firstNonEmptyEnv(env, "MONGO_INITDB_ROOT_PASSWORD")
+			pass = firstNonEmptyEnv(env, "MONGO_INITDB_ROOT_PASSWORD", "DB_PASSWORD")
 		}
 	}
 
@@ -608,6 +551,83 @@ func (s *Service) RestoreDatabaseDump(ctx context.Context, snap *VolumeSnapshot,
 		return runExecStream(gr, args)
 	}
 	return nil
+}
+
+func buildDatabaseDumpArgs(engine, containerName string, req DatabaseDumpRequest) (args []string, extraEnv []string, err error) {
+	switch engine {
+	case "postgres":
+		user := req.Username
+		if user == "" {
+			user = "postgres"
+		}
+		dbName := req.Database
+		if dbName == "" {
+			dbName = user
+		}
+		args = []string{"exec", "-i"}
+		if req.Password != "" {
+			args = append(args, "-e", "PGPASSWORD")
+			extraEnv = append(extraEnv, "PGPASSWORD="+req.Password)
+		}
+		args = append(args, containerName, "pg_dump", "-U", user, "-h", "localhost", "--clean", "--if-exists", "--no-acl", "--no-owner", "--", dbName)
+		return args, extraEnv, nil
+
+	case "mysql", "mariadb":
+		user := req.Username
+		if user == "" {
+			user = "root"
+		}
+		dbName := req.Database
+		bin := "mysqldump"
+		if engine == "mariadb" {
+			bin = "mariadb-dump"
+		}
+		args = []string{"exec", "-i"}
+		if req.Password != "" {
+			args = append(args, "-e", "MYSQL_PWD")
+			extraEnv = append(extraEnv, "MYSQL_PWD="+req.Password)
+		}
+		args = append(args, containerName, bin, "-u", user, "--single-transaction", "--quick", "--add-drop-table")
+		if dbName != "" {
+			args = append(args, "--", dbName)
+		} else {
+			args = append(args, "--all-databases")
+		}
+		return args, extraEnv, nil
+
+	case "mongodb":
+		args = []string{"exec", "-i"}
+		mongoArgs := []string{"mongodump"}
+		if req.Username != "" {
+			mongoArgs = append(mongoArgs, "-u", req.Username)
+		}
+		if req.Database != "" {
+			mongoArgs = append(mongoArgs, "-d", req.Database)
+		}
+		mongoArgs = append(mongoArgs, "--archive")
+		if req.Password != "" {
+			args = append(args, "-e", "GOPOD_MONGO_PASS")
+			extraEnv = append(extraEnv, "GOPOD_MONGO_PASS="+req.Password)
+			args = append(args, containerName, "sh", "-c", `exec "$@" -p "$GOPOD_MONGO_PASS"`, "sh")
+			args = append(args, mongoArgs...)
+		} else {
+			args = append(args, containerName)
+			args = append(args, mongoArgs...)
+		}
+		return args, extraEnv, nil
+
+	case "redis":
+		args = []string{"exec", "-i"}
+		if req.Password != "" {
+			args = append(args, "-e", "REDISCLI_AUTH")
+			extraEnv = append(extraEnv, "REDISCLI_AUTH="+req.Password)
+		}
+		args = append(args, containerName, "redis-cli", "--rdb", "-")
+		return args, extraEnv, nil
+
+	default:
+		return nil, nil, fmt.Errorf("unsupported database engine '%s'", engine)
+	}
 }
 
 func findContainerDataVolume(ctx context.Context, containerName string) (string, error) {

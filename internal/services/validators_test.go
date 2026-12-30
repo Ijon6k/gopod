@@ -178,7 +178,7 @@ func TestGenerateQuadletPreservesHostBindMountsAndNoNewPrivileges(t *testing.T) 
 		{Source: "pg_named", Target: "/var/lib/other", Options: ""},
 	}
 	d := &Deployer{}
-	unit := d.generateDefaultQuadletContent(context.Background(), svc, "pg")
+	unit := d.GenerateDefaultQuadletContent(context.Background(), svc, "pg")
 	if !strings.Contains(unit, "Volume=/mnt/ssd/pgdata:/var/lib/postgresql/data:Z") {
 		t.Fatalf("expected absolute host bind mount preserved, got:\n%s", unit)
 	}

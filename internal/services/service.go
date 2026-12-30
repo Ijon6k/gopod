@@ -583,7 +583,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 	var quadletFiles map[string]string
 	if (svc.Type == "quadlet" || svc.RuntimeTarget == "quadlet" || strings.TrimSpace(svc.QuadletConfig) != "") && s.deployer != nil {
 		cleanName := QuadletUnitName(svc)
-		content := s.deployer.prepareQuadletContent(ctx, svc, cleanName)
+		content := s.deployer.PrepareQuadletContent(ctx, svc, cleanName)
 		quadletFiles = SplitQuadletUnits(content, cleanName)
 		if valid, dryOut, vErr := ValidateQuadletFiles(quadletFiles); !valid || vErr != nil {
 			return fmt.Errorf("invalid quadlet configuration: %w (%s)", vErr, strings.TrimSpace(dryOut))
@@ -598,7 +598,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 	if len(quadletFiles) > 0 && s.deployer != nil {
 		files := quadletFiles
 
-		quadletDir := filepath.Join(s.deployer.dataDir, "quadlets")
+		quadletDir := filepath.Join(s.deployer.DataDir(), "quadlets")
 		_ = os.MkdirAll(quadletDir, 0755)
 
 		systemdDir := quadlet.Dir()
@@ -607,7 +607,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		}
 
 		// Sweep stale candidate unit files that were renamed out of the new bundle
-		oldUnits, _, _ := s.deployer.findServiceUnitFilesAndCandidates(svc)
+		oldUnits, _, _ := s.deployer.FindServiceUnitFilesAndCandidates(svc)
 		for _, u := range oldUnits {
 			base := strings.TrimSuffix(u, ".service")
 			candPod := strings.TrimSuffix(base, "-pod") + ".pod"
@@ -633,10 +633,10 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 				_ = os.Chmod(userPath, 0600)
 			}
 		}
-		_ = s.deployer.syncQuadletEnvFile(svc, QuadletUnitName(svc), quadletDir, systemdDir, files, nil)
+		_ = s.deployer.SyncQuadletEnvFile(svc, QuadletUnitName(svc), quadletDir, systemdDir, files, nil)
 
-		if s.deployer != nil && s.deployer.hasUserManager() {
-			_, _ = s.deployer.systemctlUser(ctx, "daemon-reload")
+		if s.deployer != nil && s.deployer.HasUserManager() {
+			_, _ = s.deployer.SystemctlUser(ctx, "daemon-reload")
 			if svc.Status == "running" {
 				var restartUnits []string
 				for fname := range files {
@@ -653,7 +653,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 					restartUnits = append(restartUnits, fmt.Sprintf("%s.service", QuadletUnitName(svc)))
 				}
 				for _, u := range restartUnits {
-					_, _ = s.deployer.systemctlUser(ctx, "restart", u)
+					_, _ = s.deployer.SystemctlUser(ctx, "restart", u)
 				}
 			}
 		}
@@ -701,7 +701,7 @@ func (s *WorkloadService) SyncComposeFromGit(ctx context.Context, serviceID stri
 	}
 	defer os.RemoveAll(tmpSyncDir)
 
-	workingDir, rawYAML, _, _, err := s.deployer.fetchComposeFromGitToDir(ctx, *svc, tmpSyncDir, nil)
+	workingDir, rawYAML, _, _, err := s.deployer.FetchComposeFromGitToDir(ctx, *svc, tmpSyncDir, nil)
 	if err != nil {
 		return nil, err
 	}

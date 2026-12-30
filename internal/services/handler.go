@@ -193,50 +193,6 @@ func docHasUnsafeK8s(v any) bool {
 	return false
 }
 
-func composeContainsUnsafeDirectives(raw string) bool {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return false
-	}
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(trimmed), &doc); err != nil {
-		return false
-	}
-	svcsRaw, ok := doc["services"].(map[string]any)
-	if !ok {
-		return false
-	}
-	for _, entry := range svcsRaw {
-		svcMap, ok := entry.(map[string]any)
-		if !ok {
-			continue
-		}
-		if priv, ok := svcMap["privileged"].(bool); ok && priv {
-			return true
-		}
-		if privStr, ok := svcMap["privileged"].(string); ok {
-			t := strings.TrimSpace(privStr)
-			if strings.EqualFold(t, "true") || strings.Contains(t, "$") {
-				return true
-			}
-		}
-		for _, nsKey := range []string{"network_mode", "pid", "ipc", "userns_mode"} {
-			if mode, ok := svcMap[nsKey].(string); ok {
-				t := strings.TrimSpace(mode)
-				if strings.EqualFold(t, "host") || strings.Contains(t, "$") {
-					return true
-				}
-			}
-		}
-		for _, listKey := range []string{"cap_add", "devices"} {
-			if listVal, ok := svcMap[listKey].([]any); ok && len(listVal) > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (h *Handler) ensurePermission(w http.ResponseWriter, r *http.Request, perm auth.Permission) bool {
 	if h.middleware != nil && !h.middleware.HasPermission(r, perm) {
 		httputil.WriteError(w, http.StatusForbidden, fmt.Sprintf("Permission '%s' required", perm))

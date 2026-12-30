@@ -113,7 +113,7 @@ func TestPhase1_DeployServiceRoutesPromotedPodToQuadlet(t *testing.T) {
 		repo := NewSQLiteRepository(database.DB)
 		lm := NewLogManager(dataDir)
 		d := NewDeployer(client, nil, lm, dataDir)
-		d.repo = repo
+		d.SetServiceRepo(repo)
 		ws := NewWorkloadService(repo, d, lm)
 
 		ctx := context.Background()
@@ -256,7 +256,7 @@ func TestPhase1_ParseQuadletSeparatesPrivilegedAndSecurityLabelDisable(t *testin
 		Advanced:  adv,
 	}
 	d := NewDeployer(nil, nil, nil, t.TempDir())
-	unit := d.generateDefaultQuadletContent(context.Background(), gen, "secapp")
+	unit := d.GenerateDefaultQuadletContent(context.Background(), gen, "secapp")
 	if strings.Contains(unit, "--privileged") {
 		t.Fatalf("SELinuxLabel=disable must not generate --privileged:\n%s", unit)
 	}

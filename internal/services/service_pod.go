@@ -52,11 +52,11 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 	}
 	defer s.releaseDeploy(svc.ID, groupDepID)
 
-	if s.deployer != nil && s.deployer.podmanClient != nil {
+	if s.deployer != nil && s.deployer.PodmanClient() != nil {
 		// Ensure pod exists before placing container inside it, and verify same-project ownership.
-		if existingPod, err := s.deployer.podmanClient.InspectPod(ctx, cleanPodName); err != nil {
+		if existingPod, err := s.deployer.PodmanClient().InspectPod(ctx, cleanPodName); err != nil {
 			log.Printf("[GroupPod] Resolved target pod '%s' for service '%s' (requested %q); auto-creating with ports %v...", cleanPodName, svc.Name, podName, podPorts)
-			_, err := s.deployer.podmanClient.CreatePod(ctx, podman.CreatePodOptions{
+			_, err := s.deployer.PodmanClient().CreatePod(ctx, podman.CreatePodOptions{
 				Name:    cleanPodName,
 				Ports:   podPorts,
 				Network: "gopod-net",
@@ -66,7 +66,7 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 			})
 			if err != nil {
 				if strings.Contains(err.Error(), "already exists") {
-					if existingPod, inspectErr := s.deployer.podmanClient.InspectPod(ctx, cleanPodName); inspectErr != nil || existingPod == nil || existingPod.Labels["io.gopod.project"] != svc.ProjectID {
+					if existingPod, inspectErr := s.deployer.PodmanClient().InspectPod(ctx, cleanPodName); inspectErr != nil || existingPod == nil || existingPod.Labels["io.gopod.project"] != svc.ProjectID {
 						return nil, fmt.Errorf("pod %q belongs to another project or is unmanaged", cleanPodName)
 					}
 				} else {
@@ -107,7 +107,7 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 		if allSvcs, err := s.repo.List(ctx, svc.ProjectID); err == nil {
 			for _, cand := range allSvcs {
 				if (cand.Type == "pod" || cand.SourceType == "pod") && PodNameForService(cand) == cleanPodName {
-					s.deployer.writePodQuadletArtifacts(ctx, cand, cleanPodName, extractPodPorts(cand), nil)
+					s.deployer.WritePodQuadletArtifacts(ctx, cand, cleanPodName, extractPodPorts(cand), nil)
 					break
 				}
 			}
@@ -157,11 +157,11 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 
 	// Remove the stale copy from the pod before starting the standalone one.
 	if s.deployer != nil {
-		s.deployer.cleanPreflightConflicts(ctx, *svc, nil)
+		s.deployer.CleanPreflightConflicts(ctx, *svc, nil)
 		// Refresh parent pod Quadlet artifacts so the ungrouped member unit is removed
 		if prevPodID != "" {
 			memberSlug := SanitizeQuadletSlug(svc.ID)
-			for _, dir := range []string{filepath.Join(s.deployer.dataDir, "quadlets"), os.Getenv("QUADLET_DIR")} {
+			for _, dir := range []string{filepath.Join(s.deployer.DataDir(), "quadlets"), os.Getenv("QUADLET_DIR")} {
 				if dir != "" && memberSlug != "" {
 					_ = os.Remove(filepath.Join(dir, memberSlug+".container"))
 				}
@@ -169,7 +169,7 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 			if allSvcs, listErr := s.repo.List(ctx, svc.ProjectID); listErr == nil {
 				for _, cand := range allSvcs {
 					if (cand.Type == "pod" || cand.SourceType == "pod") && (PodNameForService(cand) == prevPodID || cand.ID == prevPodID) {
-						s.deployer.writePodQuadletArtifacts(ctx, cand, PodNameForService(cand), extractPodPorts(cand), nil)
+						s.deployer.WritePodQuadletArtifacts(ctx, cand, PodNameForService(cand), extractPodPorts(cand), nil)
 						break
 					}
 				}

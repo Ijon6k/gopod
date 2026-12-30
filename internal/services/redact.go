@@ -60,19 +60,6 @@ func RedactEnvVars(vars []EnvVar) []EnvVar {
 	return out
 }
 
-// SecretEnvKeySet returns the keys of env vars flagged secret. Writers of
-// deployment logs and unit content use it to mask exact values the API
-// redacts, independently of key-name heuristics.
-func SecretEnvKeySet(s Service) map[string]bool {
-	set := map[string]bool{}
-	for _, v := range s.EnvVars {
-		if v.Secret && strings.TrimSpace(v.Key) != "" {
-			set[v.Key] = true
-		}
-	}
-	return set
-}
-
 // isLikelySecretEnvKey reports whether an inline Quadlet Environment= key name
 // looks sensitive (password, secret, token, api key, etc.).
 func isLikelySecretEnvKey(key string) bool {

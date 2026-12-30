@@ -66,7 +66,7 @@ func setupDropTest(t *testing.T) (*Handler, string, Service) {
 	}
 
 	repo := NewSQLiteRepository(database.DB)
-	deployer := &Deployer{dataDir: tempDir}
+	deployer := NewDeployer(nil, nil, nil, tempDir)
 	ws := NewWorkloadService(repo, deployer, nil)
 	handler := NewHandler(ws, nil)
 

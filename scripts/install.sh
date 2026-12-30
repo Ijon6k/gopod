@@ -492,10 +492,10 @@ case "$CMD" in
         echo -e "${BLUE}${BOLD}=== GOPOD Service Status ===${NC}"
         echo -e "  Running Mode : ${CYAN}$(mode_label "$DETECTED_MODE")${NC}"
 
-        if curl -fsSL -o /dev/null "http://127.0.0.1:${ACTUAL_CADDY_PORT}" 2>/dev/null; then
-            echo -e "  Health Check : ${GREEN}${BOLD}Healthy${NC} (HTTP 200 via Caddy on :${ACTUAL_CADDY_PORT})"
+        if curl -fsSL -o /dev/null "http://127.0.0.1:${ACTUAL_PORT}/api/auth/status" 2>/dev/null; then
+            echo -e "  Health Check : ${GREEN}${BOLD}Healthy${NC} (Control plane responding on :${ACTUAL_PORT})"
         else
-            echo -e "  Health Check : ${RED}${BOLD}Unreachable / Starting${NC} (Caddy ingress :${ACTUAL_CADDY_PORT})"
+            echo -e "  Health Check : ${RED}${BOLD}Unreachable / Starting${NC} (Control plane :${ACTUAL_PORT})"
         fi
 
         ensure_socket
@@ -1061,15 +1061,20 @@ esac
 # ─────────────────────────────────────────────────────────────────────────────
 
 install_packages_as_root() {
-    if command -v podman &>/dev/null; then return 0; fi
+    if command -v podman &>/dev/null; then
+        if command -v apt-get &> /dev/null && { ! command -v pasta &> /dev/null || ! command -v nft &> /dev/null || ! command -v catatonit &> /dev/null; }; then
+            apt-get update -qq && apt-get install -y -qq passt aardvark-dns nftables catatonit 2>/dev/null || true
+        fi
+        return 0
+    fi
     if command -v apt-get &> /dev/null; then
-        apt-get update -qq && apt-get install -y -qq podman systemd uidmap curl jq podman-compose 2>/dev/null || \
+        apt-get update -qq && apt-get install -y -qq podman systemd uidmap curl jq passt aardvark-dns nftables catatonit podman-compose 2>/dev/null || \
         apt-get install -y -qq podman systemd uidmap curl jq
     elif command -v dnf &> /dev/null; then
-        dnf install -y -q podman systemd shadow-utils curl jq podman-compose 2>/dev/null || \
+        dnf install -y -q podman systemd shadow-utils curl jq passt aardvark-dns nftables catatonit podman-compose 2>/dev/null || \
         dnf install -y -q podman systemd shadow-utils curl jq
     elif command -v pacman &> /dev/null; then
-        pacman -Sy --noconfirm podman systemd shadow curl jq podman-compose 2>/dev/null || \
+        pacman -Sy --noconfirm podman systemd shadow curl jq passt aardvark-dns podman-compose 2>/dev/null || \
         pacman -Sy --noconfirm podman systemd shadow curl jq
     elif command -v zypper &> /dev/null; then
         zypper install -y podman systemd shadow curl jq
@@ -1397,16 +1402,23 @@ run_task "Verifying security policy and cgroup isolation" task_detect_selinux
 render_progress_bar 2 "Checking Podman, compose, and subuid dependencies"
 
 task_install_deps() {
-    if command -v podman &> /dev/null; then return 0; fi
+    if command -v podman &> /dev/null; then
+        # Ensure rootless networking & pod pause helpers exist on Debian/Ubuntu even when Podman was preinstalled.
+        if command -v apt-get &> /dev/null && { ! command -v pasta &> /dev/null || ! command -v nft &> /dev/null || ! command -v catatonit &> /dev/null; }; then
+            run_privileged apt-get update -qq
+            run_privileged apt-get install -y -qq passt aardvark-dns nftables catatonit 2>/dev/null || true
+        fi
+        return 0
+    fi
     if command -v apt-get &> /dev/null; then
         run_privileged apt-get update -qq
-        run_privileged apt-get install -y -qq podman systemd uidmap curl jq podman-compose 2>/dev/null || \
+        run_privileged apt-get install -y -qq podman systemd uidmap curl jq passt aardvark-dns nftables catatonit podman-compose 2>/dev/null || \
         run_privileged apt-get install -y -qq podman systemd uidmap curl jq
     elif command -v dnf &> /dev/null; then
-        run_privileged dnf install -y -q podman systemd shadow-utils curl jq podman-compose 2>/dev/null || \
+        run_privileged dnf install -y -q podman systemd shadow-utils curl jq passt aardvark-dns nftables catatonit podman-compose 2>/dev/null || \
         run_privileged dnf install -y -q podman systemd shadow-utils curl jq
     elif command -v pacman &> /dev/null; then
-        run_privileged pacman -Sy --noconfirm podman systemd shadow curl jq podman-compose 2>/dev/null || \
+        run_privileged pacman -Sy --noconfirm podman systemd shadow curl jq passt aardvark-dns podman-compose 2>/dev/null || \
         run_privileged pacman -Sy --noconfirm podman systemd shadow curl jq
     elif command -v zypper &> /dev/null; then
         run_privileged zypper install -y podman systemd shadow curl jq
@@ -1864,27 +1876,29 @@ start_quadlet() {
         fi
     fi
 
+    # Quadlet-generated units are enabled by [Install] WantedBy=default.target via the
+    # systemd generator during daemon-reload; calling `systemctl enable` fails on them.
     if [ "$USER_UID" -eq 0 ]; then
-        systemctl daemon-reload 2>/dev/null || return 1
+        systemctl daemon-reload || return 1
         if [ "$RUN_MODE" = "quadlet-pod" ]; then
-            systemctl enable --now gopod-pod.service 2>/dev/null || return 1
+            systemctl start gopod-pod.service || return 1
             sleep 2
-            systemctl is-active --quiet gopod-pod.service 2>/dev/null
+            systemctl is-active --quiet gopod-pod.service
         else
-            systemctl enable --now gopod-caddy.service gopod-server.service 2>/dev/null || return 1
+            systemctl start gopod-caddy.service gopod-server.service || return 1
             sleep 2
-            systemctl is-active --quiet gopod-server.service 2>/dev/null
+            systemctl is-active --quiet gopod-server.service
         fi
     else
-        systemctl --user daemon-reload 2>/dev/null || return 1
+        systemctl --user daemon-reload || return 1
         if [ "$RUN_MODE" = "quadlet-pod" ]; then
-            systemctl --user enable --now gopod-pod.service 2>/dev/null || return 1
+            systemctl --user start gopod-pod.service || return 1
             sleep 2
-            systemctl --user is-active --quiet gopod-pod.service 2>/dev/null
+            systemctl --user is-active --quiet gopod-pod.service
         else
-            systemctl --user enable --now gopod-caddy.service gopod-server.service 2>/dev/null || return 1
+            systemctl --user start gopod-caddy.service gopod-server.service || return 1
             sleep 2
-            systemctl --user is-active --quiet gopod-server.service 2>/dev/null
+            systemctl --user is-active --quiet gopod-server.service
         fi
     fi
 }

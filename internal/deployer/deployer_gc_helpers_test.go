@@ -49,6 +49,7 @@ func TestGenerateDefaultQuadletContentPodCarriesOwnershipLabels(t *testing.T) {
 		ID:          "svc-multi-1",
 		ProjectID:   "proj-multi",
 		Name:        "stack",
+		InPod:       true,
 		ComposeYaml: "services:\n  web:\n    image: nginx:alpine\n  db:\n    image: postgres:16\n",
 	}
 	content := d.generateDefaultQuadletContent(context.Background(), s, "stack")

@@ -24,16 +24,24 @@ func TestFormatEnvFileRejectsInjection(t *testing.T) {
 		{Key: "MULTILINE", Value: "ok\nEVIL=pwned"},
 		{Key: "WITH_DOLLAR", Value: "$SECRET"},
 		{Key: "WITH_QUOTES", Value: `say "hi"`},
+		{Key: "OUTER_QUOTED", Value: `"Codeva ServiceHub"`},
+		{Key: "SINGLE_QUOTED", Value: `'My App'`},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if count != 4 {
-		t.Fatalf("expected 4 env vars, got %d", count)
+	if count != 6 {
+		t.Fatalf("expected 6 env vars, got %d", count)
 	}
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("expected exactly 4 lines, got %d:\n%s", len(lines), out)
+	if len(lines) != 6 {
+		t.Fatalf("expected exactly 6 lines, got %d:\n%s", len(lines), out)
+	}
+	if !strings.Contains(out, "OUTER_QUOTED=Codeva ServiceHub\n") {
+		t.Fatalf("expected outer double quotes to be stripped without double-escaping, got:\n%s", out)
+	}
+	if !strings.Contains(out, "SINGLE_QUOTED=My App\n") {
+		t.Fatalf("expected outer single quotes to be stripped, got:\n%s", out)
 	}
 }
 

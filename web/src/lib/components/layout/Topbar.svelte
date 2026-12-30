@@ -42,6 +42,8 @@
 		'/deployments': ['Deployments'],
 		'/monitoring': ['Monitoring'],
 		'/topology': ['Topology'],
+		'/credentials': ['Credentials'],
+		'/access': ['Access Control'],
 		'/audit-log': ['Audit log'],
 		'/settings': ['Settings']
 	};

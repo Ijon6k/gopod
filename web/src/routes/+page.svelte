@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { Button } from 'kumo-svelte';
+	import { authStore } from '$lib/stores/auth.svelte';
 	import { PageHeader, SkeletonCard } from '$lib/components/ui';
 	import {
 		server,
@@ -73,6 +74,7 @@
 	// The SSE feed is normally lit by runtime/monitoring; without this seat
 	// Overview only sampled once a minute and its chart read as historical.
 	$effect(() => {
+		if (!authStore.isAuthenticated) return;
 		dataStore.startStreamingStats();
 		return () => dataStore.stopStreamingStats();
 	});

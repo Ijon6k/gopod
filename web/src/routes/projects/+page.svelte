@@ -112,12 +112,21 @@
 				</LayerCard>
 			{/each}
 		</div>
-	{:else}
+	{:else if search.trim()}
 		<Empty
 			title={`No projects match "${search}"`}
 			description="Clear your search term or create a new project to get started."
 		>
 			<Button variant="secondary" size="sm" onclick={() => (search = '')}>Clear search</Button>
+		</Empty>
+	{:else}
+		<Empty
+			title="No projects yet"
+			description="Create your first project to deploy containers, Compose stacks, or Quadlet services."
+		>
+			<Button variant="primary" size="sm" onclick={() => (isCreateModalOpen = true)}>
+				Create project
+			</Button>
 		</Empty>
 	{/if}
 </div>

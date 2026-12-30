@@ -6,7 +6,7 @@
 		parseCronToBuilder,
 		type CronFrequency
 	} from '$lib/utils/cron';
-	import { Select } from '$lib/components/ui';
+	import { InputGroup, InputGroupInput, Select } from '$lib/components/ui';
 	import { Clock, WarningCircle } from 'phosphor-svelte';
 
 	interface Props {
@@ -267,14 +267,16 @@
 				min &nbsp; hr &nbsp; dom &nbsp; mon &nbsp; dow
 			</span>
 		</div>
-		<input
-			{id}
-			type="text"
-			bind:value
-			{disabled}
-			placeholder="0 3 * * *"
-			class="h-8 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 font-[var(--font-mono)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)]/40 disabled:cursor-not-allowed disabled:opacity-50"
-		/>
+		<InputGroup class="w-full" size="sm">
+			<InputGroupInput
+				{id}
+				type="text"
+				bind:value
+				{disabled}
+				placeholder="0 3 * * *"
+				class="font-[var(--font-mono)] text-xs"
+			/>
+		</InputGroup>
 	</div>
 
 	<!-- Live Plain-English Preview / Validation -->

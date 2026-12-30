@@ -204,12 +204,14 @@
 			subtitle="Centralized management of SSH deploy keys, private container registries, and Podman secrets."
 		/>
 		<DropdownMenu>
-			<DropdownMenu.Trigger
-				class="inline-flex h-9 cursor-pointer items-center gap-2 self-start rounded-[var(--radius-sm)] border-0 bg-[var(--accent)] px-3.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-[var(--accent-hover)] sm:self-auto"
-			>
-				<Plus size={14} weight="bold" />
-				<span>Add Credential</span>
-				<CaretDown size={13} />
+			<DropdownMenu.Trigger>
+				{#snippet child({ props })}
+					<Button {...props} variant="primary" class="gap-1.5 self-start sm:self-auto">
+						<Plus size={14} weight="bold" />
+						<span>Add Credential</span>
+						<CaretDown size={13} />
+					</Button>
+				{/snippet}
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="end" class="w-64">
 				<DropdownMenu.Item onclick={() => openCredentialModal('ssh')} icon={Key}>

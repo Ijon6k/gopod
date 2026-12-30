@@ -1,4 +1,5 @@
-// Clipboard utility that works on both HTTPS secure contexts and plain HTTP LAN origins.
+// Clipboard utility that works on both HTTPS secure contexts and plain HTTP LAN origins,
+// including inside focus-trapped modals (LayerDialog / bits-ui).
 export async function copyToClipboard(text: string): Promise<boolean> {
 	if (!text) return false;
 
@@ -19,6 +20,15 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 	if (typeof document === 'undefined') return false;
 
 	try {
+		const prevActive = document.activeElement as HTMLElement | null;
+		// Append inside the active focus-trapped dialog if present; otherwise a
+		// modal focus trap (LayerDialog / bits-ui) can block focus/selection on a
+		// textarea attached to document.body.
+		const host =
+			(prevActive?.closest(
+				'[role="dialog"], [role="alertdialog"], [data-dialog-content], dialog'
+			) as HTMLElement | null) ?? document.body;
+
 		const textarea = document.createElement('textarea');
 		textarea.value = text;
 		textarea.setAttribute('readonly', '');
@@ -27,12 +37,13 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 		textarea.style.left = '-9999px';
 		textarea.style.opacity = '0';
 		textarea.style.pointerEvents = 'none';
-		document.body.appendChild(textarea);
-		textarea.focus();
+		host.appendChild(textarea);
+		textarea.focus({ preventScroll: true });
 		textarea.select();
 		textarea.setSelectionRange(0, text.length);
 		const ok = document.execCommand('copy');
-		document.body.removeChild(textarea);
+		host.removeChild(textarea);
+		prevActive?.focus?.({ preventScroll: true });
 		return ok;
 	} catch {
 		return false;

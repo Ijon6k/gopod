@@ -11,6 +11,7 @@
 		Field,
 		Input,
 		CronScheduleInput,
+		Modal,
 		Select,
 		LayerCard,
 		Table,
@@ -625,91 +626,83 @@
 </div>
 
 <!-- Modal: New Schedule for this Service -->
-{#if showScheduleModal}
-	<div
-		class="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(5,6,7,0.82)] p-4 backdrop-blur-[3px]"
-		role="dialog"
-	>
-		<div
-			class="animate-in fade-in flex w-full max-w-md flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-shell)] p-5"
-		>
-			<div class="flex items-center gap-2">
-				<CalendarPlus size={18} class="text-[var(--accent)]" />
-				<h3 class="m-0 text-sm font-semibold text-[var(--text-primary)]">
-					Schedule Backup for {service.name}
-				</h3>
-			</div>
+<Modal
+	open={showScheduleModal}
+	onclose={() => (showScheduleModal = false)}
+	size="md"
+	icon={CalendarPlus}
+	title={`Schedule Backup for ${service.name}`}
+>
+	<div class="flex flex-col gap-4">
+		<Field label="Backup Target">
+			<Select
+				bind:value={schedTarget}
+				items={[
+					...(isDbService
+						? [{ label: `Database Dump (${detectedEngine})`, value: `db:${detectedEngine}` }]
+						: []),
+					...serviceVolumes.map((v) => ({ label: `Volume: ${v.name}`, value: v.name }))
+				]}
+				disabled={isCreatingSchedule}
+			/>
+		</Field>
 
-			<Field label="Backup Target">
+		<CronScheduleInput
+			id="service-schedule-cron"
+			label="Backup schedule"
+			bind:value={schedCron}
+			disabled={isCreatingSchedule}
+		/>
+
+		<div class="grid grid-cols-2 gap-3">
+			<Field label="Retention (copies)">
+				<Input
+					type="number"
+					bind:value={schedRetention}
+					min="1"
+					max="365"
+					disabled={isCreatingSchedule}
+				/>
+			</Field>
+			<Field label="Remote mirror">
 				<Select
-					bind:value={schedTarget}
+					bind:value={schedDestination}
 					items={[
-						...(isDbService
-							? [{ label: `Database Dump (${detectedEngine})`, value: `db:${detectedEngine}` }]
-							: []),
-						...serviceVolumes.map((v) => ({ label: `Volume: ${v.name}`, value: v.name }))
+						{ label: '— Local only —', value: '' },
+						...dataStore.backupDestinations.map((d) => ({ label: d.name, value: d.id }))
 					]}
 					disabled={isCreatingSchedule}
 				/>
 			</Field>
-
-			<CronScheduleInput
-				id="service-schedule-cron"
-				label="Backup schedule"
-				bind:value={schedCron}
-				disabled={isCreatingSchedule}
-			/>
-
-			<div class="grid grid-cols-2 gap-3">
-				<Field label="Retention (copies)">
-					<Input
-						type="number"
-						bind:value={schedRetention}
-						min="1"
-						max="365"
-						disabled={isCreatingSchedule}
-					/>
-				</Field>
-				<Field label="Remote mirror">
-					<Select
-						bind:value={schedDestination}
-						items={[
-							{ label: '— Local only —', value: '' },
-							...dataStore.backupDestinations.map((d) => ({ label: d.name, value: d.id }))
-						]}
-						disabled={isCreatingSchedule}
-					/>
-				</Field>
-			</div>
-
-			{#if schedError}
-				<div
-					class="rounded border border-[var(--status-red)]/30 bg-[var(--status-red-muted)] p-2 text-xs text-[var(--status-red)]"
-				>
-					{schedError}
-				</div>
-			{/if}
-
-			<div class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2">
-				<Button variant="secondary" size="sm" onclick={() => (showScheduleModal = false)}>
-					Cancel
-				</Button>
-				<Button
-					variant="primary"
-					size="sm"
-					disabled={isCreatingSchedule}
-					onclick={handleCreateSchedule}
-				>
-					{#if isCreatingSchedule}
-						<CircleNotch size={13} class="animate-spin" /> Saving...
-					{:else}
-						Create Schedule
-					{/if}
-				</Button>
-			</div>
 		</div>
+
+		{#if schedError}
+			<div
+				class="rounded border border-[var(--status-red)]/30 bg-[var(--status-red-muted)] p-2 text-xs text-[var(--status-red)]"
+			>
+				{schedError}
+			</div>
+		{/if}
 	</div>
-{/if}
+
+	{#snippet footer()}
+		<Button variant="secondary" size="sm" onclick={() => (showScheduleModal = false)}>
+			Cancel
+		</Button>
+		<Button
+			variant="primary"
+			size="sm"
+			disabled={isCreatingSchedule}
+			onclick={handleCreateSchedule}
+		>
+			{#if isCreatingSchedule}
+				<CircleNotch size={13} class="animate-spin" /> Saving...
+			{:else}
+				Create Schedule
+			{/if}
+		</Button>
+	{/snippet}
+</Modal>
 
 <SnapshotRestoreModal
 	snapshot={restoringSnapshot}

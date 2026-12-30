@@ -10,6 +10,7 @@
 		Field,
 		Input,
 		CronScheduleInput,
+		Modal,
 		Select,
 		LayerCard,
 		MountPath,
@@ -628,115 +629,98 @@
 />
 
 <!-- Modal: Create Backup Schedule -->
-{#if showScheduleForm}
-	<div
-		class="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(5,6,7,0.82)] p-4 backdrop-blur-[3px]"
-		role="dialog"
-		aria-modal="true"
-	>
-		<div
-			class="animate-in fade-in zoom-in-95 flex w-full max-w-md flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-shell)] p-5 text-left shadow-2xl duration-150"
-		>
-			<div class="flex items-start gap-3">
-				<div
-					class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-muted)] text-[var(--accent)]"
-				>
-					<CalendarPlus size={18} />
-				</div>
-				<div class="flex flex-col gap-1">
-					<h3 class="m-0 text-sm font-semibold text-[var(--text-primary)]">
-						New Automated Backup Schedule
-					</h3>
-					<span class="text-xs leading-relaxed text-[var(--text-tertiary)]">
-						Backs up a volume on a cron schedule and keeps the newest archives (retention).
-					</span>
-				</div>
-			</div>
-
-			<Field label="Target volume">
-				<Select
-					bind:value={scheduleVolume}
-					items={projectVolumes.map((vol) => ({ label: vol.name, value: vol.name }))}
-					placeholder="Choose a volume..."
-					disabled={isCreatingSchedule}
-				/>
-			</Field>
-
-			<CronScheduleInput
-				id="schedule-cron"
-				label="Backup schedule (server timezone)"
-				bind:value={scheduleCron}
+<Modal
+	open={showScheduleForm}
+	onclose={closeScheduleForm}
+	size="md"
+	icon={CalendarPlus}
+	title="New Automated Backup Schedule"
+	subtitle="Backs up a volume on a cron schedule and keeps the newest archives (retention)."
+>
+	<div class="flex flex-col gap-4">
+		<Field label="Target volume">
+			<Select
+				bind:value={scheduleVolume}
+				items={projectVolumes.map((vol) => ({ label: vol.name, value: vol.name }))}
+				placeholder="Choose a volume..."
 				disabled={isCreatingSchedule}
 			/>
+		</Field>
 
-			<Field
-				label="Remote destination (optional)"
-				description="Mirror every scheduled snapshot to an object store in addition to this host."
-			>
-				<Select
-					bind:value={scheduleDestination}
-					items={[
-						{ label: '— Local only (this host) —', value: '' },
-						...dataStore.backupDestinations.map((d) => ({ label: d.name, value: d.id }))
-					]}
-					placeholder="Choose a destination..."
+		<CronScheduleInput
+			id="schedule-cron"
+			label="Backup schedule (server timezone)"
+			bind:value={scheduleCron}
+			disabled={isCreatingSchedule}
+		/>
+
+		<Field
+			label="Remote destination (optional)"
+			description="Mirror every scheduled snapshot to an object store in addition to this host."
+		>
+			<Select
+				bind:value={scheduleDestination}
+				items={[
+					{ label: '— Local only (this host) —', value: '' },
+					...dataStore.backupDestinations.map((d) => ({ label: d.name, value: d.id }))
+				]}
+				placeholder="Choose a destination..."
+				disabled={isCreatingSchedule}
+			/>
+			{#if dataStore.backupDestinations.length === 0}
+				<span class="pt-1.5 text-[11px] text-[var(--text-tertiary)]">
+					No destinations configured yet — create one under "Remote backup destinations".
+				</span>
+			{/if}
+		</Field>
+
+		<div class="grid grid-cols-2 gap-3">
+			<Field label="Retention" description="Newest archives kept (1–365).">
+				<Input
+					id="schedule-retention"
+					type="number"
+					bind:value={scheduleRetention}
+					min="1"
+					max="365"
 					disabled={isCreatingSchedule}
 				/>
-				{#if dataStore.backupDestinations.length === 0}
-					<span class="pt-1.5 text-[11px] text-[var(--text-tertiary)]">
-						No destinations configured yet — create one under "Remote backup destinations".
-					</span>
-				{/if}
 			</Field>
-
-			<div class="grid grid-cols-2 gap-3">
-				<Field label="Retention" description="Newest archives kept (1–365).">
-					<Input
-						id="schedule-retention"
-						type="number"
-						bind:value={scheduleRetention}
-						min="1"
-						max="365"
-						disabled={isCreatingSchedule}
-					/>
-				</Field>
-				<Field label="Label (optional)">
-					<Input
-						id="schedule-label"
-						bind:value={scheduleLabel}
-						placeholder="Daily at 02:00"
-						disabled={isCreatingSchedule}
-					/>
-				</Field>
-			</div>
-
-			{#if scheduleError}
-				<div
-					class="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-red)]/30 bg-[var(--status-red-muted)] p-2.5 text-[11px] font-medium text-[var(--status-red)]"
-				>
-					<Warning size={13} />
-					{scheduleError}
-				</div>
-			{/if}
-
-			<div class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2">
-				<Button variant="secondary" size="sm" onclick={closeScheduleForm}>Cancel</Button>
-				<Button
-					variant="primary"
-					size="sm"
-					disabled={isCreatingSchedule || !scheduleVolume}
-					onclick={handleCreateSchedule}
-				>
-					{#if isCreatingSchedule}
-						<CircleNotch size={13} class="animate-spin" /> Creating...
-					{:else}
-						Create schedule
-					{/if}
-				</Button>
-			</div>
+			<Field label="Label (optional)">
+				<Input
+					id="schedule-label"
+					bind:value={scheduleLabel}
+					placeholder="Daily at 02:00"
+					disabled={isCreatingSchedule}
+				/>
+			</Field>
 		</div>
+
+		{#if scheduleError}
+			<div
+				class="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-red)]/30 bg-[var(--status-red-muted)] p-2.5 text-[11px] font-medium text-[var(--status-red)]"
+			>
+				<Warning size={13} />
+				{scheduleError}
+			</div>
+		{/if}
 	</div>
-{/if}
+
+	{#snippet footer()}
+		<Button variant="secondary" size="sm" onclick={closeScheduleForm}>Cancel</Button>
+		<Button
+			variant="primary"
+			size="sm"
+			disabled={isCreatingSchedule || !scheduleVolume}
+			onclick={handleCreateSchedule}
+		>
+			{#if isCreatingSchedule}
+				<CircleNotch size={13} class="animate-spin" /> Creating...
+			{:else}
+				Create schedule
+			{/if}
+		</Button>
+	{/snippet}
+</Modal>
 
 <ConfirmDialog
 	open={deletingSnapshotId !== null}

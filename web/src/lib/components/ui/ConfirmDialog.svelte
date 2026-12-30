@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { copyToClipboard } from '$lib/utils/clipboard';
 	import Modal from './Modal.svelte';
-	import { Button, Input } from '$lib/components/ui';
-	import { WarningCircle, Copy, Check } from 'phosphor-svelte';
+	import { Button, CopyButton, Input } from '$lib/components/ui';
+	import { WarningCircle } from 'phosphor-svelte';
 	import type { Snippet } from 'svelte';
 
 	interface Props {
@@ -38,7 +37,6 @@
 	}: Props = $props();
 
 	let inputVal = $state('');
-	let copied = $state(false);
 
 	$effect(() => {
 		if (open) {
@@ -52,13 +50,6 @@
 	});
 
 	let canConfirm = $derived(!confirmDisabled && !isConfirming && isMatchValid);
-
-	function handleCopy() {
-		if (!matchValue) return;
-		void copyToClipboard(matchValue);
-		copied = true;
-		setTimeout(() => (copied = false), 2000);
-	}
 </script>
 
 <Modal {open} onclose={oncancel} size="md">
@@ -88,20 +79,14 @@
 		<div class="flex flex-col gap-1.5 pt-1">
 			<div class="flex items-center justify-between text-xs text-kumo-subtle">
 				<span>{matchLabel ?? 'To confirm, type the exact name below:'}</span>
-				<button
-					type="button"
-					onclick={handleCopy}
-					class="inline-flex cursor-pointer items-center gap-1 rounded border border-kumo-line bg-kumo-base px-2 py-0.5 font-mono text-[11px] text-kumo-subtle transition-colors hover:text-kumo-default"
-					title="Copy to clipboard"
-				>
-					{#if copied}
-						<Check size={11} class="text-[var(--status-green)]" />
-						<span class="text-[var(--status-green)]">Copied</span>
-					{:else}
-						<Copy size={11} />
-						<span>{matchValue}</span>
-					{/if}
-				</button>
+				<CopyButton
+					text={matchValue}
+					label={matchValue}
+					copiedLabel="Copied"
+					variant="button"
+					size={11}
+					class="px-2 py-0.5 font-mono text-[11px]"
+				/>
 			</div>
 			<Input type="text" bind:value={inputVal} placeholder={matchValue} size="sm" class="w-full" />
 		</div>

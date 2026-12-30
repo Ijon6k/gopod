@@ -69,7 +69,7 @@
 {#if snapshot}
 	<Modal
 		open={true}
-		onclose={onclose}
+		{onclose}
 		size="md"
 		icon={isDbSnapshot ? Database : Warning}
 		title={isDbSnapshot ? 'Restore Database Backup' : 'Restore Volume Snapshot'}
@@ -130,9 +130,7 @@
 		{/if}
 
 		{#snippet footer()}
-			<Button variant="secondary" size="sm" onclick={onclose} disabled={isRestoring}>
-				Cancel
-			</Button>
+			<Button variant="secondary" size="sm" onclick={onclose} disabled={isRestoring}>Cancel</Button>
 			<Button
 				variant="primary"
 				size="sm"

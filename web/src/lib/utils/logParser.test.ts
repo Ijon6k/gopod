@@ -10,7 +10,9 @@ describe('parseLogLine', () => {
 	});
 
 	it('strips legacy emojis from older logs and classifies severity', () => {
-		const err = parseLogLine('[03:45:10] ❌ Compose rollout failed: Error: statfs /foo: no such file or directory');
+		const err = parseLogLine(
+			'[03:45:10] ❌ Compose rollout failed: Error: statfs /foo: no such file or directory'
+		);
 		expect(err.level).toBe('error');
 		expect(err.message.includes('❌')).toBe(false);
 

@@ -435,7 +435,7 @@
 					id="new-domain-port"
 					bind:value={targetPort}
 					placeholder="3000"
-					class="font-[var(--font-mono)] text-xs"
+					class="text-xs font-[var(--font-mono)]"
 				/>
 			</Field>
 			{#if portSuggestions.length > 0}
@@ -445,7 +445,7 @@
 						<button
 							type="button"
 							onclick={() => (targetPort = String(p))}
-							class="cursor-pointer rounded border border-[var(--border)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+							class="cursor-pointer rounded border border-[var(--border)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[11px] font-[var(--font-mono)] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
 						>
 							:{p}
 						</button>
@@ -465,7 +465,7 @@
 						id="custom-target-name"
 						bind:value={customTargetName}
 						placeholder="e.g. uptime-kuma or arch-sandbox"
-						class="font-[var(--font-mono)] text-xs"
+						class="text-xs font-[var(--font-mono)]"
 					/>
 				</Field>
 			</div>
@@ -476,7 +476,7 @@
 				id="new-domain-path"
 				bind:value={pathPrefix}
 				placeholder="/"
-				class="font-[var(--font-mono)] text-xs"
+				class="text-xs font-[var(--font-mono)]"
 			/>
 		</Field>
 
@@ -568,7 +568,7 @@
 	<div
 		class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-shell)] px-3.5 py-2 text-xs"
 	>
-		<div class="flex min-w-0 flex-wrap items-center gap-1.5 font-[var(--font-mono)] text-[11.5px]">
+		<div class="flex min-w-0 flex-wrap items-center gap-1.5 text-[11.5px] font-[var(--font-mono)]">
 			<Globe size={13} class="shrink-0 text-[var(--accent)]" />
 			<span class="truncate text-[var(--text-primary)]">
 				{domainName.trim() || 'your-domain.com'}{pathPrefix.trim() && pathPrefix.trim() !== '/'

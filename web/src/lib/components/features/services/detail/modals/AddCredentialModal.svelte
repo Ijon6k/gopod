@@ -281,13 +281,7 @@
 	);
 
 	const modalIcon = $derived(
-		mode === 'ssh'
-			? Key
-			: mode === 'registry'
-				? Package
-				: mode === 'git'
-					? GitBranch
-					: ShieldCheck
+		mode === 'ssh' ? Key : mode === 'registry' ? Package : mode === 'git' ? GitBranch : ShieldCheck
 	);
 </script>
 
@@ -377,13 +371,13 @@
 				</div>
 			</div>
 			<div
-				class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 font-[var(--font-mono)] text-[11px] break-all text-[var(--text-secondary)] select-all"
+				class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 text-[11px] font-[var(--font-mono)] break-all text-[var(--text-secondary)] select-all"
 			>
 				{generatedPublicKey ||
 					(isGenerating ? 'Generating Ed25519 keypair…' : 'Click regenerate to create key')}
 			</div>
 			{#if generatedFingerprint}
-				<div class="font-[var(--font-mono)] text-[10px] text-[var(--text-tertiary)]">
+				<div class="text-[10px] font-[var(--font-mono)] text-[var(--text-tertiary)]">
 					Fingerprint: {generatedFingerprint}
 				</div>
 			{/if}
@@ -436,7 +430,7 @@
 				id="reg-host"
 				bind:value={regUrl}
 				placeholder="e.g. ghcr.io or registry.example.com:5000"
-				class="font-[var(--font-mono)] text-xs"
+				class="text-xs font-[var(--font-mono)]"
 			/>
 		</Field>
 
@@ -458,7 +452,7 @@
 					placeholder={registryTokenPlaceholder}
 					autocomplete="new-password"
 					size="sm"
-					class="font-[var(--font-mono)] text-xs"
+					class="text-xs font-[var(--font-mono)]"
 				/>
 			</Field>
 		</div>
@@ -494,9 +488,7 @@
 				<Input
 					id="git-token-username"
 					bind:value={gitUsername}
-					placeholder={gitProvider === 'custom'
-						? 'git username'
-						: 'defaults to provider identity'}
+					placeholder={gitProvider === 'custom' ? 'git username' : 'defaults to provider identity'}
 					class="text-xs"
 				/>
 			</Field>
@@ -513,7 +505,7 @@
 				placeholder="ghp_... / glpat-... / gitea token"
 				autocomplete="new-password"
 				size="sm"
-				class="font-[var(--font-mono)] text-xs"
+				class="text-xs font-[var(--font-mono)]"
 			/>
 		</Field>
 	{:else}
@@ -526,7 +518,7 @@
 				id="podman-secret-name"
 				bind:value={secretName}
 				placeholder="e.g. db_password"
-				class="font-[var(--font-mono)] text-xs"
+				class="text-xs font-[var(--font-mono)]"
 			/>
 		</Field>
 
@@ -537,7 +529,7 @@
 				placeholder="Enter sensitive value…"
 				autocomplete="new-password"
 				size="sm"
-				class="font-[var(--font-mono)] text-xs"
+				class="text-xs font-[var(--font-mono)]"
 			/>
 		</Field>
 	{/if}

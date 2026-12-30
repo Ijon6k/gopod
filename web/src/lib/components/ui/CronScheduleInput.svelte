@@ -263,7 +263,7 @@
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center justify-between">
 			<span class="text-[11px] text-[var(--text-tertiary)]">Cron expression</span>
-			<span class="font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]">
+			<span class="text-[10px] font-[var(--font-mono)] text-[var(--text-muted)]">
 				min &nbsp; hr &nbsp; dom &nbsp; mon &nbsp; dow
 			</span>
 		</div>
@@ -274,7 +274,7 @@
 				bind:value
 				{disabled}
 				placeholder="0 3 * * *"
-				class="font-[var(--font-mono)] text-xs"
+				class="text-xs font-[var(--font-mono)]"
 			/>
 		</InputGroup>
 	</div>

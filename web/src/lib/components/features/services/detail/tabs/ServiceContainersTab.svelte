@@ -145,7 +145,7 @@
 		<div class="flex flex-col gap-0.5 py-0.5">
 			{#each portList as port (port)}
 				<span
-					class="font-[var(--font-mono)] text-[13px] leading-tight whitespace-nowrap text-[var(--text-primary)]"
+					class="text-[13px] leading-tight font-[var(--font-mono)] whitespace-nowrap text-[var(--text-primary)]"
 				>
 					{port}
 				</span>
@@ -159,7 +159,7 @@
 {#snippet startedCell(row: Container)}
 	{#if row.startedAt}
 		<span
-			class="font-[var(--font-mono)] text-[13px] whitespace-nowrap text-[var(--text-secondary)]"
+			class="text-[13px] font-[var(--font-mono)] whitespace-nowrap text-[var(--text-secondary)]"
 			title={row.startedAt}
 		>
 			{formatTimeAgo(row.startedAt)}

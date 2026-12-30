@@ -125,7 +125,7 @@
 		disabled={disabled || busy}
 		{title}
 		aria-label={resolvedAriaLabel}
-		class="inline-flex cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border border-kumo-line bg-kumo-base px-2 py-0.5 font-[var(--font-mono)] text-[11px] whitespace-nowrap text-kumo-subtle transition-colors hover:border-[var(--accent)] hover:text-kumo-default disabled:cursor-not-allowed disabled:opacity-50 {className}"
+		class="inline-flex cursor-pointer items-center gap-1 rounded-[var(--radius-sm)] border border-kumo-line bg-kumo-base px-2 py-0.5 text-[11px] font-[var(--font-mono)] whitespace-nowrap text-kumo-subtle transition-colors hover:border-[var(--accent)] hover:text-kumo-default disabled:cursor-not-allowed disabled:opacity-50 {className}"
 	>
 		{#if copied}
 			<Check {size} class="shrink-0 text-[var(--status-green)]" />

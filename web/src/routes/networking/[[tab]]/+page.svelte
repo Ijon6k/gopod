@@ -108,7 +108,10 @@
 			});
 		} catch (err: any) {
 			toast.add(
-				errorToastOptions('Failed to Remove Domain', err?.message || 'Could not delete domain route.')
+				errorToastOptions(
+					'Failed to Remove Domain',
+					err?.message || 'Could not delete domain route.'
+				)
 			);
 		}
 	}

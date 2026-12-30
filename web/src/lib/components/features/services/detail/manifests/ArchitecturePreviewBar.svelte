@@ -187,55 +187,55 @@
 						<div
 							class="flex min-w-0 flex-col gap-1.5 rounded border border-[var(--border)] bg-[var(--bg-card)] p-2.5 shadow-2xs"
 						>
-						<!-- Workload Name & Role -->
-						<div class="flex items-center justify-between gap-1.5">
-							<span
-								class="truncate font-mono text-[12.5px] font-semibold text-[var(--text-primary)]"
-							>
-								{w.name}
-							</span>
-							<Badge
-								variant={w.role === 'main'
-									? 'primary'
-									: w.role === 'sidecar'
-										? 'neutral'
-										: 'neutral'}
-								class="text-[10px] font-semibold tracking-wider uppercase"
-							>
-								{w.role}
-							</Badge>
-						</div>
-
-						<!-- Image -->
-						<div class="truncate text-[11px] text-[var(--text-tertiary)]" title={w.image}>
-							<span class="text-[var(--text-muted)]">Image:</span>
-							<span class="font-mono text-[var(--text-secondary)]">{w.image || '(none)'}</span>
-						</div>
-
-						<!-- Ports -->
-						{#if w.ports.length > 0}
-							<div class="flex flex-wrap items-center gap-1 pt-0.5">
-								{#each w.ports as p}
-									<span
-										class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-row)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--accent)]"
-									>
-										{p.raw}
-									</span>
-								{/each}
+							<!-- Workload Name & Role -->
+							<div class="flex items-center justify-between gap-1.5">
+								<span
+									class="truncate font-mono text-[12.5px] font-semibold text-[var(--text-primary)]"
+								>
+									{w.name}
+								</span>
+								<Badge
+									variant={w.role === 'main'
+										? 'primary'
+										: w.role === 'sidecar'
+											? 'neutral'
+											: 'neutral'}
+									class="text-[10px] font-semibold tracking-wider uppercase"
+								>
+									{w.role}
+								</Badge>
 							</div>
-						{/if}
 
-						<!-- Volume Mounts -->
-						{#if w.volumeMounts && w.volumeMounts.length > 0}
-							<div
-								class="truncate text-[10.5px] text-[var(--text-tertiary)]"
-								title={w.volumeMounts.join(', ')}
-							>
-								<span class="text-[var(--text-muted)]">Mounts:</span>
-								<span class="font-mono text-[var(--text-secondary)]">{w.volumeMounts[0]}</span>
+							<!-- Image -->
+							<div class="truncate text-[11px] text-[var(--text-tertiary)]" title={w.image}>
+								<span class="text-[var(--text-muted)]">Image:</span>
+								<span class="font-mono text-[var(--text-secondary)]">{w.image || '(none)'}</span>
 							</div>
-						{/if}
-					</div>
+
+							<!-- Ports -->
+							{#if w.ports.length > 0}
+								<div class="flex flex-wrap items-center gap-1 pt-0.5">
+									{#each w.ports as p}
+										<span
+											class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-row)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--accent)]"
+										>
+											{p.raw}
+										</span>
+									{/each}
+								</div>
+							{/if}
+
+							<!-- Volume Mounts -->
+							{#if w.volumeMounts && w.volumeMounts.length > 0}
+								<div
+									class="truncate text-[10.5px] text-[var(--text-tertiary)]"
+									title={w.volumeMounts.join(', ')}
+								>
+									<span class="text-[var(--text-muted)]">Mounts:</span>
+									<span class="font-mono text-[var(--text-secondary)]">{w.volumeMounts[0]}</span>
+								</div>
+							{/if}
+						</div>
 					{/each}
 				</div>
 			{/if}

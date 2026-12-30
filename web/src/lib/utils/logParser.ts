@@ -109,7 +109,10 @@ function shortenComposePath(full: string): string {
 
 function extractRegistryHost(imageRef: string): string {
 	const parts = imageRef.trim().split('/');
-	if (parts.length >= 2 && (parts[0].includes('.') || parts[0].includes(':') || parts[0] === 'localhost')) {
+	if (
+		parts.length >= 2 &&
+		(parts[0].includes('.') || parts[0].includes(':') || parts[0] === 'localhost')
+	) {
 		return parts[0];
 	}
 	return '';
@@ -194,7 +197,9 @@ export function extractDiagnostics(lines: string[], deploymentFailed: boolean): 
 		const line = item.message;
 		const lower = line.toLowerCase();
 
-		const pullMatch = /(?:trying to pull|pulling)\s+([a-zA-Z0-9._/-]+(?::[a-zA-Z0-9._-]+)?)/i.exec(line);
+		const pullMatch = /(?:trying to pull|pulling)\s+([a-zA-Z0-9._/-]+(?::[a-zA-Z0-9._-]+)?)/i.exec(
+			line
+		);
 		if (pullMatch?.[1]) {
 			lastPulled = pullMatch[1].replace(/\.+$/, '');
 		}
@@ -252,7 +257,10 @@ export function extractDiagnostics(lines: string[], deploymentFailed: boolean): 
 			continue;
 		}
 
-		if (lower.includes('address already in use') || lower.includes('cannot listen on the tcp port')) {
+		if (
+			lower.includes('address already in use') ||
+			lower.includes('cannot listen on the tcp port')
+		) {
 			add({
 				code: 'PORT_CONFLICT',
 				title: 'Host port conflict',

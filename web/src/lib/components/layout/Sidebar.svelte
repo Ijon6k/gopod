@@ -325,10 +325,7 @@
 				<DropdownMenu.Item onclick={() => goto('/settings?tab=security')} icon={Laptop}>
 					<span class="text-xs">Active Sessions</span>
 				</DropdownMenu.Item>
-				<DropdownMenu.Item
-					onclick={() => ui.toggleTheme()}
-					icon={ui.theme === 'dark' ? Sun : Moon}
-				>
+				<DropdownMenu.Item onclick={() => ui.toggleTheme()} icon={ui.theme === 'dark' ? Sun : Moon}>
 					<div class="flex w-full items-center justify-between gap-2">
 						<span class="text-xs">Theme</span>
 						<span

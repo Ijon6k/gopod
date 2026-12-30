@@ -9,14 +9,7 @@
 	import CommandPaletteModal from './CommandPaletteModal.svelte';
 	import CreateServiceModal from '$lib/components/features/services/create/CreateServiceModal.svelte';
 	import { CreateProjectModal } from '$lib/components/features/projects';
-	import {
-		MagnifyingGlass,
-		Plus,
-		CaretDown,
-		List,
-		Trash,
-		WarningCircle
-	} from 'phosphor-svelte';
+	import { MagnifyingGlass, Plus, CaretDown, List, Trash, WarningCircle } from 'phosphor-svelte';
 
 	let openCommandPalette = $state(false);
 	let isCreateProjectOpen = $state(false);
@@ -301,8 +294,8 @@
 						Active services detected ({projectServices.length})
 					</strong>
 					<span class="text-kumo-warning/90 leading-relaxed">
-						Safety policy: You have active services in this project. Please terminate and delete
-						all services before deleting the project.
+						Safety policy: You have active services in this project. Please terminate and delete all
+						services before deleting the project.
 					</span>
 				</div>
 			</Banner>

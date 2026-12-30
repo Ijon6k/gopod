@@ -172,7 +172,10 @@
 			});
 		} catch (err: any) {
 			toast.add(
-				errorToastOptions('Failed to Remove Domain', err?.message || 'Could not delete domain route.')
+				errorToastOptions(
+					'Failed to Remove Domain',
+					err?.message || 'Could not delete domain route.'
+				)
 			);
 		}
 	}
@@ -205,15 +208,17 @@
 					provider to this server IP (or proxy via Cloudflare).
 				{:else}
 					Running inside container networking. Point external <strong
-						class="text-[var(--text-primary)]">A records</strong
-					> to your host VPS public IP.
+						class="text-[var(--text-primary)]"
+					>
+						A records
+					</strong> to your host VPS public IP.
 				{/if}
 			</span>
 		</div>
 
 		<div class="flex shrink-0 items-center gap-2 self-start sm:self-auto">
 			<code
-				class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1 font-[var(--font-mono)] text-xs font-medium text-[var(--text-primary)] tabular-nums"
+				class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-[var(--font-mono)] font-medium text-[var(--text-primary)] tabular-nums"
 			>
 				{serverIp}
 			</code>
@@ -300,14 +305,14 @@
 											href={getDomainUrl(d)}
 											target="_blank"
 											rel="noreferrer"
-											class="flex items-center gap-1 font-[var(--font-mono)] text-[13px] font-medium text-[var(--text-primary)] hover:underline"
+											class="flex items-center gap-1 text-[13px] font-[var(--font-mono)] font-medium text-[var(--text-primary)] hover:underline"
 										>
 											{d.hostname}
 											<ArrowSquareOut size={12} class="text-[var(--text-tertiary)]" />
 										</a>
 										{#if d.pathPrefix && d.pathPrefix !== '/'}
 											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[11px] text-[var(--text-tertiary)]"
+												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[11px] font-[var(--font-mono)] text-[var(--text-tertiary)]"
 											>
 												{d.pathPrefix}{d.stripPathPrefix ? ' (stripped)' : ''}
 											</span>
@@ -318,7 +323,7 @@
 								<!-- Upstream Route: Target Container / Service : Port -->
 								<TableCell class="px-3 py-3 whitespace-nowrap">
 									<div
-										class="flex items-center gap-1.5 font-[var(--font-mono)] text-[13px] font-medium text-[var(--text-primary)]"
+										class="flex items-center gap-1.5 text-[13px] font-[var(--font-mono)] font-medium text-[var(--text-primary)]"
 									>
 										<HardDrive size={14} class="shrink-0 text-[var(--text-tertiary)]" />
 										<span>{d.targetContainer || service.name}</span>
@@ -355,7 +360,9 @@
 								<!-- TLS Certificate -->
 								<TableCell class="px-3 py-3 whitespace-nowrap">
 									{#if d.tls}
-										<span class="inline-flex items-center gap-1.5 text-xs text-[var(--status-green)]">
+										<span
+											class="inline-flex items-center gap-1.5 text-xs text-[var(--status-green)]"
+										>
 											<ShieldCheck size={14} /> SSL Active (ACME)
 										</span>
 									{:else}
@@ -372,21 +379,21 @@
 									<div class="flex flex-wrap items-center gap-1">
 										{#if d.cors}
 											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-secondary)]"
+												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--text-secondary)]"
 											>
 												CORS
 											</span>
 										{/if}
 										{#if d.basicAuth && d.hasBasicAuth}
 											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--status-amber)]"
+												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--status-amber)]"
 											>
 												Auth
 											</span>
 										{/if}
 										{#if d.hsts}
 											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-tertiary)]"
+												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--text-tertiary)]"
 											>
 												HSTS
 											</span>

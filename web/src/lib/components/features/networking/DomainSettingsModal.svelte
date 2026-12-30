@@ -1,7 +1,16 @@
 <script lang="ts">
 	import type { DNSCheckResult, Domain } from '$lib/types';
 	import { services } from '$lib/data';
-	import { Banner, Button, Field, Input, PasswordInput, Modal, Select, Switch } from '$lib/components/ui';
+	import {
+		Banner,
+		Button,
+		Field,
+		Input,
+		PasswordInput,
+		Modal,
+		Select,
+		Switch
+	} from '$lib/components/ui';
 	import DomainDnsValidation from './DomainDnsValidation.svelte';
 	import { parseComposeServices } from '$lib/parsers/compose';
 	import { generateId } from '$lib/utils/id';

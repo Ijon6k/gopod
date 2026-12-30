@@ -484,11 +484,12 @@
 									/>
 									<div class="flex min-w-0 flex-1 flex-col gap-0.5">
 										<span class="font-semibold text-[var(--text-primary)]">
-											<span class="text-[var(--status-amber)]">Troubleshooting Tip ·</span>
-											{' '}{diag.title}
+											<span class="mr-1 text-[var(--status-amber)]">
+												Troubleshooting Tip ·
+											</span>{diag.title}
 										</span>
 										<span class="leading-relaxed text-[var(--text-secondary)]">
-											{diag.summary}{#if diag.action}{' '}{diag.action}{/if}
+											{diag.action ? `${diag.summary} ${diag.action}` : diag.summary}
 										</span>
 									</div>
 								</div>
@@ -500,7 +501,7 @@
 				<!-- Terminal Logs Canvas -->
 				<div
 					bind:this={logContainer}
-					class="min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-[var(--bg-terminal)] p-3 font-[var(--font-mono)] text-xs leading-5 select-text selection:bg-[var(--accent)]/30 sm:p-4 sm:text-[12.5px]"
+					class="min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-[var(--bg-terminal)] p-3 text-xs leading-5 font-[var(--font-mono)] select-text selection:bg-[var(--accent)]/30 sm:p-4 sm:text-[12.5px]"
 				>
 					{#if filteredLogs.length === 0}
 						<div class="py-14 text-center font-sans text-sm text-kumo-subtle">
@@ -568,7 +569,9 @@
 											<Info size={13} class="text-[var(--text-muted)]" />
 										{/if}
 									</span>
-									<span class="min-w-0 flex-1 leading-5 break-words whitespace-pre-wrap {textColor}">
+									<span
+										class="min-w-0 flex-1 leading-5 break-words whitespace-pre-wrap {textColor}"
+									>
 										{entry.message}
 									</span>
 								</div>

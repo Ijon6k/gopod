@@ -1062,7 +1062,7 @@ esac
 
 install_packages_as_root() {
     if command -v podman &>/dev/null; then
-        if command -v apt-get &> /dev/null && { ! command -v pasta &> /dev/null || ! command -v nft &> /dev/null || ! command -v catatonit &> /dev/null; }; then
+        if command -v apt-get &> /dev/null && { ! command -v pasta &> /dev/null || { ! command -v nft &> /dev/null && [ ! -x /usr/sbin/nft ]; } || ! command -v catatonit &> /dev/null; }; then
             apt-get update -qq && apt-get install -y -qq passt aardvark-dns nftables catatonit 2>/dev/null || true
         fi
         return 0
@@ -1404,7 +1404,7 @@ render_progress_bar 2 "Checking Podman, compose, and subuid dependencies"
 task_install_deps() {
     if command -v podman &> /dev/null; then
         # Ensure rootless networking & pod pause helpers exist on Debian/Ubuntu even when Podman was preinstalled.
-        if command -v apt-get &> /dev/null && { ! command -v pasta &> /dev/null || ! command -v nft &> /dev/null || ! command -v catatonit &> /dev/null; }; then
+        if command -v apt-get &> /dev/null && { ! command -v pasta &> /dev/null || { ! command -v nft &> /dev/null && [ ! -x /usr/sbin/nft ]; } || ! command -v catatonit &> /dev/null; }; then
             run_privileged apt-get update -qq
             run_privileged apt-get install -y -qq passt aardvark-dns nftables catatonit 2>/dev/null || true
         fi

@@ -120,9 +120,6 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("valid public or local origin URL is required")
 	}
-	if isPrivateLANIP(u.Hostname()) {
-		return nil, errors.New("GitHub App requires a public domain or tunnel URL (private LAN IPs like 192.168.x.x are rejected by GitHub)")
-	}
 	baseOrigin := u.Scheme + "://" + u.Host
 
 	name := strings.TrimSpace(appName)
@@ -167,10 +164,12 @@ func (s *Service) CreateManifest(origin, appName, org string) (*ManifestSetup, e
 			"metadata": "read",
 		},
 	}
-	// GitHub rejects hook_attributes.url when it points to localhost/loopback.
-	// Omit webhooks on loopback origins so manifest setup still succeeds for local
-	// testing; users on a public domain or tunnel receive active push webhooks.
-	if !isLoopbackHost(u.Hostname()) {
+	// GitHub rejects unreachable hook_attributes.url values (e.g. localhost), and
+	// private LAN IPs cannot receive webhooks from GitHub servers anyway. Omit
+	// webhooks on loopback/private-LAN origins so manifest registration works
+	// immediately for repo browsing and cloning; public domains/tunnels get active
+	// push webhooks.
+	if !isLoopbackHost(u.Hostname()) && !isPrivateLANIP(u.Hostname()) {
 		manifest["hook_attributes"] = map[string]any{
 			"url":    baseOrigin + "/api/webhooks/github-app",
 			"active": true,

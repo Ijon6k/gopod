@@ -748,8 +748,8 @@
 			/>
 			{#if isPrivateOrigin}
 				<p class="mt-1.5 text-[12px] text-[var(--warning)]">
-					Private LAN IPs are rejected by GitHub. Enter your public panel domain or tunnel URL
-					before continuing.
+					Private LAN URL detected: registration works for browsing and cloning repos, while push
+					webhooks require a public HTTPS domain or tunnel URL.
 				</p>
 			{/if}
 		</Field>

@@ -142,22 +142,41 @@ func TestSignAppJWTAndManifestConversion(t *testing.T) {
 func TestCreateManifestStateOrgAndPrivateIPValidation(t *testing.T) {
 	svc, _, _ := setupTestGitHubAppEnv(t)
 
-	// Private LAN IPs must be rejected clearly before redirecting to GitHub.
-	for _, badOrigin := range []string{
+	// Private LAN IPs are allowed for manifest registration (browser redirect works),
+	// with webhooks omitted because GitHub servers cannot reach private LAN addresses.
+	for _, lanOrigin := range []string{
 		"http://192.168.1.44",
 		"http://10.0.0.5:8085",
 		"http://172.16.0.10:8085",
 		"http://169.254.1.2",
 	} {
-		if _, err := svc.CreateManifest(badOrigin, "test-app", ""); err == nil {
-			t.Errorf("expected private LAN origin %q to be rejected", badOrigin)
+		lanSetup, err := svc.CreateManifest(lanOrigin, "test-app", "")
+		if err != nil {
+			t.Fatalf("expected private LAN origin %q to be allowed, got: %v", lanOrigin, err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(lanSetup.Manifest), &m); err != nil {
+			t.Fatalf("unmarshal LAN manifest: %v", err)
+		}
+		if _, hasHook := m["hook_attributes"]; hasHook {
+			t.Errorf("expected hook_attributes omitted for private LAN origin %q", lanOrigin)
+		}
+		if _, hasEvents := m["default_events"]; hasEvents {
+			t.Errorf("expected default_events omitted for private LAN origin %q", lanOrigin)
 		}
 	}
 
-	// Localhost stays allowed for local development flows.
+	// Localhost stays allowed for local development flows (with webhooks omitted).
 	localSetup, err := svc.CreateManifest("http://localhost:8085", "local-app", "")
 	if err != nil {
 		t.Fatalf("expected localhost origin to be allowed, got: %v", err)
+	}
+	var localManifest map[string]any
+	if err := json.Unmarshal([]byte(localSetup.Manifest), &localManifest); err != nil {
+		t.Fatalf("unmarshal local manifest: %v", err)
+	}
+	if _, hasHook := localManifest["hook_attributes"]; hasHook {
+		t.Fatalf("expected hook_attributes omitted for localhost origin")
 	}
 	if !strings.Contains(localSetup.ActionURL, "/settings/apps/new?state="+localSetup.State) {
 		t.Fatalf("expected state in action URL, got %q", localSetup.ActionURL)

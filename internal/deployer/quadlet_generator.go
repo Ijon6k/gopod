@@ -57,31 +57,11 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 		allSvcs := ExtractAllComposeServices(s.ComposeYaml)
 		if len(allSvcs) > 1 {
 			var chunks []string
-			podName := PodNameForService(s)
+			usePod := s.InPod || s.RuntimeTarget == "pod"
 			svcPrefix := SanitizeQuadletSlug(s.ID)
-			var podPublishes strings.Builder
-			for _, svc := range allSvcs {
-				for _, p := range svc.Ports {
-					if pVal := strings.TrimSpace(interp(p)); pVal != "" {
-						fmt.Fprintf(&podPublishes, "PublishPort=%s\n", pVal)
-					}
-				}
+			if svcPrefix == "" {
+				svcPrefix = cleanName
 			}
-
-			// 1. Pod unit
-			// NOTE: [Pod] in Podman 5.x Quadlet has no Label=/InfraImage=/Share= keys;
-			// an unknown key aborts conversion of the whole unit. Ownership labels and
-			// namespace sharing must be passed via PodmanArgs.
-			podArgs := []string{"--share=net,uts,ipc"}
-			if s.ID != "" {
-				podArgs = append(podArgs, "--label=io.gopod.service="+s.ID)
-				if s.ProjectID != "" {
-					podArgs = append(podArgs, "--label=io.gopod.project="+s.ProjectID)
-				}
-			}
-			podUnit := fmt.Sprintf("# File: %s.pod\n[Unit]\nDescription=GoPod %s Pod\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Pod]\nPodName=%s\nNetwork=gopod-net\nPodmanArgs=%s\n%s\n[Install]\nWantedBy=default.target\n",
-				podName, cleanName, podName, strings.Join(podArgs, " "), podPublishes.String())
-			chunks = append(chunks, podUnit)
 
 			sanitizeComposeLine := func(v string) string {
 				v = strings.ReplaceAll(v, "\r", "")
@@ -90,10 +70,60 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				return strings.TrimSpace(v)
 			}
 
-			envFilePath := ""
-			if len(s.EnvVars) > 0 {
-				envFilePath = quadletEnvFilePath(cleanName)
+			memberSlugFor := func(svc ExtractedCompose) string {
+				memberSlug := SanitizeQuadletSlug(svc.ContainerName)
+				if svcPrefix != "" && memberSlug != "" && !strings.HasPrefix(memberSlug, svcPrefix+"-") {
+					memberSlug = svcPrefix + "-" + memberSlug
+				}
+				if memberSlug == "" {
+					memberSlug = svc.ContainerName
+				}
+				return memberSlug
 			}
+
+			slugByServiceName := make(map[string]string, len(allSvcs))
+			for _, svc := range allSvcs {
+				if svc.ServiceName != "" {
+					slugByServiceName[svc.ServiceName] = memberSlugFor(svc)
+				}
+			}
+
+			podName := PodNameForService(s)
+			if usePod {
+				var podPublishes strings.Builder
+				for _, svc := range allSvcs {
+					for _, p := range svc.Ports {
+						if pVal := strings.TrimSpace(interp(p)); pVal != "" {
+							fmt.Fprintf(&podPublishes, "PublishPort=%s\n", pVal)
+						}
+					}
+				}
+
+				// 1. Pod unit (only when explicitly requested via InPod / RuntimeTarget=="pod")
+				// NOTE: [Pod] in Podman 5.x Quadlet has no Label=/InfraImage=/Share= keys;
+				// an unknown key aborts conversion of the whole unit. Ownership labels and
+				// namespace sharing must be passed via PodmanArgs.
+				podArgs := []string{"--share=net,uts,ipc"}
+				if s.ID != "" {
+					podArgs = append(podArgs, "--label=io.gopod.service="+s.ID)
+					if s.ProjectID != "" {
+						podArgs = append(podArgs, "--label=io.gopod.project="+s.ProjectID)
+					}
+				}
+				podUnit := fmt.Sprintf("# File: %s.pod\n[Unit]\nDescription=GoPod %s Pod\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Pod]\nPodName=%s\nNetwork=gopod-net\nPodmanArgs=%s\n%s\n[Install]\nWantedBy=default.target\n",
+					podName, cleanName, podName, strings.Join(podArgs, " "), podPublishes.String())
+				chunks = append(chunks, podUnit)
+			} else {
+				// 1. Isolated per-stack bridge network unit (default for multi-container Compose)
+				// Preserves Compose service DNS names (db, api, redis) without colliding across stacks.
+				netUnit := fmt.Sprintf("# File: %s.network\n[Unit]\nDescription=GoPod %s Network\n\n[Network]\nNetworkName=%s-net\n",
+					svcPrefix, cleanName, svcPrefix)
+				chunks = append(chunks, netUnit)
+			}
+
+			// Always use EnvironmentFile= instead of inline Environment= directives so values
+			// containing spaces, quotes, or secrets cannot break systemd/Podman parsing or leak into units.
+			envFilePath := quadletEnvFilePath(cleanName)
 
 			// 2. Member containers (namespaced by service ID so two projects
 			// promoting compose stacks with common names like web/db never collide)
@@ -102,18 +132,34 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				if cImg == "" {
 					cImg = "docker.io/library/nginx:alpine"
 				}
+				var unitDeps strings.Builder
+				if !usePod {
+					for _, depName := range svc.DependsOn {
+						if depSlug, ok := slugByServiceName[depName]; ok && depSlug != "" {
+							fmt.Fprintf(&unitDeps, "After=%s.service\nWants=%s.service\n", depSlug, depSlug)
+						}
+					}
+				}
 				var cExtras strings.Builder
+				if usePod {
+					fmt.Fprintf(&cExtras, "Pod=%s.pod\n", podName)
+				} else {
+					fmt.Fprintf(&cExtras, "Network=%s.network\n", svcPrefix)
+					if alias := SanitizeQuadletSlug(svc.ServiceName); alias != "" {
+						fmt.Fprintf(&cExtras, "NetworkAlias=%s\n", alias)
+					}
+					for _, p := range svc.Ports {
+						if pVal := strings.TrimSpace(interp(p)); pVal != "" {
+							fmt.Fprintf(&cExtras, "PublishPort=%s\n", pVal)
+						}
+					}
+				}
 				if envFilePath != "" {
 					fmt.Fprintf(&cExtras, "EnvironmentFile=%s\n", envFilePath)
 				}
 				if svc.Exec != "" {
 					if execVal := sanitizeComposeLine(interp(svc.Exec)); execVal != "" {
 						fmt.Fprintf(&cExtras, "Exec=%s\n", execVal)
-					}
-				}
-				for _, env := range svc.Environment {
-					if envVal := sanitizeComposeLine(interp(env)); envVal != "" {
-						fmt.Fprintf(&cExtras, "Environment=%s\n", envVal)
 					}
 				}
 				for _, vol := range svc.Volumes {
@@ -125,16 +171,10 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 				if rPolicy == "" {
 					rPolicy = "always"
 				}
-				memberSlug := SanitizeQuadletSlug(svc.ContainerName)
-				if svcPrefix != "" && memberSlug != "" && !strings.HasPrefix(memberSlug, svcPrefix+"-") {
-					memberSlug = svcPrefix + "-" + memberSlug
-				}
-				if memberSlug == "" {
-					memberSlug = svc.ContainerName
-				}
+				memberSlug := memberSlugFor(svc)
 
-				mUnit := fmt.Sprintf("# File: %s.container\n[Unit]\nDescription=GoPod Pod Member %s\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Container]\nContainerName=%s\nImage=%s\nPod=%s.pod\nLabel=io.gopod.service=%s\nLabel=io.gopod.project=%s\n%s[Service]\nRestart=%s\nTimeoutStartSec=300\n\n[Install]\nWantedBy=default.target\n",
-					memberSlug, svc.ContainerName, memberSlug, cImg, podName, s.ID, s.ProjectID, cExtras.String(), rPolicy)
+				mUnit := fmt.Sprintf("# File: %s.container\n[Unit]\nDescription=GoPod Stack Member %s\nAfter=network-online.target\n%sStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Container]\nContainerName=%s\nImage=%s\nLabel=io.gopod.service=%s\nLabel=io.gopod.project=%s\n%s[Service]\nRestart=%s\nTimeoutStartSec=300\n\n[Install]\nWantedBy=default.target\n",
+					memberSlug, svc.ContainerName, unitDeps.String(), memberSlug, cImg, s.ID, s.ProjectID, cExtras.String(), rPolicy)
 				chunks = append(chunks, mUnit)
 			}
 			return strings.Join(chunks, "\n---\n")
@@ -197,7 +237,7 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 		v = strings.ReplaceAll(v, "\x00", "")
 		return strings.TrimSpace(v)
 	}
-	if len(s.EnvVars) > 0 {
+	if len(s.EnvVars) > 0 || s.ComposeYaml != "" {
 		if envFilePath := quadletEnvFilePath(cleanName); envFilePath != "" {
 			fmt.Fprintf(&extraDirectives, "EnvironmentFile=%s\n", envFilePath)
 		}
@@ -205,11 +245,6 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 	if extracted.Exec != "" {
 		if execVal := sanitizeLine(interp(extracted.Exec)); execVal != "" {
 			fmt.Fprintf(&extraDirectives, "Exec=%s\n", execVal)
-		}
-	}
-	for _, env := range extracted.Environment {
-		if envVal := sanitizeLine(interp(env)); envVal != "" {
-			fmt.Fprintf(&extraDirectives, "Environment=%s\n", envVal)
 		}
 	}
 	for _, vol := range extracted.Volumes {

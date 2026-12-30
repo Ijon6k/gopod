@@ -40,6 +40,11 @@ func FormatEnvFile(vars []EnvEntry) (string, int, error) {
 			return "", 0, fmt.Errorf("environment variable %q contains null byte", env.Key)
 		}
 		val := env.Value
+		// Strip a single pair of matching outer quotes so pasted .env values like
+		// APP_NAME="Codeva ServiceHub" are not double-escaped into "\"Codeva ServiceHub\"".
+		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+			val = val[1 : len(val)-1]
+		}
 		needsQuote := strings.ContainsAny(val, "\r\n\"'$#\\") || strings.TrimSpace(val) != val
 		if needsQuote {
 			r := strings.NewReplacer(

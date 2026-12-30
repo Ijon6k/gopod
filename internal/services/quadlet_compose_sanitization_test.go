@@ -32,6 +32,7 @@ services:
 		ProjectID:   "proj-a",
 		Name:        "stack",
 		Type:        "compose",
+		InPod:       true,
 		ComposeYaml: compose,
 	}
 	svcB := Service{
@@ -39,6 +40,7 @@ services:
 		ProjectID:   "proj-b",
 		Name:        "stack",
 		Type:        "compose",
+		InPod:       true,
 		ComposeYaml: compose,
 	}
 

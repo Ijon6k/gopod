@@ -493,10 +493,13 @@
 						</span>
 					</div>
 					<span class="max-w-2xl text-xs text-[var(--text-tertiary)]">
-						Generate the declarative unit files from this service's current configuration through
-						the backend Podman Quadlet generator — every pod child receives its own
-						<code class="font-[var(--font-mono)] text-[var(--accent)]">.container</code> unit. Review
-						them, dry-run the bundle, then activate to hand supervision to the host systemd user session.
+						Generate declarative unit files from this service's current configuration through the
+						backend Podman Quadlet generator. Multi-container Compose stacks default to an isolated
+						<code class="font-[var(--font-mono)] text-[var(--accent)]">.network</code> bridge with
+						<code class="font-[var(--font-mono)] text-[var(--accent)]">NetworkAlias</code> DNS and
+						<code class="font-[var(--font-mono)] text-[var(--accent)]">EnvironmentFile</code> (or a
+						<code class="font-[var(--font-mono)] text-[var(--accent)]">.pod</code> when Pod mode is enabled).
+						Review them, dry-run the bundle, then activate under systemd user supervision.
 					</span>
 				</div>
 				<Button

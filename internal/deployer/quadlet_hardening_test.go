@@ -162,3 +162,71 @@ func TestQuadletServiceUnitNamesMultiUnitPod(t *testing.T) {
 		t.Fatalf("expected 2 member services [stack-api.service stack-db.service], got %v", members)
 	}
 }
+
+func TestQuadletGeneratorMultiContainerDefaultsToBridgeNetworkAndEnvFile(t *testing.T) {
+	t.Setenv("QUADLET_HOST_DIR", "/home/hostuser/.config/containers/systemd")
+	d := &Deployer{dataDir: t.TempDir()}
+	svc := Service{
+		ID:        "codeva-codeva-4fe3db",
+		ProjectID: "codeva",
+		Name:      "codeva",
+		Type:      "compose",
+		ComposeYaml: `services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      - POSTGRES_DB=codeva
+  worker:
+    image: ghcr.io/ijon6k/codeva-api:latest
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      APP_NAME: "Codeva ServiceHub"
+  admin:
+    image: ghcr.io/ijon6k/codeva-admin:latest
+    ports:
+      - "3001:3001"
+`,
+		EnvVars: []EnvVar{
+			{Key: "APP_NAME", Value: `"Codeva ServiceHub"`},
+		},
+	}
+
+	out := d.generateDefaultQuadletContent(context.Background(), svc, "codeva")
+	if strings.Contains(out, ".pod") || strings.Contains(out, "Pod=") {
+		t.Fatalf("multi-container compose should default to bridge network, not pod:\n%s", out)
+	}
+	if !strings.Contains(out, "# File: codeva-codeva-4fe3db.network") || !strings.Contains(out, "NetworkName=codeva-codeva-4fe3db-net") {
+		t.Fatalf("expected per-stack .network unit:\n%s", out)
+	}
+	if !strings.Contains(out, "Network=codeva-codeva-4fe3db.network") {
+		t.Fatalf("expected member containers attached to stack .network:\n%s", out)
+	}
+	if !strings.Contains(out, "NetworkAlias=db") || !strings.Contains(out, "NetworkAlias=worker") {
+		t.Fatalf("expected NetworkAlias= for compose service DNS names:\n%s", out)
+	}
+	if !strings.Contains(out, "After=codeva-codeva-4fe3db-db.service") || !strings.Contains(out, "Wants=codeva-codeva-4fe3db-db.service") {
+		t.Fatalf("expected systemd depends_on ordering for worker -> db:\n%s", out)
+	}
+	if !strings.Contains(out, "PublishPort=3001:3001") {
+		t.Fatalf("expected PublishPort directly on admin container in bridge mode:\n%s", out)
+	}
+	if !strings.Contains(out, "EnvironmentFile=/home/hostuser/.config/containers/systemd/codeva.env") {
+		t.Fatalf("expected EnvironmentFile= directive:\n%s", out)
+	}
+	if strings.Contains(out, "\nEnvironment=") {
+		t.Fatalf("must NOT emit inline Environment= lines when converting compose to quadlet:\n%s", out)
+	}
+
+	// Explicitly opting into Pod mode should still emit .pod without inline Environment=
+	svc.InPod = true
+	podOut := d.generateDefaultQuadletContent(context.Background(), svc, "codeva")
+	if !strings.Contains(podOut, ".pod") || !strings.Contains(podOut, "Pod=pod_codeva-codeva-4fe3db.pod") {
+		t.Fatalf("expected .pod unit when InPod=true:\n%s", podOut)
+	}
+	if strings.Contains(podOut, "\nEnvironment=") {
+		t.Fatalf("must NOT emit inline Environment= lines in pod mode:\n%s", podOut)
+	}
+}

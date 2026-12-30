@@ -2,6 +2,7 @@ package compose
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -11,6 +12,7 @@ import (
 
 // ExtractedCompose holds runtime parameters extracted dynamically from Compose YAML.
 type ExtractedCompose struct {
+	ServiceName   string
 	Image         string
 	ContainerName string
 	Ports         []string
@@ -18,6 +20,7 @@ type ExtractedCompose struct {
 	Environment   []string
 	Exec          string
 	Restart       string
+	DependsOn     []string
 }
 
 // MapDockerRestartToSystemd translates container restart policies into valid systemd Restart= directives.
@@ -143,6 +146,7 @@ func ExtractAllComposeServices(composeYaml string) []ExtractedCompose {
 			Environment   interface{} `yaml:"environment"`
 			Command       interface{} `yaml:"command"`
 			Restart       string      `yaml:"restart"`
+			DependsOn     interface{} `yaml:"depends_on"`
 		} `yaml:"services"`
 	}
 
@@ -152,6 +156,7 @@ func ExtractAllComposeServices(composeYaml string) []ExtractedCompose {
 
 	for name, svc := range raw.Services {
 		var item ExtractedCompose
+		item.ServiceName = strings.TrimSpace(name)
 		item.Image = strings.TrimSpace(svc.Image)
 		if svc.ContainerName != "" {
 			item.ContainerName = quadlet.SanitizeQuadletSlug(svc.ContainerName)
@@ -200,8 +205,28 @@ func ExtractAllComposeServices(composeYaml string) []ExtractedCompose {
 			}
 		}
 
+		switch dep := svc.DependsOn.(type) {
+		case []interface{}:
+			for _, el := range dep {
+				if s, ok := el.(string); ok && strings.TrimSpace(s) != "" {
+					item.DependsOn = append(item.DependsOn, strings.TrimSpace(s))
+				}
+			}
+		case map[string]interface{}:
+			for k := range dep {
+				if strings.TrimSpace(k) != "" {
+					item.DependsOn = append(item.DependsOn, strings.TrimSpace(k))
+				}
+			}
+		}
+		sort.Strings(item.DependsOn)
+
 		results = append(results, item)
 	}
+
+	sort.Slice(results, func(i, j int) bool {
+		return results[i].ServiceName < results[j].ServiceName
+	})
 
 	return results
 }

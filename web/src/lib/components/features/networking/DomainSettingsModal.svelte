@@ -4,16 +4,18 @@
 	import { Banner, Button, Field, Input, PasswordInput, Modal, Select, Switch } from '$lib/components/ui';
 	import DomainDnsValidation from './DomainDnsValidation.svelte';
 	import { parseComposeServices } from '$lib/parsers/compose';
+	import { generateId } from '$lib/utils/id';
 	import { Globe } from 'phosphor-svelte';
 
 	interface Props {
 		open: boolean;
 		domain: Domain | null;
+		saving?: boolean;
 		onclose: () => void;
-		onsave: (domain: Domain) => void;
+		onsave: (domain: Domain) => void | Promise<void>;
 	}
 
-	let { open = $bindable(false), domain, onclose, onsave }: Props = $props();
+	let { open = $bindable(false), domain, saving = false, onclose, onsave }: Props = $props();
 
 	let hostname = $state('');
 	let selectedServiceId = $state('');
@@ -165,7 +167,7 @@
 		const portNum = parseInt(String(containerPort), 10) || 3000;
 
 		const updated: Domain = {
-			id: domain?.id || crypto.randomUUID(),
+			id: domain?.id || generateId(),
 			hostname: cleanHost,
 			projectId: svc.projectId,
 			serviceId: selectedServiceId,
@@ -192,7 +194,6 @@
 		};
 
 		onsave(updated);
-		onclose();
 	}
 </script>
 
@@ -361,14 +362,18 @@
 	</div>
 
 	{#snippet footer()}
-		<Button variant="secondary" size="sm" onclick={onclose}>Cancel</Button>
+		<Button variant="secondary" size="sm" disabled={saving} onclick={onclose}>Cancel</Button>
 		<Button
 			variant="primary"
 			size="sm"
-			disabled={!hostname.trim() || !selectedServiceId || !selectedService || basicAuthIncomplete}
+			disabled={saving ||
+				!hostname.trim() ||
+				!selectedServiceId ||
+				!selectedService ||
+				basicAuthIncomplete}
 			onclick={handleSave}
 		>
-			Save domain configuration
+			{saving ? 'Saving...' : 'Save domain configuration'}
 		</Button>
 	{/snippet}
 </Modal>

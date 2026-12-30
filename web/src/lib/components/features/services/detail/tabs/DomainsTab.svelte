@@ -12,6 +12,8 @@
 		Badge,
 		LayerCard
 	} from '$lib/components/ui';
+	import { useKumoToastManager } from 'kumo-svelte';
+	import { errorToastOptions } from '$lib/utils/toast';
 	import { dataStore, server } from '$lib/data';
 	import { api } from '$lib/api';
 	import {
@@ -36,6 +38,8 @@
 
 	let { service }: Props = $props();
 
+	const toast = useKumoToastManager();
+
 	let caddyHttpPort = $state(80);
 	let caddyHttpsPort = $state(443);
 	let revalidatingIds = $state<Set<string>>(new Set());
@@ -53,6 +57,7 @@
 	let serviceDomains = $derived(dataStore.domains.filter((d) => d.serviceId === service.id));
 
 	let isAdding = $state(false);
+	let isSaving = $state(false);
 	let editingDomainId = $state<string | null>(null);
 	let editingDomain = $derived(
 		editingDomainId ? dataStore.domains.find((d) => d.id === editingDomainId) || null : null
@@ -84,14 +89,39 @@
 		return `${d.tls ? 'https' : 'http'}://${host}`;
 	}
 
+	function openAddModal() {
+		editingDomainId = null;
+		isAdding = true;
+	}
+
 	async function handleRevalidate(domainId: string) {
 		const next = new Set(revalidatingIds);
 		next.add(domainId);
 		revalidatingIds = next;
 		try {
-			await dataStore.revalidateDomain(domainId);
-		} catch (err) {
-			console.warn('Failed to revalidate domain:', err);
+			const updated = await dataStore.revalidateDomain(domainId);
+			const isLoopback =
+				updated.hostname.endsWith('.localhost') ||
+				updated.hostname.endsWith('.local') ||
+				updated.hostname.includes('127.0.0.1') ||
+				updated.hostname === 'localhost';
+			toast.add({
+				title: 'DNS Verified',
+				description:
+					updated.dnsCheck?.message ||
+					(isLoopback
+						? `${updated.hostname} verified as local loopback.`
+						: updated.behindCloudflare
+							? `${updated.hostname} is behind Cloudflare proxy.`
+							: updated.dnsStatus === 'valid'
+								? `${updated.hostname} DNS record verified.`
+								: `${updated.hostname} DNS record not pointing to this server yet.`),
+				variant: updated.dnsStatus === 'valid' || isLoopback ? 'success' : 'warning'
+			});
+		} catch (err: any) {
+			toast.add(
+				errorToastOptions('Verification Failed', err?.message || 'Failed to revalidate DNS record.')
+			);
 		} finally {
 			const done = new Set(revalidatingIds);
 			done.delete(domainId);
@@ -99,83 +129,99 @@
 		}
 	}
 
-	function handleSaveDomain(domain: Domain) {
-		if (editingDomainId) {
-			dataStore.updateDomain(domain);
-		} else {
-			dataStore.addDomain(domain);
+	async function handleSaveDomain(domain: Domain) {
+		if (isSaving) return;
+		isSaving = true;
+		try {
+			if (editingDomainId) {
+				await dataStore.updateDomain(domain);
+				toast.add({
+					title: 'Domain Updated',
+					description: `${domain.hostname} routing configuration saved.`,
+					variant: 'success'
+				});
+			} else {
+				await dataStore.addDomain(domain);
+				toast.add({
+					title: 'Domain Added',
+					description: `${domain.hostname} is now routed to port ${domain.containerPort}.`,
+					variant: 'success'
+				});
+			}
+			isAdding = false;
+			editingDomainId = null;
+		} catch (err: any) {
+			toast.add(
+				errorToastOptions(
+					editingDomainId ? 'Failed to Update Domain' : 'Failed to Add Domain',
+					err?.message || 'Could not save domain routing rule.'
+				)
+			);
+		} finally {
+			isSaving = false;
 		}
-		isAdding = false;
-		editingDomainId = null;
 	}
 
-	function handleDeleteDomain(id: string) {
-		dataStore.deleteDomain(id);
+	async function handleDeleteDomain(domain: Domain) {
+		try {
+			await dataStore.deleteDomain(domain.id);
+			toast.add({
+				title: 'Domain Removed',
+				description: `${domain.hostname} route has been removed.`,
+				variant: 'success'
+			});
+		} catch (err: any) {
+			toast.add(
+				errorToastOptions('Failed to Remove Domain', err?.message || 'Could not delete domain route.')
+			);
+		}
 	}
 </script>
 
-<div class="flex w-full flex-col gap-5">
-	<!-- DNS Guidance Helper Banner -->
-	<div
-		class="flex flex-col justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-shell)] p-3.5 text-xs sm:flex-row sm:items-center"
-	>
-		<div class="flex items-center gap-2 text-[var(--text-secondary)]">
-			<Globe size={16} class="shrink-0 text-[var(--accent)]" />
-			<span>
-				{#if server.ipIsPublic}
-					Point your domain's <strong>A record</strong> at your DNS provider (Cloudflare, Namecheap,
-					etc.) to
-					<span class="font-medium text-[var(--text-primary)] tabular-nums">{serverIp}</span>.
-				{:else}
-					Running inside container networking (<span
-						class="font-medium text-[var(--text-primary)] tabular-nums"
-					>
-						{serverIp}
-					</span>). Point external A records to your host VPS public IP.
-				{/if}
-			</span>
-		</div>
-		<CopyButton text={serverIp} label="Copy IP" variant="button" />
-	</div>
-
+<div class="flex w-full flex-col gap-4">
 	<!-- Header -->
 	<div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
 		<div class="flex flex-col gap-0.5">
 			<h2 class="m-0 text-sm font-semibold text-[var(--text-primary)]">Public Domains & Routing</h2>
 			<span class="text-xs text-[var(--text-tertiary)]">
-				Caddy handles reverse-proxy routing, automatic HTTPS (Let's Encrypt), and WebSocket upgrades
-				out-of-the-box.
+				Reverse-proxy routing, automatic HTTPS (Let's Encrypt), and WebSocket upgrades via Caddy.
 			</span>
 		</div>
 
-		{#if !isAdding && !editingDomainId}
-			<Button
-				variant="primary"
-				size="sm"
-				onclick={() => {
-					editingDomainId = null;
-					isAdding = true;
-				}}
-			>
-				<Plus size={13} /> Add Domain
-			</Button>
-		{/if}
+		<Button variant="primary" size="sm" onclick={openAddModal}>
+			<Plus size={13} /> Add Domain
+		</Button>
 	</div>
 
-	<!-- Domain Add / Edit Form Card -->
-	{#if isAdding || editingDomainId}
-		<DomainFormCard
-			{service}
-			{editingDomain}
-			onSave={handleSaveDomain}
-			onCancel={() => {
-				isAdding = false;
-				editingDomainId = null;
-			}}
-		/>
-	{/if}
+	<!-- Compact DNS A-Record Guidance Strip -->
+	<div
+		class="flex flex-col justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-shell)] px-4 py-3 text-xs sm:flex-row sm:items-center"
+	>
+		<div class="flex min-w-0 items-center gap-2.5 text-[var(--text-secondary)]">
+			<Globe size={16} class="shrink-0 text-[var(--accent)]" />
+			<span class="leading-relaxed">
+				{#if server.ipIsPublic}
+					Point your domain's <strong class="text-[var(--text-primary)]">A record</strong> at your DNS
+					provider to this server IP (or proxy via Cloudflare).
+				{:else}
+					Running inside container networking. Point external <strong
+						class="text-[var(--text-primary)]">A records</strong
+					> to your host VPS public IP.
+				{/if}
+			</span>
+		</div>
 
-	<!-- Domain Routes Data Table (Kumo Standard Compliant) -->
+		<div class="flex shrink-0 items-center gap-2 self-start sm:self-auto">
+			<code
+				class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1 font-[var(--font-mono)] text-xs font-medium text-[var(--text-primary)] tabular-nums"
+			>
+				{serverIp}
+			</code>
+			<CopyButton text={serverIp} label="Copy IP" variant="button" />
+		</div>
+	</div>
+
+	<!-- Domain Routes Data Table -->
 	<LayerCard class="overflow-hidden p-0">
 		<div class="w-full overflow-x-auto md:overflow-x-visible">
 			<Table class="w-full text-left text-xs">
@@ -218,9 +264,25 @@
 				<TableBody class="divide-y divide-[var(--border-subtle)]">
 					{#if serviceDomains.length === 0}
 						<TableRow>
-							<TableCell colspan={6} class="py-12 text-center text-xs text-[var(--text-tertiary)]">
-								No public domain routes configured for this service yet. Add a domain above to
-								expose this workload via Caddy reverse proxy.
+							<TableCell colspan={6} class="py-14 text-center">
+								<div class="mx-auto flex max-w-sm flex-col items-center gap-3">
+									<div
+										class="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-table-header)] text-[var(--text-tertiary)]"
+									>
+										<Globe size={18} />
+									</div>
+									<div class="flex flex-col gap-1">
+										<span class="text-sm font-medium text-[var(--text-primary)]">
+											No domain routes configured
+										</span>
+										<span class="text-xs text-[var(--text-tertiary)]">
+											Expose this service publicly with automatic HTTPS and path routing via Caddy.
+										</span>
+									</div>
+									<Button variant="primary" size="sm" onclick={openAddModal}>
+										<Plus size={13} /> Add Domain
+									</Button>
+								</div>
 							</TableCell>
 						</TableRow>
 					{:else}
@@ -238,14 +300,14 @@
 											href={getDomainUrl(d)}
 											target="_blank"
 											rel="noreferrer"
-											class="flex items-center gap-1 text-[13px] font-[var(--font-mono)] font-medium text-[var(--text-primary)] hover:underline"
+											class="flex items-center gap-1 font-[var(--font-mono)] text-[13px] font-medium text-[var(--text-primary)] hover:underline"
 										>
 											{d.hostname}
 											<ArrowSquareOut size={12} class="text-[var(--text-tertiary)]" />
 										</a>
 										{#if d.pathPrefix && d.pathPrefix !== '/'}
 											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[11px] font-[var(--font-mono)] text-[var(--text-tertiary)]"
+												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[11px] text-[var(--text-tertiary)]"
 											>
 												{d.pathPrefix}{d.stripPathPrefix ? ' (stripped)' : ''}
 											</span>
@@ -253,24 +315,15 @@
 									</div>
 								</TableCell>
 
-								<!-- Upstream Route: Target Container / Service ➜ Port -->
+								<!-- Upstream Route: Target Container / Service : Port -->
 								<TableCell class="px-3 py-3 whitespace-nowrap">
-									<div class="flex items-center gap-2">
-										<div
-											class="flex items-center gap-1.5 text-[13px] font-[var(--font-mono)] font-medium text-[var(--text-primary)]"
-										>
-											<HardDrive size={14} class="text-[var(--text-tertiary)]" />
-											<span>{d.targetContainer || service.name}</span>
-											<span class="text-[var(--text-tertiary)]">:</span>
-											<span class="font-semibold text-[var(--accent)]">{d.containerPort}</span>
-										</div>
-										{#if d.targetContainer}
-											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10.5px] font-[var(--font-mono)] text-[var(--text-secondary)]"
-											>
-												upstream: {d.targetContainer}
-											</span>
-										{/if}
+									<div
+										class="flex items-center gap-1.5 font-[var(--font-mono)] text-[13px] font-medium text-[var(--text-primary)]"
+									>
+										<HardDrive size={14} class="shrink-0 text-[var(--text-tertiary)]" />
+										<span>{d.targetContainer || service.name}</span>
+										<span class="text-[var(--text-tertiary)]">:</span>
+										<span class="font-semibold text-[var(--accent)]">{d.containerPort}</span>
 									</div>
 								</TableCell>
 
@@ -302,9 +355,7 @@
 								<!-- TLS Certificate -->
 								<TableCell class="px-3 py-3 whitespace-nowrap">
 									{#if d.tls}
-										<span
-											class="inline-flex items-center gap-1.5 text-xs text-[var(--status-green)]"
-										>
+										<span class="inline-flex items-center gap-1.5 text-xs text-[var(--status-green)]">
 											<ShieldCheck size={14} /> SSL Active (ACME)
 										</span>
 									{:else}
@@ -321,21 +372,21 @@
 									<div class="flex flex-wrap items-center gap-1">
 										{#if d.cors}
 											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--text-secondary)]"
+												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-secondary)]"
 											>
 												CORS
 											</span>
 										{/if}
 										{#if d.basicAuth && d.hasBasicAuth}
 											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--status-amber)]"
+												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--status-amber)]"
 											>
 												Auth
 											</span>
 										{/if}
 										{#if d.hsts}
 											<span
-												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10px] font-[var(--font-mono)] text-[var(--text-tertiary)]"
+												class="rounded border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-tertiary)]"
 											>
 												HSTS
 											</span>
@@ -378,7 +429,7 @@
 
 										<button
 											type="button"
-											onclick={() => handleDeleteDomain(d.id)}
+											onclick={() => handleDeleteDomain(d)}
 											class="flex h-7 min-h-[28px] w-7 min-w-[28px] cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border-0 bg-transparent p-1.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--status-red)]"
 											title="Remove domain route"
 											aria-label="Remove domain route"
@@ -395,3 +446,16 @@
 		</div>
 	</LayerCard>
 </div>
+
+<!-- Add / Edit Domain Route Modal -->
+<DomainFormCard
+	open={isAdding || Boolean(editingDomainId)}
+	saving={isSaving}
+	{service}
+	{editingDomain}
+	onSave={handleSaveDomain}
+	onCancel={() => {
+		isAdding = false;
+		editingDomainId = null;
+	}}
+/>

@@ -1,6 +1,7 @@
 import type { Project, Service, Deployment, Domain } from '$lib/types';
 import { api } from '$lib/api';
 import { formatTimeAgo } from '$lib/utils/format';
+import { generateId } from '$lib/utils/id';
 
 export class ProjectsDomainStore {
 	projects = $state<Project[]>([]);
@@ -205,8 +206,8 @@ export class ProjectsDomainStore {
 		}
 
 		if (service.domain) {
-			this.addDomain({
-				id: crypto.randomUUID(),
+			await this.addDomain({
+				id: generateId(),
 				hostname: service.domain,
 				projectId: service.projectId,
 				serviceId: fullService.id,
@@ -536,27 +537,36 @@ export class ProjectsDomainStore {
 		return res;
 	}
 
-	addDomain(domain: Domain) {
+	async addDomain(domain: Domain): Promise<Domain> {
 		// Optimistic insert; on API failure the added row is the only thing undone,
 		// so concurrent edits to other rows are never reverted with it.
 		this.domains.unshift(domain);
-		api.domains
-			.create(domain)
-			.then((saved) => {
-				this.domains = this.domains.map((d) => (d.id === domain.id ? { ...d, ...saved } : d));
-			})
-			.catch((err) => {
-				this.domains = this.domains.filter((d) => d.id !== domain.id);
-				console.warn('Failed to create domain:', err);
-			});
+		try {
+			const saved = await api.domains.create(domain);
+			const merged = { ...domain, ...saved };
+			this.domains = this.domains.map((d) => (d.id === domain.id ? { ...d, ...saved } : d));
+			return merged;
+		} catch (err) {
+			this.domains = this.domains.filter((d) => d.id !== domain.id);
+			console.warn('Failed to create domain:', err);
+			throw err;
+		}
 	}
 
-	updateDomain(updated: Domain) {
+	async updateDomain(updated: Domain): Promise<Domain> {
 		const idx = this.domains.findIndex((d) => d.id === updated.id);
-		if (idx === -1) return;
+		if (idx === -1) return updated;
 		const previous = { ...this.domains[idx] };
 		this.domains[idx] = { ...updated };
-		api.domains.update(updated.id, updated).catch((err) => {
+		try {
+			const saved = await api.domains.update(updated.id, updated);
+			const cur = this.domains.findIndex((d) => d.id === updated.id);
+			if (cur !== -1) {
+				this.domains[cur] = { ...this.domains[cur], ...saved };
+				return this.domains[cur];
+			}
+			return { ...updated, ...saved };
+		} catch (err) {
 			// Revert by id, not by index: the list may have shifted while the
 			// request was in flight.
 			const cur = this.domains.findIndex((d) => d.id === updated.id);
@@ -564,16 +574,19 @@ export class ProjectsDomainStore {
 				this.domains[cur] = previous;
 			}
 			console.warn('Failed to sync domain update:', err);
-		});
+			throw err;
+		}
 	}
 
-	deleteDomain(domainId: string) {
+	async deleteDomain(domainId: string): Promise<void> {
 		const idx = this.domains.findIndex((d) => d.id === domainId);
 		if (idx === -1) return;
 		const removed = this.domains[idx];
 		const priorNeighborId = idx > 0 ? this.domains[idx - 1].id : null;
 		this.domains.splice(idx, 1);
-		api.domains.delete(domainId).catch((err) => {
+		try {
+			await api.domains.delete(domainId);
+		} catch (err) {
 			// Restore unless a newer server list already contains the row; anchor
 			// after the former neighbor so the original order survives the re-add.
 			if (!this.domains.some((d) => d.id === domainId)) {
@@ -583,7 +596,8 @@ export class ProjectsDomainStore {
 				this.domains.splice(Math.min(Math.max(anchor, 0), this.domains.length), 0, removed);
 			}
 			console.warn('Failed to delete domain:', err);
-		});
+			throw err;
+		}
 	}
 
 	async revalidateDomain(domainId: string): Promise<Domain> {

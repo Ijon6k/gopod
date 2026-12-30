@@ -308,13 +308,13 @@ export class DataStore {
 		return this.projectsStore.ungroupFromPod(serviceId);
 	}
 	addDomain(domain: Domain) {
-		this.projectsStore.addDomain(domain);
+		return this.projectsStore.addDomain(domain);
 	}
 	updateDomain(domain: Domain) {
-		this.projectsStore.updateDomain(domain);
+		return this.projectsStore.updateDomain(domain);
 	}
 	deleteDomain(id: string) {
-		this.projectsStore.deleteDomain(id);
+		return this.projectsStore.deleteDomain(id);
 	}
 	revalidateDomain(id: string) {
 		return this.projectsStore.revalidateDomain(id);

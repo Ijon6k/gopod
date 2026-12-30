@@ -19,6 +19,7 @@
 
 	// Domain Modal states
 	let isDomainModalOpen = $state(false);
+	let isSavingDomain = $state(false);
 	let editingDomain = $state<Domain | null>(null);
 
 	// Caddy Ingress states
@@ -51,18 +52,41 @@
 		isDomainModalOpen = true;
 	}
 
-	function handleSaveDomain(savedDomain: Domain) {
+	async function handleSaveDomain(savedDomain: Domain) {
+		if (isSavingDomain) return;
+		isSavingDomain = true;
 		let cleanHost = savedDomain.hostname.trim().toLowerCase();
 		cleanHost = cleanHost.replace(/^https?:\/\//, '');
 		cleanHost = cleanHost.replace(/:\d+$/, '');
 		savedDomain.hostname = cleanHost;
 
-		if (editingDomain) {
-			dataStore.updateDomain(savedDomain);
-		} else {
-			dataStore.addDomain(savedDomain);
+		try {
+			if (editingDomain) {
+				await dataStore.updateDomain(savedDomain);
+				toast.add({
+					title: 'Domain Updated',
+					description: `${savedDomain.hostname} routing configuration saved.`,
+					variant: 'success'
+				});
+			} else {
+				await dataStore.addDomain(savedDomain);
+				toast.add({
+					title: 'Domain Added',
+					description: `${savedDomain.hostname} is now routed to port ${savedDomain.containerPort}.`,
+					variant: 'success'
+				});
+			}
+			isDomainModalOpen = false;
+		} catch (err: any) {
+			toast.add(
+				errorToastOptions(
+					editingDomain ? 'Failed to Update Domain' : 'Failed to Add Domain',
+					err?.message || 'Could not save domain routing rule.'
+				)
+			);
+		} finally {
+			isSavingDomain = false;
 		}
-		isDomainModalOpen = false;
 	}
 
 	let deletingDomainId = $state<string | null>(null);
@@ -71,10 +95,22 @@
 		deletingDomainId = id;
 	}
 
-	function confirmDeleteDomain() {
+	async function confirmDeleteDomain() {
 		if (!deletingDomainId) return;
-		dataStore.deleteDomain(deletingDomainId);
+		const id = deletingDomainId;
 		deletingDomainId = null;
+		try {
+			await dataStore.deleteDomain(id);
+			toast.add({
+				title: 'Domain Removed',
+				description: 'Domain routing rule deleted.',
+				variant: 'success'
+			});
+		} catch (err: any) {
+			toast.add(
+				errorToastOptions('Failed to Remove Domain', err?.message || 'Could not delete domain route.')
+			);
+		}
 	}
 
 	async function loadCaddyfile() {
@@ -196,7 +232,10 @@
 <DomainSettingsModal
 	bind:open={isDomainModalOpen}
 	domain={editingDomain}
-	onclose={() => (isDomainModalOpen = false)}
+	saving={isSavingDomain}
+	onclose={() => {
+		if (!isSavingDomain) isDomainModalOpen = false;
+	}}
 	onsave={handleSaveDomain}
 />
 

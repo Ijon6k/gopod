@@ -27,7 +27,7 @@ function copySyncFallback(text: string): boolean {
 			// Fall through to Tier 3 below.
 		}
 
-		// Tier 3: selection-backed 1x1 textarea attached inside the active dialog
+		// Tier 3: selection-backed textarea attached inside the active dialog
 		const prevActive = document.activeElement as HTMLElement | null;
 		const host =
 			(prevActive?.closest(
@@ -36,18 +36,18 @@ function copySyncFallback(text: string): boolean {
 
 		const textarea = document.createElement('textarea');
 		textarea.value = text;
+		textarea.setAttribute('readonly', '');
 		textarea.style.position = 'fixed';
 		textarea.style.top = '0';
 		textarea.style.left = '0';
-		textarea.style.width = '1px';
-		textarea.style.height = '1px';
+		textarea.style.width = '2em';
+		textarea.style.height = '2em';
 		textarea.style.padding = '0';
 		textarea.style.border = '0';
 		textarea.style.outline = '0';
 		textarea.style.background = 'transparent';
-		textarea.style.color = 'transparent';
+		textarea.style.opacity = '0';
 		textarea.style.fontSize = '16px';
-		textarea.style.pointerEvents = 'none';
 		host.appendChild(textarea);
 
 		let execOk = false;
@@ -56,16 +56,7 @@ function copySyncFallback(text: string): boolean {
 			textarea.select();
 			textarea.setSelectionRange(0, text.length);
 
-			const sel = typeof window !== 'undefined' ? window.getSelection?.() : null;
-			if (sel) {
-				const range = document.createRange();
-				range.selectNodeContents(textarea);
-				sel.removeAllRanges();
-				sel.addRange(range);
-			}
-
 			execOk = document.execCommand('copy');
-			sel?.removeAllRanges?.();
 		} finally {
 			if (textarea.parentNode === host) {
 				host.removeChild(textarea);

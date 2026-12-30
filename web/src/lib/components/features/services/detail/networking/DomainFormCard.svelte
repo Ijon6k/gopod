@@ -1,10 +1,10 @@
 <script lang="ts">
-	import type { Service, Domain } from '$lib/types';
-	import { Button, Input, PasswordInput, Field, Select, Switch, LayerCard } from '$lib/components/ui';
+	import type { Service, Domain, DNSCheckResult } from '$lib/types';
+	import { Button, Input, PasswordInput, Field, Select, Switch, Modal } from '$lib/components/ui';
 	import DomainDnsValidation from '$lib/components/features/networking/DomainDnsValidation.svelte';
-	import type { DNSCheckResult } from '$lib/types';
 	import { dataStore } from '$lib/data';
 	import { parseComposeServices, extractPortNumber } from '$lib/parsers/compose';
+	import { generateId } from '$lib/utils/id';
 	import { Globe, CaretDown, CaretUp } from 'phosphor-svelte';
 	import { untrack } from 'svelte';
 
@@ -16,13 +16,15 @@
 	}
 
 	interface Props {
+		open: boolean;
+		saving?: boolean;
 		service: Service;
 		editingDomain: Domain | null;
-		onSave: (domainData: Domain) => void;
+		onSave: (domainData: Domain) => void | Promise<void>;
 		onCancel: () => void;
 	}
 
-	let { service, editingDomain, onSave, onCancel }: Props = $props();
+	let { open, saving = false, service, editingDomain, onSave, onCancel }: Props = $props();
 
 	let domainName = $state('');
 	let targetContainer = $state('');
@@ -85,7 +87,6 @@
 			const podNameKey = service.name;
 			const podPrefixedKey = `pod_${service.name}`;
 
-			// A. Member services in dataStore
 			const memberSvcs = dataStore.services.filter(
 				(s) =>
 					s.projectId === service.projectId &&
@@ -109,7 +110,6 @@
 				}
 			}
 
-			// B. Live containers running in this pod (excluding infra pause container)
 			const podContainers = dataStore.containers.filter(
 				(c) =>
 					(c.pod === podPrefixedKey ||
@@ -179,7 +179,7 @@
 			return list;
 		}
 
-		// 3. Standalone / Quadlet fallback
+		// 4. Standalone / Quadlet fallback
 		const defaultName = service.id || service.name;
 		list.push({
 			value: defaultName,
@@ -226,10 +226,12 @@
 
 	let initializedFor = $state('');
 
-	// Initialize once per editing session, keyed by the edited domain id only.
-	// Target and port candidates refresh live in the dropdown; re-syncing the
-	// whole form from them on every runtime poll would discard in-progress edits.
+	// Initialize once per open/editing session so live runtime polls never overwrite user input.
 	$effect(() => {
+		if (!open) {
+			initializedFor = '';
+			return;
+		}
 		const key = editingDomain ? `edit:${editingDomain.id}` : 'new';
 		if (initializedFor === key) return;
 		initializedFor = key;
@@ -259,10 +261,21 @@
 				hsts = editingDomain.hsts !== false;
 				basicAuthEnabled = !!editingDomain.basicAuth;
 				basicAuthUser = editingDomain.basicAuthUser || '';
-				// The stored hash is write-only: never prefill, blank means keep.
+				// Stored hash is write-only: never prefill, blank means keep.
 				basicAuthPass = '';
+				showAdvanced = !!(editingDomain.cors || editingDomain.basicAuth);
 				dnsCheckResult = editingDomain.dnsCheck || null;
 			} else {
+				domainName = '';
+				pathPrefix = '/';
+				stripPath = false;
+				cors = false;
+				hsts = true;
+				autoHttps = true;
+				basicAuthEnabled = false;
+				basicAuthUser = '';
+				basicAuthPass = '';
+				showAdvanced = false;
 				initFormDefaults();
 				dnsCheckResult = null;
 			}
@@ -283,12 +296,26 @@
 		}
 	}
 
+	let previewUpstream = $derived(
+		service.type === 'pod'
+			? `pod_${service.name.replace(/^pod_/, '')}:${targetPort || '3000'}`
+			: `${isCustomTarget ? customTargetName.trim() || 'custom-host' : targetContainer || service.name}:${targetPort || '3000'}`
+	);
+
+	let canSave = $derived(
+		!saving &&
+			Boolean(domainName.trim()) &&
+			(!isCustomTarget || Boolean(customTargetName.trim())) &&
+			!basicAuthIncomplete
+	);
+
 	function handleSave() {
-		if (!domainName.trim() || basicAuthIncomplete) return;
+		if (!canSave) return;
 
 		const portNum = parseInt(targetPort, 10) || service.port || 3000;
 		let cleanHost = domainName.trim().toLowerCase();
 		cleanHost = cleanHost.replace(/^https?:\/\//, '');
+		cleanHost = cleanHost.replace(/\/.*$/, '');
 		cleanHost = cleanHost.replace(/:\d+$/, '');
 
 		const isLocal =
@@ -308,7 +335,7 @@
 		}
 
 		const payload: Domain = {
-			id: editingDomain ? editingDomain.id : crypto.randomUUID(),
+			id: editingDomain ? editingDomain.id : generateId(),
 			hostname: cleanHost,
 			projectId: service.projectId,
 			serviceId: service.id,
@@ -320,13 +347,12 @@
 			containerPort: portNum,
 			publishedPort: portNum,
 			pathPrefix: pathPrefix.trim() || '/',
-			stripPathPrefix: stripPath,
+			stripPathPrefix: pathPrefix.trim() !== '/' && pathPrefix.trim() !== '' ? stripPath : false,
 			cors,
 			hsts,
 			basicAuth: basicAuthEnabled,
 			basicAuthUser: basicAuthEnabled ? basicAuthUser : undefined,
 			basicAuthPass: basicAuthEnabled ? basicAuthPass : undefined,
-			// Keep the optimistic UI state truthful until the next data refresh.
 			hasBasicAuth: basicAuthEnabled
 				? editingDomain?.hasBasicAuth || !!basicAuthPass.trim()
 				: undefined,
@@ -339,83 +365,67 @@
 	}
 </script>
 
-<LayerCard
-	class="animate-in fade-in flex flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-5 duration-150"
+<Modal
+	{open}
+	onclose={() => {
+		if (!saving) onCancel();
+	}}
+	size="lg"
+	icon={Globe}
+	title={editingDomain ? 'Edit Domain Route' : 'Add Domain Route'}
+	subtitle="Configure Caddy reverse proxy routing, TLS certificates, and path rules."
 >
-	<div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-		<div class="flex items-center gap-2">
-			<Globe size={16} class="text-[var(--accent)]" />
-			<span class="text-xs font-semibold text-[var(--text-primary)]">
-				{editingDomain ? 'Edit Domain Route' : 'Add Domain Route'}
-			</span>
-		</div>
+	<!-- 1. Domain & DNS -->
+	<div class="flex flex-col gap-3">
+		<Field
+			label="Domain Name"
+			required
+			description="Hostname only (e.g. app.localhost or api.example.com), without http:// or port."
+		>
+			<Input
+				id="new-domain-host"
+				bind:value={domainName}
+				placeholder="e.g. app.localhost or api.example.com"
+				class="text-xs"
+			/>
+		</Field>
+
+		<DomainDnsValidation
+			hostname={domainName}
+			domainId={editingDomain?.id}
+			initialDnsStatus={editingDomain?.dnsStatus}
+			onvalidated={(res) => (dnsCheckResult = res)}
+		/>
 	</div>
 
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-		<!-- 1. Domain Name -->
-		<div class="sm:col-span-2">
-			<Field
-				label="Domain Name"
-				required
-				description="Hostname only (e.g. app.localhost or api.example.com), without http:// or port."
-			>
-				<Input
-					id="new-domain-host"
-					bind:value={domainName}
-					placeholder="e.g. app.localhost or api.example.com"
-					class="text-xs"
-				/>
-			</Field>
-		</div>
+	<!-- 2. Upstream Routing -->
+	<div class="grid grid-cols-1 gap-4 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-2">
+		<Field
+			label="Target Upstream Workload"
+			required
+			description="Destination service or container to receive proxy traffic."
+		>
+			<Select
+				id="target-container-select"
+				value={isCustomTarget ? '__custom__' : targetContainer}
+				onValueChange={(val: any) => {
+					if (typeof val === 'string') handleTargetChange(val);
+				}}
+				options={[
+					...detectedTargets.map((t) => ({
+						label: `${t.label}${t.ports.length ? ' (:' + t.ports.join(', :') + ')' : ''}`,
+						value: t.value
+					})),
+					{
+						label: 'Custom Hostname / Container DNS...',
+						value: '__custom__'
+					}
+				]}
+				size="sm"
+			/>
+		</Field>
 
-		<!-- 2. Target Container / Service Selector -->
-		<div>
-			<Field
-				label="Target Upstream Workload"
-				required
-				description="Destination service or container to receive proxy traffic."
-			>
-				<Select
-					id="target-container-select"
-					value={isCustomTarget ? '__custom__' : targetContainer}
-					onValueChange={(val: any) => {
-						if (typeof val === 'string') handleTargetChange(val);
-					}}
-					options={[
-						...detectedTargets.map((t) => ({
-							label: `${t.label}${t.ports.length ? ' (:' + t.ports.join(', :') + ')' : ''}`,
-							value: t.value
-						})),
-						{
-							label: 'Custom Hostname / Container DNS...',
-							value: '__custom__'
-						}
-					]}
-					size="sm"
-				/>
-			</Field>
-		</div>
-
-		<!-- 2b. Custom Container Name (conditional) -->
-		{#if isCustomTarget}
-			<div class="sm:col-span-2">
-				<Field
-					label="Custom Upstream Hostname"
-					required
-					description="Enter the container name or Podman network alias (e.g. uptime-kuma, arch-sandbox)."
-				>
-					<Input
-						id="custom-target-name"
-						bind:value={customTargetName}
-						placeholder="e.g. uptime-kuma or arch-sandbox"
-						class="text-xs font-[var(--font-mono)]"
-					/>
-				</Field>
-			</div>
-		{/if}
-
-		<!-- 3. Container Port & Suggestions -->
-		<div>
+		<div class="flex flex-col gap-1.5">
 			<Field
 				label="Target Container Port"
 				required
@@ -425,18 +435,17 @@
 					id="new-domain-port"
 					bind:value={targetPort}
 					placeholder="3000"
-					class="text-xs font-[var(--font-mono)]"
+					class="font-[var(--font-mono)] text-xs"
 				/>
 			</Field>
-
 			{#if portSuggestions.length > 0}
-				<div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-					<span class="text-[11px] text-[var(--text-tertiary)]">Detected ports:</span>
+				<div class="flex flex-wrap items-center gap-1.5">
+					<span class="text-[11px] text-[var(--text-tertiary)]">Detected:</span>
 					{#each portSuggestions as p}
 						<button
 							type="button"
 							onclick={() => (targetPort = String(p))}
-							class="cursor-pointer rounded border border-[var(--border)] bg-[var(--bg-table-header)] px-1.5 py-0.5 text-[10.5px] font-[var(--font-mono)] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+							class="cursor-pointer rounded border border-[var(--border)] bg-[var(--bg-table-header)] px-1.5 py-0.5 font-[var(--font-mono)] text-[11px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
 						>
 							:{p}
 						</button>
@@ -445,138 +454,143 @@
 			{/if}
 		</div>
 
-		<!-- 4. Path Prefix -->
-		<div>
-			<Field label="Path Prefix (Optional)" description="Route specific path prefix (default: /).">
-				<Input
-					id="new-domain-path"
-					bind:value={pathPrefix}
-					placeholder="/"
-					class="text-xs font-[var(--font-mono)]"
+		{#if isCustomTarget}
+			<div class="sm:col-span-2">
+				<Field
+					label="Custom Upstream Hostname"
+					required
+					description="Container name or Podman network alias (e.g. uptime-kuma, arch-sandbox)."
+				>
+					<Input
+						id="custom-target-name"
+						bind:value={customTargetName}
+						placeholder="e.g. uptime-kuma or arch-sandbox"
+						class="font-[var(--font-mono)] text-xs"
+					/>
+				</Field>
+			</div>
+		{/if}
+
+		<Field label="Path Prefix (Optional)" description="Route a specific path prefix (default: /).">
+			<Input
+				id="new-domain-path"
+				bind:value={pathPrefix}
+				placeholder="/"
+				class="font-[var(--font-mono)] text-xs"
+			/>
+		</Field>
+
+		<div class="flex items-end pb-1">
+			<div
+				class="flex w-full items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-table-header)] px-3 py-2"
+			>
+				<span class="text-xs text-[var(--text-secondary)]">Strip path prefix before proxying</span>
+				<Switch
+					bind:checked={stripPath}
+					disabled={!pathPrefix.trim() || pathPrefix.trim() === '/'}
+					size="sm"
 				/>
-			</Field>
+			</div>
 		</div>
 	</div>
 
-	<DomainDnsValidation
-		hostname={domainName}
-		domainId={editingDomain?.id}
-		initialDnsStatus={editingDomain?.dnsStatus}
-		onvalidated={(res) => (dnsCheckResult = res)}
-	/>
+	<!-- 3. TLS & Security -->
+	<div
+		class="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-table-header)] p-3.5"
+	>
+		<div class="flex items-center justify-between gap-3">
+			<div class="flex flex-col gap-0.5">
+				<span class="text-xs font-medium text-[var(--text-primary)]">
+					Automatic HTTPS (Let's Encrypt / ZeroSSL)
+				</span>
+				<span class="text-[11px] text-[var(--text-tertiary)]">
+					Provision and renew TLS certificates automatically via Caddy.
+				</span>
+			</div>
+			<Switch bind:checked={autoHttps} size="sm" />
+		</div>
 
-	<div class="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:gap-6">
-		<Switch
-			bind:checked={autoHttps}
-			size="sm"
-			label="Automatic HTTPS (TLS via Let's Encrypt / ZeroSSL)"
-		/>
-
-		{#if pathPrefix && pathPrefix !== '/'}
-			<Switch bind:checked={stripPath} size="sm" label="Strip Path Prefix before proxying" />
-		{/if}
-	</div>
-
-	<!-- Advanced Caddy Settings Accordion -->
-	<div class="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-2">
-		<button
-			type="button"
-			onclick={() => (showAdvanced = !showAdvanced)}
-			class="flex w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-		>
-			{#if showAdvanced}
-				<CaretUp size={12} />
-			{:else}
-				<CaretDown size={12} />
-			{/if}
-			<span>Advanced Caddy Settings (Basic Auth, CORS, HSTS)</span>
-		</button>
-
-		{#if showAdvanced}
-			<div
-				class="grid grid-cols-1 gap-4 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-table-header)] p-4 sm:grid-cols-2"
+		<div class="border-t border-[var(--border-subtle)] pt-2.5">
+			<button
+				type="button"
+				onclick={() => (showAdvanced = !showAdvanced)}
+				class="flex w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
 			>
-				<div class="flex flex-col gap-2 sm:col-span-2">
+				{#if showAdvanced}
+					<CaretUp size={13} />
+				{:else}
+					<CaretDown size={13} />
+				{/if}
+				<span>Advanced Caddy Settings (CORS, HSTS, Basic Auth)</span>
+			</button>
+
+			{#if showAdvanced}
+				<div class="mt-3 flex flex-col gap-3">
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<Switch bind:checked={cors} size="sm" label="Allow CORS (*)" />
 						<Switch bind:checked={hsts} size="sm" label="HSTS Security Preload" />
 					</div>
-				</div>
 
-				<div class="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3 sm:col-span-2">
-					<Switch
-						bind:checked={basicAuthEnabled}
-						size="sm"
-						label="Enable Basic Authentication (Password protect preview/staging)"
-					/>
+					<div class="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3">
+						<Switch
+							bind:checked={basicAuthEnabled}
+							size="sm"
+							label="Enable Basic Authentication (Password protect preview/staging)"
+						/>
 
-					{#if basicAuthEnabled}
-						<div class="flex flex-col gap-1.5 pt-1">
-							<div class="grid grid-cols-2 gap-3">
-								<Input bind:value={basicAuthUser} placeholder="Username" class="text-xs" />
-								<PasswordInput
-									bind:value={basicAuthPass}
-									size="sm"
-									placeholder={editingDomain?.hasBasicAuth
-										? 'Leave blank to keep current'
-										: 'Password'}
-									class="text-xs"
-								/>
+						{#if basicAuthEnabled}
+							<div class="flex flex-col gap-1.5 pt-1">
+								<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+									<Input bind:value={basicAuthUser} placeholder="Username" class="text-xs" />
+									<PasswordInput
+										bind:value={basicAuthPass}
+										size="sm"
+										placeholder={editingDomain?.hasBasicAuth
+											? 'Leave blank to keep current'
+											: 'Password'}
+										class="text-xs"
+									/>
+								</div>
+								{#if basicAuthIncomplete}
+									<span class="text-[11px] text-[var(--status-amber)]">
+										Set a username and password to protect this route.
+									</span>
+								{/if}
 							</div>
-							{#if basicAuthIncomplete}
-								<span class="text-[10.5px] text-[var(--status-amber)]">
-									Set a username and password to protect this route.
-								</span>
-							{/if}
-						</div>
-					{/if}
+						{/if}
+					</div>
 				</div>
-			</div>
-		{/if}
-	</div>
-
-	<!-- Caddy Ingress Upstream Preview -->
-	<div
-		class="rounded-md border border-[var(--color-kumo-line)] bg-[var(--color-kumo-elevated)] p-3 text-xs"
-	>
-		<div class="flex items-center gap-2 text-[var(--color-kumo-subtle)]">
-			<Globe size={14} class="text-[var(--accent)]" />
-			<span class="font-semibold text-[var(--color-kumo-default)]">
-				Caddy Ingress Route Preview:
-			</span>
-		</div>
-		<div class="mt-1.5 font-mono text-[11px] text-[var(--color-kumo-default)]">
-			{domainName.trim() || 'your-domain.com'}{pathPrefix !== '/' ? pathPrefix : ''} ➔
-			{#if service.type === 'pod'}
-				<span class="font-semibold text-[var(--accent)]">
-					pod_{service.name.replace(/^pod_/, '')}:{targetPort || '3000'}
-				</span>
-				<span class="ml-1 font-sans text-[var(--color-kumo-subtle)]">
-					(internal Netavark bridge route to member container)
-				</span>
-			{:else}
-				<span class="font-semibold text-[var(--accent)]">
-					{isCustomTarget ? customTargetName : targetContainer || service.name}:{targetPort ||
-						'3000'}
-				</span>
-				<span class="ml-1 font-sans text-[var(--color-kumo-subtle)]">
-					(direct container upstream)
-				</span>
 			{/if}
 		</div>
 	</div>
 
-	<div class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
-		<Button variant="ghost" size="sm" onclick={onCancel}>Cancel</Button>
-		<Button
-			variant="primary"
-			size="sm"
-			disabled={!domainName.trim() ||
-				(isCustomTarget && !customTargetName.trim()) ||
-				basicAuthIncomplete}
-			onclick={handleSave}
-		>
-			{editingDomain ? 'Update Route' : 'Save Domain Route'}
-		</Button>
+	<!-- 4. Route Preview -->
+	<div
+		class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-shell)] px-3.5 py-2 text-xs"
+	>
+		<div class="flex min-w-0 flex-wrap items-center gap-1.5 font-[var(--font-mono)] text-[11.5px]">
+			<Globe size={13} class="shrink-0 text-[var(--accent)]" />
+			<span class="truncate text-[var(--text-primary)]">
+				{domainName.trim() || 'your-domain.com'}{pathPrefix.trim() && pathPrefix.trim() !== '/'
+					? pathPrefix.trim()
+					: ''}
+			</span>
+			<span class="text-[var(--text-tertiary)]">→</span>
+			<span class="font-semibold text-[var(--accent)]">{previewUpstream}</span>
+		</div>
+		<span class="text-[11px] text-[var(--text-tertiary)]">
+			{service.type === 'pod' ? 'Pod bridge route' : 'Direct container upstream'}
+		</span>
 	</div>
-</LayerCard>
+
+	{#snippet footer()}
+		<Button variant="secondary" size="sm" disabled={saving} onclick={onCancel}>Cancel</Button>
+		<Button variant="primary" size="sm" disabled={!canSave} onclick={handleSave}>
+			{#if saving}
+				Saving...
+			{:else}
+				{editingDomain ? 'Update Route' : 'Save Domain Route'}
+			{/if}
+		</Button>
+	{/snippet}
+</Modal>

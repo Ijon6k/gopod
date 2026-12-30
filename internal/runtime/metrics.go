@@ -382,12 +382,16 @@ func (s *Service) captureMetricTick(ctx context.Context, sampler *metricsSampler
 
 	for svcID, agg := range svcMap {
 		rxBps, txBps := sampler.computeRate("svc:"+svcID, agg.netRx, agg.netTx, now)
+		var hostMemTotal int64
+		if sysErr == nil && sysInfo != nil {
+			hostMemTotal = sysInfo.MemoryTotal
+		}
 		sample := MetricSample{
 			Scope:         "service",
 			TargetID:      svcID,
 			CPUPercent:    agg.cpu,
 			MemUsedBytes:  agg.memUsed,
-			MemLimitBytes: agg.memLimit,
+			MemLimitBytes: clampServiceMemLimit(agg.memLimit, hostMemTotal),
 			NetRxBps:      rxBps,
 			NetTxBps:      txBps,
 		}
@@ -401,6 +405,20 @@ func (s *Service) captureMetricTick(ctx context.Context, sampler *metricsSampler
 	if err := s.metrics.RecordSamples(tickCtx, batch); err != nil {
 		log.Printf("[metrics] failed recording telemetry samples: %v", err)
 	}
+}
+
+// clampServiceMemLimit keeps a service memory limit physically meaningful.
+// Summing per-container limits across a multi-container stack can exceed the
+// host's total RAM (e.g. several containers each capped at the host total);
+// report at most the host's memory total instead of an impossible limit.
+func clampServiceMemLimit(sumBytes, hostMemTotalBytes int64) int64 {
+	if sumBytes <= 0 {
+		return sumBytes
+	}
+	if hostMemTotalBytes > 0 && sumBytes > hostMemTotalBytes {
+		return hostMemTotalBytes
+	}
+	return sumBytes
 }
 
 func serviceIDFromContainerLabels(labels map[string]string) string {

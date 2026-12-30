@@ -150,6 +150,48 @@ func TestPickMatchingComposeDatabaseContainer(t *testing.T) {
 	}
 }
 
+func TestSelectServiceContainerByMemberNameAndEngineErrors(t *testing.T) {
+	// Quadlet stack: app containers come first and the DB image is a custom
+	// pgvector image whose name does not contain "postgres".
+	cands := []containerCandidate{
+		{Name: "codeva-codeva-4fe3db-admin", Image: "ghcr.io/ijon6k/codeva-admin:sha-622fcb4"},
+		{Name: "codeva-codeva-4fe3db-api", Image: "ghcr.io/ijon6k/codeva-api:sha-622fcb4"},
+		{Name: "codeva-codeva-4fe3db-db", Image: "docker.io/pgvector/pgvector:pg16"},
+	}
+	if got := pickMatchingContainer(cands, "postgres", ""); got != "codeva-codeva-4fe3db-db" {
+		t.Fatalf("expected -db member via name fallback, got %q", got)
+	}
+	if got, err := selectServiceContainer(cands, "postgres", "codeva-codeva-4fe3db-db"); err != nil || got != "codeva-codeva-4fe3db-db" {
+		t.Fatalf("explicit override failed: got %q err=%v", got, err)
+	}
+	// No DB container present: must fail clearly rather than exec into the first app container.
+	appOnly := []containerCandidate{
+		{Name: "codeva-codeva-4fe3db-admin", Image: "ghcr.io/ijon6k/codeva-admin:sha-622fcb4"},
+		{Name: "codeva-codeva-4fe3db-api", Image: "ghcr.io/ijon6k/codeva-api:sha-622fcb4"},
+	}
+	if got, err := selectServiceContainer(appOnly, "postgres", ""); err == nil || got != "" {
+		t.Fatalf("expected no-engine-match error, got %q err=%v", got, err)
+	} else if !strings.Contains(err.Error(), "codeva-codeva-4fe3db-admin") || !strings.Contains(err.Error(), "containerName") {
+		t.Fatalf("error should list candidates and hint containerName, got: %v", err)
+	}
+	if _, err := selectServiceContainer(cands, "postgres", "missing-db"); err == nil || !strings.Contains(err.Error(), "available") {
+		t.Fatalf("expected explicit missing override error with available list, got: %v", err)
+	}
+	// Requesting the wrong engine must not fall back to the pgvector/db member.
+	if got, err := selectServiceContainer(cands, "mysql", ""); err == nil || got != "" {
+		t.Fatalf("wrong engine must error instead of selecting %q, err=%v", got, err)
+	}
+	// An opaque/custom image named "<service>-db" can still be matched via the
+	// generic db member-name hint.
+	custom := []containerCandidate{
+		{Name: "legacy-app", Image: "example/app:latest"},
+		{Name: "legacy-db", Image: "example/internal-store:latest"},
+	}
+	if got, err := selectServiceContainer(custom, "postgres", ""); err != nil || got != "legacy-db" {
+		t.Fatalf("custom image -db fallback failed: got %q err=%v", got, err)
+	}
+}
+
 func TestExtractDBCredsFromEnv(t *testing.T) {
 	t.Run("engine-specific keys take precedence over generic DB_* keys", func(t *testing.T) {
 		env := map[string]string{

@@ -18,8 +18,8 @@ import (
 func TestRegistryToolCountNoShellAndPresetFiltering(t *testing.T) {
 	reg := actions.NewRegistry(actions.Deps{})
 	all := reg.All()
-	if len(all) != 36 {
-		t.Fatalf("expected 36 registered tools, got %d", len(all))
+	if len(all) != 38 {
+		t.Fatalf("expected 38 registered tools, got %d", len(all))
 	}
 	for _, a := range all {
 		lower := strings.ToLower(a.Name)
@@ -42,8 +42,8 @@ func TestRegistryToolCountNoShellAndPresetFiltering(t *testing.T) {
 	sysPerms, _ := auth.PresetPermissions(auth.TokenPresetSysadmin)
 	sysCaller := actions.Caller{User: admin, Token: &auth.APIToken{Name: "sys", Permissions: sysPerms}}
 	sysTools := reg.ListForCaller(sysCaller)
-	if len(sysTools) != 35 {
-		t.Fatalf("sysadmin default should see 35 tools (all except env_reveal), got %d", len(sysTools))
+	if len(sysTools) != 37 {
+		t.Fatalf("sysadmin default should see 37 tools (all except env_reveal), got %d", len(sysTools))
 	}
 	for _, a := range sysTools {
 		if a.Name == "env_reveal" {

@@ -5,14 +5,80 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/internal/podman"
 	"github.com/ijon6k/gopod/internal/projects"
 	"github.com/ijon6k/gopod/internal/quadlet"
 	"github.com/ijon6k/gopod/internal/services"
 	"github.com/ijon6k/gopod/internal/workload"
 )
+
+// resolveServiceLogContainer resolves the container target for service_logs.
+// Multi-container Quadlet/Compose stacks have no container named exactly like
+// the service ID, so an omitted containerId must either auto-select the sole
+// member or return an actionable error listing available members.
+func resolveServiceLogContainer(serviceID, requested string, containers []podman.ContainerItem) (string, []string, error) {
+	type member struct {
+		name string
+		id   string
+	}
+	var members []member
+	for _, ctr := range containers {
+		owned := ctr.Labels["io.gopod.service"] == serviceID
+		for _, n := range ctr.Names {
+			clean := strings.TrimPrefix(n, "/")
+			if clean == serviceID || strings.HasPrefix(clean, serviceID+"-") || strings.HasPrefix(clean, serviceID+"_") {
+				owned = true
+			}
+		}
+		if !owned {
+			continue
+		}
+		name := ctr.ID
+		for _, n := range ctr.Names {
+			if clean := strings.TrimPrefix(n, "/"); clean != "" {
+				name = clean
+				break
+			}
+		}
+		members = append(members, member{name: name, id: ctr.ID})
+	}
+	sort.Slice(members, func(i, j int) bool { return members[i].name < members[j].name })
+	names := make([]string, 0, len(members))
+	for _, m := range members {
+		names = append(names, m.name)
+	}
+	req := strings.TrimSpace(requested)
+	if req == "" {
+		for _, m := range members {
+			if m.name == serviceID || m.id == serviceID {
+				return m.name, names, nil
+			}
+		}
+		if len(members) == 1 {
+			return members[0].name, names, nil
+		}
+		if len(members) == 0 {
+			return serviceID, names, nil
+		}
+		return "", names, fmt.Errorf("%w: service %s has multiple containers (%s); specify containerId", ErrBadInput, serviceID, strings.Join(names, ", "))
+	}
+	for _, m := range members {
+		if m.name == req || m.id == req || (m.id != "" && strings.HasPrefix(m.id, req)) {
+			return m.name, names, nil
+		}
+	}
+	if req != serviceID && !strings.HasPrefix(req, serviceID+"-") && !strings.HasPrefix(req, serviceID+"_") {
+		return "", names, fmt.Errorf("%w: container %q does not belong to service %s (available: %s)", ErrForbidden, req, serviceID, strings.Join(names, ", "))
+	}
+	if len(names) > 0 {
+		return "", names, fmt.Errorf("%w: container %q not found for service %s (available: %s)", ErrBadInput, req, serviceID, strings.Join(names, ", "))
+	}
+	return req, names, nil
+}
 
 func buildWorkloadActions(deps Deps) []Action {
 	return []Action{
@@ -547,33 +613,15 @@ func buildWorkloadActions(deps Deps) []Action {
 					return map[string]any{"serviceId": svc.ID, "source": "journal", "logs": RedactText(out, secrets)}, nil
 				}
 				target := strings.TrimSpace(in.ContainerID)
-				if target == "" {
+				containers, listErr := deps.Runtime.GetContainers(ctx)
+				if listErr == nil {
+					resolved, _, resolveErr := resolveServiceLogContainer(svc.ID, target, containers)
+					if resolveErr != nil {
+						return nil, resolveErr
+					}
+					target = resolved
+				} else if target == "" {
 					target = svc.ID
-				} else if target != svc.ID && !strings.HasPrefix(target, svc.ID+"-") && !strings.HasPrefix(target, svc.ID+"_") {
-					// Prevent cross-project IDOR: confirm the requested container belongs to svc.ID.
-					owned := false
-					if containers, listErr := deps.Runtime.GetContainers(ctx); listErr == nil {
-						for _, ctr := range containers {
-							matchesTarget := ctr.ID == target || strings.HasPrefix(ctr.ID, target)
-							matchesService := ctr.Labels["io.gopod.service"] == svc.ID
-							for _, n := range ctr.Names {
-								clean := strings.TrimPrefix(n, "/")
-								if clean == target {
-									matchesTarget = true
-								}
-								if clean == svc.ID || strings.HasPrefix(clean, svc.ID+"-") || strings.HasPrefix(clean, svc.ID+"_") {
-									matchesService = true
-								}
-							}
-							if matchesTarget && matchesService {
-								owned = true
-								break
-							}
-						}
-					}
-					if !owned {
-						return nil, fmt.Errorf("%w: container %q does not belong to service %s", ErrForbidden, target, svc.ID)
-					}
 				}
 				out, err := deps.Runtime.GetContainerLogsWithOptions(ctx, target, tail, true)
 				if err != nil {

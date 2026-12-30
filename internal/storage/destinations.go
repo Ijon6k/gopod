@@ -144,6 +144,36 @@ func deleteFromDestination(ctx context.Context, d BackupDestination, remoteKey s
 	return nil
 }
 
+// headDestinationObject checks that a mirrored object exists and returns its
+// size and ETag without downloading the payload.
+func headDestinationObject(ctx context.Context, d BackupDestination, remoteKey string) (int64, string, error) {
+	client, err := s3ClientFor(ctx, d)
+	if err != nil {
+		return 0, "", err
+	}
+	if strings.TrimSpace(remoteKey) == "" {
+		return 0, "", errors.New("remote snapshot key is missing")
+	}
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, err := client.HeadObject(tctx, &s3.HeadObjectInput{
+		Bucket: aws.String(d.Bucket),
+		Key:    aws.String(remoteKey),
+	})
+	if err != nil {
+		return 0, "", fmt.Errorf("s3 head object: %w", err)
+	}
+	var size int64
+	if out.ContentLength != nil {
+		size = *out.ContentLength
+	}
+	etag := ""
+	if out.ETag != nil {
+		etag = strings.Trim(*out.ETag, `"`)
+	}
+	return size, etag, nil
+}
+
 // testDestination pings the bucket with the cheapest read available across
 // providers (ListObjectsV2 with MaxKeys=1), under a strict timeout so a
 // misconfigured endpoint cannot hang the settings page.

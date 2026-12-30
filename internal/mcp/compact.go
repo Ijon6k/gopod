@@ -23,6 +23,11 @@ var preservedTopKeys = map[string]bool{
 	"usage":       true,
 	"actions":     true,
 	"logs":        true,
+	// GC preview artifact lists: keep empty slices visible so callers can
+	// distinguish "nothing to prune" from "field omitted".
+	"stoppedContainerNames": true,
+	"staleUnitFiles":        true,
+	"orphanVolumes":         true,
 }
 
 // compactMCPResult applies strictly lossless compaction to tool output before

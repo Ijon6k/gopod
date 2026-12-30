@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ijon6k/gopod/internal/audit"
 	"github.com/ijon6k/gopod/internal/auth"
 	"github.com/ijon6k/gopod/internal/ingress"
 	"github.com/ijon6k/gopod/internal/services"
@@ -248,7 +249,7 @@ func buildPlatformActions(deps Deps) []Action {
 					items, err := deps.Runtime.GetVolumes(ctx)
 					return map[string]any{"kind": "volumes", "items": items}, err
 				case "networks":
-					items, err := deps.Runtime.GetNetworks(ctx)
+					items, err := deps.Runtime.GetNetworksInventory(ctx)
 					return map[string]any{"kind": "networks", "items": items}, err
 				case "pods":
 					items, err := deps.Runtime.GetPods(ctx)
@@ -490,6 +491,43 @@ func buildPlatformActions(deps Deps) []Action {
 				default:
 					return nil, fmt.Errorf("%w: action must be list, create, delete, or restore", ErrBadInput)
 				}
+			},
+		},
+		{
+			Name:        "backup_verify",
+			Category:    "storage",
+			Description: "Verify a snapshot's remote S3 mirror: checks object existence, remote size vs recorded metadata, and returns ETag.",
+			InputSchema: objSchema(map[string]any{
+				"snapshotId": strProp("Snapshot ID to verify"),
+			}, "snapshotId"),
+			Permission:    auth.PermissionManageBackups,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					SnapshotID string `json:"snapshotId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				id := strings.TrimSpace(in.SnapshotID)
+				if id == "" {
+					return nil, fmt.Errorf("%w: snapshotId is required", ErrBadInput)
+				}
+				if deps.Storage == nil {
+					return nil, errors.New("storage service unavailable")
+				}
+				snap, err := deps.Storage.GetSnapshot(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				if snap == nil {
+					return nil, errors.New("snapshot not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, snap.ProjectID); err != nil {
+					return nil, err
+				}
+				return deps.Storage.VerifySnapshotRemote(ctx, id)
 			},
 		},
 		{
@@ -862,13 +900,19 @@ func buildPlatformActions(deps Deps) []Action {
 		{
 			Name:        "audit_query",
 			Category:    "audit",
-			Description: "Query security audit logs or operational activity logs.",
+			Description: "Query security audit logs or operational activity logs with action/actor/status/time filters and offset pagination.",
 			InputSchema: objSchema(map[string]any{
 				"source":    enumProp("Log stream", "audit", "activity"),
 				"category":  strProp("Optional category filter (for audit source)"),
+				"action":    strProp("Optional exact action filter, e.g. mcp.backups_manage"),
+				"actor":     strProp("Optional actor substring filter (for audit source)"),
+				"status":    strProp("Optional status filter, e.g. success, failure, denied"),
+				"from":      strProp("Optional start time (RFC3339 or YYYY-MM-DD, audit source)"),
+				"to":        strProp("Optional end time (RFC3339 or YYYY-MM-DD, audit source)"),
 				"projectId": strProp("Optional project filter (for activity source)"),
 				"serviceId": strProp("Optional service filter (for activity source)"),
 				"limit":     intProp("Max entries (default 50, max 200)"),
+				"offset":    intProp("Pagination offset (default 0)"),
 			}),
 			Permission: auth.PermissionViewActivity,
 			RiskLevel:  RiskRead,
@@ -876,9 +920,15 @@ func buildPlatformActions(deps Deps) []Action {
 				var in struct {
 					Source    string `json:"source"`
 					Category  string `json:"category"`
+					Action    string `json:"action"`
+					Actor     string `json:"actor"`
+					Status    string `json:"status"`
+					From      string `json:"from"`
+					To        string `json:"to"`
 					ProjectID string `json:"projectId"`
 					ServiceID string `json:"serviceId"`
 					Limit     int    `json:"limit"`
+					Offset    int    `json:"offset"`
 				}
 				if err := decodeArgs(raw, &in); err != nil {
 					return nil, err
@@ -890,6 +940,10 @@ func buildPlatformActions(deps Deps) []Action {
 				if limit > 200 {
 					limit = 200
 				}
+				offset := in.Offset
+				if offset < 0 {
+					offset = 0
+				}
 				if strings.EqualFold(in.Source, "activity") {
 					if strings.TrimSpace(in.ProjectID) != "" {
 						if err := ensureProjectAccess(ctx, caller, deps.Access, in.ProjectID); err != nil {
@@ -899,20 +953,142 @@ func buildPlatformActions(deps Deps) []Action {
 					if strings.TrimSpace(in.ProjectID) == "" && caller.IsProjectScopedToken() {
 						return nil, fmt.Errorf("%w: project-scoped tokens must specify an allowed projectId for activity queries", ErrForbidden)
 					}
-					items, total, err := deps.Activity.ListActivity(ctx, in.ProjectID, in.ServiceID, "", "", limit, 0)
+					items, total, err := deps.Activity.ListActivity(ctx, in.ProjectID, in.ServiceID, in.Action, in.Status, limit, offset)
 					if err != nil {
 						return nil, err
 					}
-					return map[string]any{"source": "activity", "total": total, "entries": items}, nil
+					return map[string]any{
+						"source":  "activity",
+						"total":   total,
+						"limit":   limit,
+						"offset":  offset,
+						"hasMore": offset+len(items) < total,
+						"entries": items,
+					}, nil
 				}
 				if caller.IsProjectScopedToken() {
 					return nil, fmt.Errorf("%w: project-scoped tokens cannot query cluster-wide audit logs", ErrForbidden)
 				}
-				items, err := deps.Audit.List(ctx, in.Category, limit)
+				if deps.Audit == nil {
+					return nil, errors.New("audit service unavailable")
+				}
+				items, total, err := deps.Audit.ListFiltered(ctx, audit.ListFilter{
+					Category: in.Category,
+					Action:   in.Action,
+					Actor:    in.Actor,
+					Status:   in.Status,
+					From:     in.From,
+					To:       in.To,
+					Limit:    limit,
+					Offset:   offset,
+				})
 				if err != nil {
 					return nil, err
 				}
-				return map[string]any{"source": "audit", "entries": items}, nil
+				return map[string]any{
+					"source":  "audit",
+					"total":   total,
+					"limit":   limit,
+					"offset":  offset,
+					"hasMore": offset+len(items) < total,
+					"entries": items,
+				}, nil
+			},
+		},
+
+		// ── Repository Source Access (1) ───────────────────────────────────────
+		{
+			Name:        "repo_read",
+			Category:    "repository",
+			Description: "Read repository source through the configured GitHub App (read-only): mode=file returns file content, mode=tree lists files, mode=repos lists accessible repositories, mode=branches lists branches. appId defaults to the sole configured GitHub App.",
+			InputSchema: objSchema(map[string]any{
+				"mode":  enumProp("Read mode (default file)", "file", "tree", "repos", "branches"),
+				"appId": strProp("Optional GitHub App ID (defaults when only one app is configured)"),
+				"owner": strProp("Repository owner (required for file/tree/branches)"),
+				"repo":  strProp("Repository name (required for file/tree/branches)"),
+				"path":  strProp("File path within the repository (for mode=file)"),
+				"ref":   strProp("Optional branch, tag, or commit SHA (defaults to HEAD)"),
+			}),
+			Permission: auth.PermissionCreateServices,
+			RiskLevel:  RiskRead,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					Mode  string `json:"mode"`
+					AppID string `json:"appId"`
+					Owner string `json:"owner"`
+					Repo  string `json:"repo"`
+					Path  string `json:"path"`
+					Ref   string `json:"ref"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				if deps.GitHubApps == nil {
+					return nil, errors.New("github app service unavailable")
+				}
+				appID := strings.TrimSpace(in.AppID)
+				if appID == "" {
+					apps, err := deps.GitHubApps.List(ctx)
+					if err != nil {
+						return nil, err
+					}
+					switch len(apps) {
+					case 0:
+						return nil, errors.New("no GitHub App is configured")
+					case 1:
+						appID = apps[0].ID
+					default:
+						ids := make([]string, 0, len(apps))
+						for _, a := range apps {
+							ids = append(ids, a.ID+"="+a.Name)
+						}
+						return nil, fmt.Errorf("%w: multiple GitHub Apps configured (%s); pass appId", ErrBadInput, strings.Join(ids, ", "))
+					}
+				}
+				mode := strings.ToLower(strings.TrimSpace(in.Mode))
+				if mode == "" {
+					mode = "file"
+				}
+				switch mode {
+				case "repos":
+					repos, err := deps.GitHubApps.ListRepositories(ctx, appID)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"mode": "repos", "appId": appID, "repositories": repos}, nil
+				case "branches":
+					if strings.TrimSpace(in.Owner) == "" || strings.TrimSpace(in.Repo) == "" {
+						return nil, fmt.Errorf("%w: owner and repo are required for mode=branches", ErrBadInput)
+					}
+					branches, err := deps.GitHubApps.ListBranches(ctx, appID, in.Owner, in.Repo)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"mode": "branches", "appId": appID, "owner": in.Owner, "repo": in.Repo, "branches": branches}, nil
+				case "tree":
+					if strings.TrimSpace(in.Owner) == "" || strings.TrimSpace(in.Repo) == "" {
+						return nil, fmt.Errorf("%w: owner and repo are required for mode=tree", ErrBadInput)
+					}
+					tree, err := deps.GitHubApps.GetRepositoryTree(ctx, appID, in.Owner, in.Repo, in.Ref)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"mode": "tree", "appId": appID, "owner": in.Owner, "repo": in.Repo, "tree": tree}, nil
+				case "file":
+					if strings.TrimSpace(in.Owner) == "" || strings.TrimSpace(in.Repo) == "" {
+						return nil, fmt.Errorf("%w: owner and repo are required for mode=file", ErrBadInput)
+					}
+					if strings.TrimSpace(in.Path) == "" {
+						return nil, fmt.Errorf("%w: path is required for mode=file", ErrBadInput)
+					}
+					file, err := deps.GitHubApps.GetRepositoryFile(ctx, appID, in.Owner, in.Repo, in.Path, in.Ref)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"mode": "file", "appId": appID, "owner": in.Owner, "repo": in.Repo, "file": file}, nil
+				default:
+					return nil, fmt.Errorf("%w: mode must be file, tree, repos, or branches", ErrBadInput)
+				}
 			},
 		},
 	}

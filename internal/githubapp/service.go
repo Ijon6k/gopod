@@ -310,6 +310,30 @@ func (s *Service) ListBranches(ctx context.Context, id, owner, repo string) ([]G
 	return s.client.ListBranches(ctx, app, owner, repo)
 }
 
+// GetRepositoryFile reads a single file from owner/repo using the specified GitHub App.
+func (s *Service) GetRepositoryFile(ctx context.Context, id, owner, repo, path, ref string) (*RepositoryFile, error) {
+	app, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if app == nil {
+		return nil, errors.New("github app not found")
+	}
+	return s.client.GetRepositoryFile(ctx, app, owner, repo, path, ref)
+}
+
+// GetRepositoryTree returns the recursive file tree of owner/repo for a ref.
+func (s *Service) GetRepositoryTree(ctx context.Context, id, owner, repo, ref string) (*RepositoryTree, error) {
+	app, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if app == nil {
+		return nil, errors.New("github app not found")
+	}
+	return s.client.GetRepositoryTree(ctx, app, owner, repo, ref)
+}
+
 // VerifySignature validates GitHub's `X-Hub-Signature-256: sha256=...` HMAC header.
 func VerifySignature(secret, sigHeader string, body []byte) error {
 	if strings.TrimSpace(secret) == "" {

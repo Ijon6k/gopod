@@ -83,6 +83,11 @@ func setupTestStorageDB(t *testing.T) (*sql.DB, func()) {
 }
 
 func TestSnapshotFilenamePathTraversalSanitization(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	origCheck := checkPodmanVolumeExists
+	checkPodmanVolumeExists = func(context.Context, string) error { return nil }
+	defer func() { checkPodmanVolumeExists = origCheck }()
+
 	db, cleanup := setupTestStorageDB(t)
 	defer cleanup()
 
@@ -282,5 +287,24 @@ func TestValidateS3EndpointAndDBScheduleTargets(t *testing.T) {
 		Cron:       "0 2 * * *",
 	}); err == nil {
 		t.Fatal("expected unsupported db:unknown schedule target to fail")
+	}
+}
+
+func TestCreateSnapshotRejectsMissingVolume(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	db, cleanup := setupTestStorageDB(t)
+	defer cleanup()
+
+	svc := NewService(NewSQLiteRepository(db))
+	ctx := context.Background()
+	if _, err := svc.CreateSnapshot(ctx, VolumeSnapshot{ProjectID: "proj-1", VolumeName: "missing-vol"}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("expected missing volume error, got %v", err)
+	}
+	snaps, err := svc.ListSnapshots(ctx, "")
+	if err != nil {
+		t.Fatalf("ListSnapshots: %v", err)
+	}
+	if len(snaps) != 0 {
+		t.Fatalf("failed snapshot must not leave a row, got %#v", snaps)
 	}
 }

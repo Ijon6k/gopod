@@ -60,11 +60,25 @@ func (s *Service) SetMetricsStore(store *MetricsStore) {
 }
 
 // QueryMetricsHistory returns stored historical telemetry for scope+targetID.
+// Historical service samples recorded before memory-limit clamping are
+// normalized against the current host RAM on read so dashboards never show an
+// impossible limit for a service.
 func (s *Service) QueryMetricsHistory(ctx context.Context, scope, targetID, rangeStr string) ([]MetricSample, error) {
 	if s.metrics == nil {
 		return []MetricSample{}, nil
 	}
-	return s.metrics.QueryHistory(ctx, scope, targetID, rangeStr)
+	samples, err := s.metrics.QueryHistory(ctx, scope, targetID, rangeStr)
+	if err != nil || len(samples) == 0 || scope != "service" || s.client == nil {
+		return samples, err
+	}
+	sys, sysErr := s.GetSystemInfo(ctx)
+	if sysErr != nil || sys == nil || sys.MemoryTotal <= 0 {
+		return samples, err
+	}
+	for i := range samples {
+		samples[i].MemLimitBytes = clampServiceMemLimit(samples[i].MemLimitBytes, sys.MemoryTotal)
+	}
+	return samples, err
 }
 
 // SetEnvSecretKeyProvider installs the callback that returns env var keys

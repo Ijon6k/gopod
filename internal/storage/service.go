@@ -156,6 +156,54 @@ func (s *Service) GetSnapshot(ctx context.Context, id string) (*VolumeSnapshot, 
 	return s.repo.GetSnapshot(ctx, id)
 }
 
+// VerifySnapshotRemote checks that a snapshot's mirrored object still exists
+// in its S3-compatible destination and matches the recorded size metadata.
+func (s *Service) VerifySnapshotRemote(ctx context.Context, id string) (*RemoteVerification, error) {
+	if s.repo == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	snap, err := s.repo.GetSnapshot(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
+	}
+	if snap == nil {
+		return nil, fmt.Errorf("%w: %s", ErrSnapshotNotFound, id)
+	}
+	res := &RemoteVerification{
+		SnapshotID:          snap.ID,
+		RemoteDestinationID: snap.RemoteDestinationID,
+		RemoteKey:           snap.RemoteKey,
+		ExpectedBytes:       snap.SizeBytes,
+		LocalChecksum:       snap.Checksum,
+	}
+	if snap.RemoteDestinationID == "" || snap.RemoteKey == "" {
+		res.Error = "snapshot has no remote mirror metadata"
+		return res, nil
+	}
+	dest, err := s.repo.GetDestination(ctx, snap.RemoteDestinationID)
+	if err != nil {
+		return nil, err
+	}
+	if dest == nil {
+		res.Error = "backup destination not found: " + snap.RemoteDestinationID
+		return res, nil
+	}
+	size, etag, err := headDestinationObject(ctx, *dest, snap.RemoteKey)
+	if err != nil {
+		res.Error = err.Error()
+		return res, nil
+	}
+	res.Exists = true
+	res.RemoteBytes = size
+	res.ETag = etag
+	res.SizeMatches = size == snap.SizeBytes
+	res.OK = res.SizeMatches
+	if !res.SizeMatches {
+		res.Error = fmt.Sprintf("remote size %d does not match recorded size %d", size, snap.SizeBytes)
+	}
+	return res, nil
+}
+
 // GetSchedule looks up schedule metadata for authorization checks.
 func (s *Service) GetSchedule(ctx context.Context, id string) (*VolumeSchedule, error) {
 	if s.repo == nil {
@@ -193,6 +241,19 @@ func setupCmdEnv(cmd *exec.Cmd) {
 	}
 }
 
+// checkPodmanVolumeExists guards volume exports against silently backing up an
+// empty volume auto-created by the tar fallback. Tests may substitute it.
+var checkPodmanVolumeExists = podmanVolumeExists
+
+func podmanVolumeExists(ctx context.Context, name string) error {
+	cmd := exec.CommandContext(ctx, "podman", "volume", "exists", name)
+	setupCmdEnv(cmd)
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("volume %q not found (use runtime_inventory kind=volumes to see exact Podman volume names): %w", name, err)
+	}
+	return nil
+}
+
 func (s *Service) CreateSnapshot(ctx context.Context, snap VolumeSnapshot) (*VolumeSnapshot, error) {
 	if s.repo == nil {
 		return nil, errors.New("repository not initialized")
@@ -212,6 +273,9 @@ func (s *Service) CreateSnapshot(ctx context.Context, snap VolumeSnapshot) (*Vol
 	// security: the raw value is validated, not just its base — "/etc" passes
 	// Base() as "etc" but must be rejected before it reaches a bind mount.
 	if err := validateVolumeName(snap.VolumeName); err != nil {
+		return nil, err
+	}
+	if err := checkPodmanVolumeExists(ctx, snap.VolumeName); err != nil {
 		return nil, err
 	}
 	cleanFilename := filepath.Base(snap.Filename)

@@ -92,13 +92,14 @@ func NewEngine(cfg Config) *Engine {
 
 // Preview is a read-only inventory of what a cleanup run would reclaim.
 type Preview struct {
-	Busy                bool     `json:"busy"`
-	DanglingImages      int      `json:"danglingImages"`
-	DanglingImageBytes  int64    `json:"danglingImageBytes"`
-	StoppedContainers   int      `json:"stoppedContainers"`
-	WeightedReclaimable int64    `json:"reclaimableBytes"`
-	StaleUnitFiles      []string `json:"staleUnitFiles"`
-	OrphanVolumes       []string `json:"orphanVolumes"`
+	Busy                  bool     `json:"busy"`
+	DanglingImages        int      `json:"danglingImages"`
+	DanglingImageBytes    int64    `json:"danglingImageBytes"`
+	StoppedContainers     int      `json:"stoppedContainers"`
+	StoppedContainerNames []string `json:"stoppedContainerNames"`
+	WeightedReclaimable   int64    `json:"reclaimableBytes"`
+	StaleUnitFiles        []string `json:"staleUnitFiles"`
+	OrphanVolumes         []string `json:"orphanVolumes"`
 }
 
 // Result reports what a cleanup run actually did.
@@ -248,13 +249,16 @@ func reclaimableBytes(df []podman.SystemDiskUsage) int64 {
 
 // Preview returns a read-only inventory of reclaimable artifacts.
 func (e *Engine) Preview(ctx context.Context) (*Preview, error) {
-	preview := &Preview{Busy: e.busy()}
+	preview := &Preview{Busy: e.busy(), StoppedContainerNames: []string{}, StaleUnitFiles: []string{}, OrphanVolumes: []string{}}
 
 	known, err := e.knownServiceIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	preview.StaleUnitFiles = e.findStaleUnitFiles(known)
+	if preview.StaleUnitFiles == nil {
+		preview.StaleUnitFiles = []string{}
+	}
 
 	client := e.runtime()
 	if client == nil {
@@ -270,11 +274,22 @@ func (e *Engine) Preview(ctx context.Context) (*Preview, error) {
 			// only stopped containers owning an io.gopod label.
 			if !containerIsRunning(c) && c.Labels["io.gopod.service"] != "" {
 				preview.StoppedContainers++
+				name := c.ID
+				for _, n := range c.Names {
+					if clean := strings.TrimPrefix(n, "/"); clean != "" {
+						name = clean
+						break
+					}
+				}
+				preview.StoppedContainerNames = append(preview.StoppedContainerNames, name)
 			}
 		}
 	}
 	if volumes, err := client.GetVolumes(ctx); err == nil {
 		preview.OrphanVolumes = findOrphanVolumes(volumes, known)
+		if preview.OrphanVolumes == nil {
+			preview.OrphanVolumes = []string{}
+		}
 	}
 	if df, err := client.GetDiskUsage(ctx); err == nil {
 		// Host-wide podman df figure: covers unlabeled stopped containers and

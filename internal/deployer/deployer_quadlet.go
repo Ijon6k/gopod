@@ -600,31 +600,72 @@ func (d *Deployer) DescribeQuadletSupervision(s Service) (unitService, unitFile 
 	return unitService, unitFile, d.isUnitActive(context.Background(), unitService)
 }
 
+// preferredJournalUnitNames derives the concrete systemd unit names generated
+// for this service's Quadlet bundle (e.g. "<id>-admin.service",
+// "<id>-api.service", ...). These are the real units journalctl must target;
+// bare Compose member names like "portal.service" do not exist as systemd user
+// units for a Quadlet stack.
+func preferredJournalUnitNames(s Service) []string {
+	seen := make(map[string]bool)
+	var names []string
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	if strings.TrimSpace(s.QuadletConfig) != "" {
+		units := SplitQuadletUnits(s.QuadletConfig, QuadletUnitName(s))
+		for fname := range units {
+			switch {
+			case strings.HasSuffix(fname, ".container"):
+				add(strings.TrimSuffix(fname, ".container") + ".service")
+			case strings.HasSuffix(fname, ".pod"):
+				base := strings.TrimSuffix(fname, ".pod")
+				if strings.HasPrefix(base, "pod_") {
+					add(strings.TrimPrefix(base, "pod_") + "-pod.service")
+				} else {
+					add(base + "-pod.service")
+				}
+			}
+		}
+	}
+	// Compose-imported Quadlet stacks often keep only ComposeYaml, not the
+	// generated QuadletConfig. Derive real member units from the stack prefix.
+	if len(names) == 0 && strings.TrimSpace(s.ComposeYaml) != "" {
+		prefix := SanitizeQuadletSlug(s.ID)
+		if prefix == "" {
+			prefix = QuadletUnitName(s)
+		}
+		for _, member := range ExtractAllComposeWorkloadNames(s.ComposeYaml) {
+			clean := SanitizeQuadletSlug(member)
+			if clean == "" {
+				continue
+			}
+			add(prefix + "-" + clean + ".service")
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 // GetServiceJournal fetches systemd journalctl entries for the service unit.
 func (d *Deployer) GetServiceJournal(ctx context.Context, s Service, lines int) (string, error) {
 	if lines <= 0 {
 		lines = 100
 	}
 	unitName := QuadletUnitName(s)
-	cands := getQuadletCandidateUnitNames(s, unitName)
 
 	if _, err := exec.LookPath("journalctl"); err != nil {
-		primaryUnit := fmt.Sprintf("%s.service", unitName)
-		if len(cands) > 0 {
-			primaryUnit = cands[0]
+		type ownedEntry struct {
+			name string
+			id   string
 		}
-		var sb strings.Builder
-		fmt.Fprintf(&sb, "[systemd] Host journalctl is not available inside the containerized GOPOD engine.\n")
-		fmt.Fprintf(&sb, "[systemd] Run on the host to inspect the full systemd user journal:\n")
-		fmt.Fprintf(&sb, "  journalctl --user -u %s -n %d --no-pager\n", primaryUnit, lines)
-
+		var owned []ownedEntry
 		if d.podmanClient != nil {
 			if containers, listErr := d.podmanClient.GetContainers(ctx); listErr == nil {
-				type ownedEntry struct {
-					name string
-					id   string
-				}
-				var owned []ownedEntry
 				for _, c := range containers {
 					if !containerOwnedBy(c, s) {
 						continue
@@ -639,37 +680,65 @@ func (d *Deployer) GetServiceJournal(ctx context.Context, s Service, lines int) 
 				if len(owned) > 10 {
 					owned = owned[:10]
 				}
-				if len(owned) > 0 {
-					perContainerLines := lines
-					if len(owned) > 1 {
-						perContainerLines = lines / len(owned)
-						if perContainerLines < 20 {
-							perContainerLines = 20
-						}
-					}
-					var sections []string
-					for _, entry := range owned {
-						logs, logErr := d.podmanClient.GetContainerLogsWithOptions(ctx, entry.id, perContainerLines, true)
-						if logErr != nil || strings.TrimSpace(logs) == "" {
-							continue
-						}
-						trimmed := strings.TrimSpace(logs)
-						if len(owned) > 1 {
-							sections = append(sections, fmt.Sprintf("--- %s ---\n%s", entry.name, trimmed))
-						} else {
-							sections = append(sections, trimmed)
-						}
-					}
-					if len(sections) > 0 {
-						sb.WriteString("\n[systemd] Showing recent Podman container logs as fallback:\n")
-						sb.WriteString(strings.Join(sections, "\n\n"))
-					}
+			}
+		}
+
+		preferred := preferredJournalUnitNames(s)
+		if len(preferred) == 0 && len(owned) > 0 {
+			for _, entry := range owned {
+				preferred = append(preferred, entry.name+".service")
+			}
+		}
+		cands := preferred
+		if len(cands) == 0 {
+			cands = getQuadletCandidateUnitNames(s, unitName)
+		}
+		primaryUnit := fmt.Sprintf("%s.service", unitName)
+		if len(cands) > 0 {
+			primaryUnit = cands[0]
+		}
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "[systemd] Host journalctl is not available inside the containerized GOPOD engine.\n")
+		fmt.Fprintf(&sb, "[systemd] Run on the host to inspect the full systemd user journal:\n")
+		fmt.Fprintf(&sb, "  journalctl --user -u %s -n %d --no-pager\n", primaryUnit, lines)
+		if len(preferred) > 1 {
+			fmt.Fprintf(&sb, "[systemd] Member units: %s\n", strings.Join(preferred, ", "))
+		}
+
+		if len(owned) > 0 {
+			// Split the requested tail budget across members so the
+			// fallback respects `tail` instead of dumping ~20+ lines
+			// from every container in the stack.
+			perContainerLines := lines
+			if len(owned) > 1 {
+				perContainerLines = lines / len(owned)
+				if perContainerLines < 1 {
+					perContainerLines = 1
 				}
+			}
+			var sections []string
+			for _, entry := range owned {
+				logs, logErr := d.podmanClient.GetContainerLogsWithOptions(ctx, entry.id, perContainerLines, true)
+				if logErr != nil || strings.TrimSpace(logs) == "" {
+					continue
+				}
+				trimmed := strings.TrimSpace(logs)
+				if len(owned) > 1 {
+					sections = append(sections, fmt.Sprintf("--- %s ---\n%s", entry.name, trimmed))
+				} else {
+					sections = append(sections, trimmed)
+				}
+			}
+			if len(sections) > 0 {
+				fmt.Fprintf(&sb, "\n[systemd] Showing recent Podman container logs as fallback (%d trailing line(s) per member across %d member(s)):\n", perContainerLines, len(owned))
+				sb.WriteString(strings.Join(sections, "\n\n"))
 			}
 		}
 		return sb.String(), nil
 	}
 
+	preferred := preferredJournalUnitNames(s)
+	cands := append(append([]string{}, preferred...), getQuadletCandidateUnitNames(s, unitName)...)
 	for _, cand := range cands {
 		cmd := exec.CommandContext(ctx, "journalctl", "--user", "-u", cand, "-n", strconv.Itoa(lines), "--no-pager")
 		d.setupCmdEnv(cmd)

@@ -327,6 +327,165 @@ func (c *Client) ListRepositories(ctx context.Context, app *GitHubApp) ([]GitHub
 	return all, nil
 }
 
+// githubGet performs an authenticated GET against the GitHub REST API using
+// the installation token for app. It returns the raw response body.
+func (c *Client) githubGet(ctx context.Context, app *GitHubApp, endpoint, accept string) ([]byte, error) {
+	token, err := c.GetInstallationToken(ctx, app)
+	if err != nil {
+		return nil, err
+	}
+	u := strings.TrimRight(c.apiBase, "/") + "/" + strings.TrimLeft(endpoint, "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if strings.TrimSpace(accept) == "" {
+		accept = "application/vnd.github+json"
+	}
+	req.Header.Set("Accept", accept)
+	req.Header.Set("User-Agent", "GoPod-GitHubApp")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if readErr != nil {
+		return nil, readErr
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(string(raw))
+		if len(msg) > 400 {
+			msg = msg[:400] + "..."
+		}
+		return nil, fmt.Errorf("github request failed (HTTP %d): %s", resp.StatusCode, msg)
+	}
+	return raw, nil
+}
+
+func escapeRepoPath(p string) string {
+	segments := strings.Split(strings.Trim(strings.TrimSpace(p), "/"), "/")
+	for i, seg := range segments {
+		segments[i] = url.PathEscape(seg)
+	}
+	return strings.Join(segments, "/")
+}
+
+// GetRepositoryFile reads a single file via the GitHub contents API. Binary
+// files are returned base64-encoded; UTF-8 text is returned decoded.
+func (c *Client) GetRepositoryFile(ctx context.Context, app *GitHubApp, owner, repo, path, ref string) (*RepositoryFile, error) {
+	if strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {
+		return nil, errors.New("owner and repo are required")
+	}
+	cleanPath := strings.Trim(strings.TrimSpace(path), "/")
+	if cleanPath == "" {
+		return nil, errors.New("path is required")
+	}
+	for _, seg := range strings.Split(cleanPath, "/") {
+		if seg == ".." {
+			return nil, errors.New("path must not contain '..' segments")
+		}
+	}
+	endpoint := fmt.Sprintf("repos/%s/%s/contents/%s", url.PathEscape(owner), url.PathEscape(repo), escapeRepoPath(cleanPath))
+	if strings.TrimSpace(ref) != "" {
+		endpoint += "?ref=" + url.QueryEscape(strings.TrimSpace(ref))
+	}
+	raw, err := c.githubGet(ctx, app, endpoint, "application/vnd.github+json")
+	if err != nil {
+		return nil, err
+	}
+	if trimmed := strings.TrimSpace(string(raw)); strings.HasPrefix(trimmed, "[") {
+		return nil, fmt.Errorf("path %q is a directory; use mode=tree to list files", cleanPath)
+	}
+	var payload struct {
+		Type     string `json:"type"`
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+		SHA      string `json:"sha"`
+		Path     string `json:"path"`
+		Size     int    `json:"size"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, fmt.Errorf("decode github file response: %w", err)
+	}
+	if payload.Type != "" && payload.Type != "file" {
+		return nil, fmt.Errorf("path %q is not a file (type %s); use mode=tree", cleanPath, payload.Type)
+	}
+	if payload.Encoding != "base64" {
+		return nil, fmt.Errorf("unsupported GitHub content encoding %q", payload.Encoding)
+	}
+	cleaned := strings.NewReplacer("\n", "", "\r", "").Replace(payload.Content)
+	decoded, err := base64.StdEncoding.DecodeString(cleaned)
+	if err != nil {
+		return nil, fmt.Errorf("decode github file content: %w", err)
+	}
+	out := &RepositoryFile{
+		Path: payload.Path,
+		Ref:  strings.TrimSpace(ref),
+		SHA:  payload.SHA,
+		Size: len(decoded),
+	}
+	if out.Path == "" {
+		out.Path = cleanPath
+	}
+	if bytes.IndexByte(decoded, 0) >= 0 {
+		out.Encoding = "base64"
+		out.Content = base64.StdEncoding.EncodeToString(decoded)
+	} else {
+		out.Encoding = "utf-8"
+		out.Content = string(decoded)
+	}
+	return out, nil
+}
+
+// GetRepositoryTree lists the recursive git tree for a ref (branch, tag, or
+// commit SHA; defaults to HEAD).
+func (c *Client) GetRepositoryTree(ctx context.Context, app *GitHubApp, owner, repo, ref string) (*RepositoryTree, error) {
+	if strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {
+		return nil, errors.New("owner and repo are required")
+	}
+	cleanRef := strings.TrimSpace(ref)
+	if cleanRef == "" {
+		cleanRef = "HEAD"
+	}
+	endpoint := fmt.Sprintf("repos/%s/%s/git/trees/%s?recursive=1", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(cleanRef))
+	raw, err := c.githubGet(ctx, app, endpoint, "application/vnd.github+json")
+	if err != nil {
+		return nil, err
+	}
+	var payload struct {
+		SHA       string `json:"sha"`
+		Truncated bool   `json:"truncated"`
+		Tree      []struct {
+			Path string `json:"path"`
+			Mode string `json:"mode"`
+			Type string `json:"type"`
+			SHA  string `json:"sha"`
+			Size int    `json:"size"`
+		} `json:"tree"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, fmt.Errorf("decode github tree response: %w", err)
+	}
+	out := &RepositoryTree{
+		Ref:       cleanRef,
+		SHA:       payload.SHA,
+		Truncated: payload.Truncated,
+		Entries:   make([]RepositoryTreeEntry, 0, len(payload.Tree)),
+	}
+	for _, item := range payload.Tree {
+		out.Entries = append(out.Entries, RepositoryTreeEntry{
+			Path: item.Path,
+			Type: item.Type,
+			SHA:  item.SHA,
+			Size: item.Size,
+		})
+	}
+	out.Count = len(out.Entries)
+	return out, nil
+}
+
 // ListBranches lists branches of a repository accessible to the GitHub App installation.
 func (c *Client) ListBranches(ctx context.Context, app *GitHubApp, owner, repo string) ([]GitHubBranch, error) {
 	if strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {

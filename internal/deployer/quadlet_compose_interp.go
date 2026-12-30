@@ -182,7 +182,12 @@ func isVarNameChar(c byte) bool {
 // directory for Git-backed Compose services, reusing HOST_DATA_DIR mapping when
 // GOPOD runs inside a container. Returns "" for non-Git inline Compose services.
 func resolveComposeWorkspaceHostDir(dataDir string, s Service) string {
-	if !isGitCompose(s) || strings.TrimSpace(dataDir) == "" {
+	st := strings.ToLower(strings.TrimSpace(s.SourceType))
+	isGitBackedCompose := isGitCompose(s) ||
+		((st == "compose" || st == "git" || st == "github" || strings.TrimSpace(s.GithubAppID) != "") &&
+			strings.TrimSpace(s.GitRepo) != "" &&
+			strings.TrimSpace(s.ComposeYaml) != "")
+	if !isGitBackedCompose || strings.TrimSpace(dataDir) == "" {
 		return ""
 	}
 	projectName := s.ID

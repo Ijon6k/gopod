@@ -57,6 +57,20 @@ func TestNormalizeQuadletVolumeAndRelativeHostResolution(t *testing.T) {
 	if got := normalizeQuadletVolume("./local:/data:ro,z", ""); got != "./local:/data:ro,z" {
 		t.Fatalf("expected unresolved relative bind for inline compose, got %q", got)
 	}
+	// Promoted quadlet service with SourceType=compose and GitRepo must still resolve workspaceHostDir
+	t.Setenv("HOST_DATA_DIR", "/home/hostuser/gopod-data")
+	promoted := Service{
+		ID:          "codeva-codeva-4fe3db",
+		ProjectID:   "codeva",
+		Type:        "quadlet",
+		SourceType:  "compose",
+		GitRepo:     "https://github.com/example/codeva.git",
+		ComposePath: "compose.yaml",
+		ComposeYaml: "services:\n  caddy:\n    image: caddy:2-alpine\n",
+	}
+	if got := resolveComposeWorkspaceHostDir("/app/data", promoted); got != "/home/hostuser/gopod-data/compose/codeva/codeva-codeva-4fe3db/code" {
+		t.Fatalf("expected promoted git compose workspaceHostDir to resolve, got %q", got)
+	}
 }
 
 func TestQuadletGeneratorUsesEnvironmentFileAndGitHostDataDir(t *testing.T) {

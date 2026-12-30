@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ijon6k/gopod/internal/podman"
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // StartService powers on workload containers or units according to service workload type.
@@ -401,12 +402,7 @@ func (d *Deployer) TeardownService(ctx context.Context, s Service, deleteVolumes
 		removeFile(fpath)
 	}
 
-	systemdQuadletDir := os.Getenv("QUADLET_DIR")
-	if systemdQuadletDir == "" {
-		if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-			systemdQuadletDir = filepath.Join(homeDir, ".config", "containers", "systemd")
-		}
-	}
+	systemdQuadletDir := quadlet.Dir()
 	quadletDir := filepath.Join(d.dataDir, "quadlets")
 	cleanUnit := QuadletUnitName(s)
 	if systemdQuadletDir != "" && cleanUnit != "" {

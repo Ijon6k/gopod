@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ijon6k/gopod/internal/podman"
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // deployQuadlet writes Quadlet systemd units and generates declarative services.
@@ -76,12 +77,7 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 	d.cleanPreflightConflicts(ctx, s, logLine)
 
 	// 4. Determine the systemd user quadlet search path and purge space-polluted unit files
-	systemdQuadletDir := os.Getenv("QUADLET_DIR")
-	if systemdQuadletDir == "" {
-		if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-			systemdQuadletDir = filepath.Join(homeDir, ".config", "containers", "systemd")
-		}
-	}
+	systemdQuadletDir := quadlet.Dir()
 	if systemdQuadletDir != "" {
 		_ = os.MkdirAll(systemdQuadletDir, 0755)
 		if s.Name != cleanName {
@@ -589,12 +585,7 @@ func (d *Deployer) DescribeQuadletSupervision(s Service) (unitService, unitFile 
 		unitService = fmt.Sprintf("%s.service", stem)
 	}
 
-	systemdDir := os.Getenv("QUADLET_DIR")
-	if systemdDir == "" {
-		if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-			systemdDir = filepath.Join(homeDir, ".config", "containers", "systemd")
-		}
-	}
+	systemdDir := quadlet.Dir()
 	if systemdDir != "" {
 		unitFile = filepath.Join(systemdDir, primaryFile)
 		// Present host-style (~/...) instead of the engine-container home:

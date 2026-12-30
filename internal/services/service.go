@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ijon6k/gopod/internal/activity"
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // AuditRecorder records workload actions.
@@ -600,12 +601,7 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		quadletDir := filepath.Join(s.deployer.dataDir, "quadlets")
 		_ = os.MkdirAll(quadletDir, 0755)
 
-		systemdDir := os.Getenv("QUADLET_DIR")
-		if systemdDir == "" {
-			if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-				systemdDir = filepath.Join(homeDir, ".config", "containers", "systemd")
-			}
-		}
+		systemdDir := quadlet.Dir()
 		if systemdDir != "" {
 			_ = os.MkdirAll(systemdDir, 0755)
 		}

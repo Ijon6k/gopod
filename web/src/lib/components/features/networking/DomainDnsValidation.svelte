@@ -4,6 +4,7 @@
 	import { api } from '$lib/api';
 	import type { DNSCheckResult } from '$lib/api/domains/types';
 	import { server } from '$lib/data';
+	import { cleanHostname, isLoopbackHost } from '$lib/utils/domain';
 	import { CheckCircle, CloudCheck, Warning, Globe, ArrowsClockwise } from 'phosphor-svelte';
 
 	interface Props {
@@ -19,29 +20,10 @@
 	let result = $state<DNSCheckResult | null>(null);
 	let errorText = $state<string | null>(null);
 
-	function cleanHost(raw: string): string {
-		return raw
-			.trim()
-			.toLowerCase()
-			.replace(/^https?:\/\//, '')
-			.replace(/\/.*$/, '')
-			.replace(/:\d+$/, '');
-	}
-
-	function isLoopbackHost(host: string): boolean {
-		return (
-			host === 'localhost' ||
-			host.endsWith('.localhost') ||
-			host.endsWith('.local') ||
-			host === '127.0.0.1' ||
-			host === '::1'
-		);
-	}
-
 	// Reset stale verification output whenever the user edits the hostname or switches domain.
 	let lastTrackedKey = '';
 	$effect(() => {
-		const key = `${domainId || ''}:${cleanHost(hostname)}`;
+		const key = `${domainId || ''}:${cleanHostname(hostname)}`;
 		if (key !== lastTrackedKey) {
 			lastTrackedKey = key;
 			untrack(() => {
@@ -51,7 +33,7 @@
 		}
 	});
 
-	const normalizedHost = $derived(cleanHost(hostname));
+	const normalizedHost = $derived(cleanHostname(hostname));
 	const localHost = $derived(normalizedHost !== '' && isLoopbackHost(normalizedHost));
 
 	const effectiveStatus = $derived.by(() => {

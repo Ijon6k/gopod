@@ -13,6 +13,7 @@
 		useKumoToastManager
 	} from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
+	import { getDomainUrl as buildDomainUrl } from '$lib/utils/domain';
 	import {
 		Globe,
 		Lock,
@@ -43,28 +44,7 @@
 	let revalidatingIds = $state<Set<string>>(new Set());
 
 	function getDomainUrl(d: Domain): string {
-		const host = d.hostname
-			.trim()
-			.replace(/^https?:\/\//, '')
-			.replace(/:\d+$/, '');
-		const path = d.pathPrefix && d.pathPrefix !== '/' ? d.pathPrefix : '';
-		const isLocal =
-			host.endsWith('.localhost') ||
-			host.endsWith('.local') ||
-			host.includes('127.0.0.1') ||
-			host === 'localhost';
-		if (isLocal) {
-			const port = d.tls
-				? caddyHttpsPort !== 443
-					? `:${caddyHttpsPort}`
-					: ''
-				: caddyHttpPort !== 80
-					? `:${caddyHttpPort}`
-					: '';
-			const proto = d.tls ? 'https' : 'http';
-			return `${proto}://${host}${port}${path}`;
-		}
-		return `${d.tls ? 'https' : 'http'}://${host}${path}`;
+		return buildDomainUrl(d, caddyHttpPort, caddyHttpsPort, true);
 	}
 
 	async function handleRevalidate(domainId: string) {

@@ -13,6 +13,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/ijon6k/gopod/internal/podman"
+	"github.com/ijon6k/gopod/internal/quadlet"
 )
 
 // quadletIdentPattern accepts the base of a systemd unit name: alphanumeric
@@ -107,8 +108,8 @@ func quadletSearchDirs() []string {
 	if envDir := os.Getenv("QUADLET_DIR"); envDir != "" {
 		dirs = append(dirs, envDir)
 	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		dirs = append(dirs, filepath.Join(home, ".config", "containers", "systemd"))
+	if userDir := quadlet.DefaultUserDir(); userDir != "" {
+		dirs = append(dirs, userDir)
 	}
 	dirs = append(dirs, "/etc/containers/systemd")
 	dirs = append(dirs, "./data/quadlets")

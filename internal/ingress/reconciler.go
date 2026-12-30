@@ -536,6 +536,15 @@ func (r *Reconciler) buildDomainRoute(d Domain) (domainRoute, error) {
 					podHost = canonicalPodHost(targetSvc.PodID)
 				}
 				upstreamHost = podHost
+			} else if targetSvc.Type == "quadlet" && d.TargetContainer != "" {
+				// Multi-container Quadlet stacks name member containers
+				// "<serviceID>-<member>" so two stacks never collide on short
+				// aliases like "caddy", "admin", or "web" on gopod-net.
+				shortTarget := strings.TrimSpace(d.TargetContainer)
+				prefix := strings.TrimSpace(targetSvc.ID) + "-"
+				if targetSvc.ID != "" && !strings.HasPrefix(shortTarget, prefix) {
+					upstreamHost = prefix + shortTarget
+				}
 			}
 		}
 	}

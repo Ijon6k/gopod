@@ -161,6 +161,10 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 					fmt.Fprintf(&cExtras, "Pod=%s.pod\n", podName)
 				} else {
 					fmt.Fprintf(&cExtras, "Network=%s.network\n", svcPrefix)
+					// Also attach to the shared GOPOD ingress network so reverse-proxy
+					// domains can dial this member directly by its unique ContainerName
+					// (<svcPrefix>-<service>) without exposing extra host ports.
+					cExtras.WriteString("Network=gopod-net\n")
 					if alias := SanitizeQuadletSlug(svc.ServiceName); alias != "" {
 						fmt.Fprintf(&cExtras, "NetworkAlias=%s\n", alias)
 					}

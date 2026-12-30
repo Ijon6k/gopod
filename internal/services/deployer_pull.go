@@ -43,6 +43,93 @@ func registryHost(raw string) string {
 	return raw
 }
 
+// writeRegistriesAuthFile builds a temporary 0600 Podman auth file for the
+// service's selected registry (or, for multi-image compose stacks without an
+// explicit RegistryID, every configured registry whose host appears in
+// composeYAML). It returns the file path, the matched registry hosts, and a
+// cleanup callback.
+func (d *Deployer) writeRegistriesAuthFile(ctx context.Context, s Service, composeYAML string) (string, []string, func(), error) {
+	noop := func() {}
+	if d.registryProvider == nil {
+		return "", nil, noop, nil
+	}
+
+	var regs []*credentials.ContainerRegistry
+	if reg := d.resolveRegistry(ctx, s); reg != nil {
+		regs = append(regs, reg)
+	} else if composeYAML != "" {
+		if lister, ok := d.registryProvider.(interface {
+			ListRegistries(context.Context) ([]credentials.ContainerRegistry, error)
+		}); ok {
+			if list, err := lister.ListRegistries(ctx); err == nil {
+				lowerYAML := strings.ToLower(composeYAML)
+				for _, item := range list {
+					host := strings.ToLower(registryHost(item.URL))
+					if host == "" || !strings.Contains(lowerYAML, host) {
+						continue
+					}
+					if full, err := d.registryProvider.GetRegistry(ctx, item.ID); err == nil && full != nil && full.Username != "" && full.Token != "" {
+						regs = append(regs, full)
+					}
+				}
+			}
+		}
+	}
+
+	if len(regs) == 0 {
+		return "", nil, noop, nil
+	}
+
+	auths := make(map[string]any, len(regs))
+	var hosts []string
+	seen := make(map[string]bool, len(regs))
+	for _, reg := range regs {
+		host := registryHost(reg.URL)
+		auth := base64.StdEncoding.EncodeToString([]byte(reg.Username + ":" + reg.Token))
+		auths[host] = map[string]string{"auth": auth}
+		if !seen[host] {
+			seen[host] = true
+			hosts = append(hosts, host)
+		}
+	}
+
+	raw, err := json.Marshal(map[string]any{"auths": auths})
+	if err != nil {
+		return "", nil, noop, fmt.Errorf("encode auth file: %w", err)
+	}
+
+	base := d.dataDir
+	if base == "" {
+		base = os.TempDir()
+	}
+	authDir := filepath.Join(base, "auth")
+	if err := os.MkdirAll(authDir, 0700); err != nil {
+		return "", nil, noop, fmt.Errorf("create auth dir: %w", err)
+	}
+	f, err := os.CreateTemp(authDir, "registry-*.json")
+	if err != nil {
+		return "", nil, noop, fmt.Errorf("create auth file: %w", err)
+	}
+	path := f.Name()
+	cleanup := func() { _ = os.Remove(path) }
+
+	if err := f.Chmod(0600); err != nil {
+		_ = f.Close()
+		cleanup()
+		return "", nil, noop, fmt.Errorf("chmod auth file: %w", err)
+	}
+	if _, err := f.Write(raw); err != nil {
+		_ = f.Close()
+		cleanup()
+		return "", nil, noop, fmt.Errorf("write auth file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		cleanup()
+		return "", nil, noop, fmt.Errorf("close auth file: %w", err)
+	}
+	return path, hosts, cleanup, nil
+}
+
 // writeRegistryAuthFile writes a temporary podman auth file for the registry
 // and returns its path plus a cleanup func. The file is mode 0600 and lives in
 // the data directory so the credentials used for a pull never appear in the

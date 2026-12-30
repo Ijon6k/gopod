@@ -365,6 +365,13 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	cmd := exec.CommandContext(ctx, runner, args...)
 	cmd.Dir = workingDir
 	d.setupCmdEnv(cmd)
+	if authFile, hosts, cleanupAuth, authErr := d.writeRegistriesAuthFile(ctx, s, content); authErr != nil {
+		logLine(fmt.Sprintf("⚠️ Could not prepare registry auth file: %v", authErr))
+	} else if authFile != "" {
+		defer cleanupAuth()
+		cmd.Env = append(cmd.Env, "REGISTRY_AUTH_FILE="+authFile)
+		logLine(fmt.Sprintf("🔐 Using registry credentials for: %s", strings.Join(hosts, ", ")))
+	}
 	for _, env := range s.EnvVars {
 		if env.Key != "" && !strings.HasPrefix(env.Key, "#") {
 			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", env.Key, env.Value))

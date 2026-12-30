@@ -69,5 +69,7 @@ export { default as TerminalView } from './TerminalView.svelte';
 // Helper layout & utilities
 export { default as SectionCard } from './SectionCard.svelte';
 export { default as CopyButton } from './CopyButton.svelte';
+export { default as PasswordInput } from './PasswordInput.svelte';
+export { default as CronScheduleInput } from './CronScheduleInput.svelte';
 export { default as Kbd } from './Kbd.svelte';
 export { default as DatabaseIcon } from './DatabaseIcon.svelte';

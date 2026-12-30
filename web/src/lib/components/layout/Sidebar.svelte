@@ -5,6 +5,7 @@
 	import { goto } from '$app/navigation';
 	import { dataStore } from '$lib/stores/data.svelte';
 	import { authStore } from '$lib/stores/auth.svelte';
+	import { ui } from '$lib/stores/ui.svelte';
 	import { api } from '$lib/api';
 	import { engineLabel } from '$lib/utils/engine';
 	import { cn } from '$lib/utils/cn';
@@ -22,7 +23,9 @@
 		SignOut,
 		CaretDown,
 		UsersThree,
-		Laptop
+		Laptop,
+		Sun,
+		Moon
 	} from 'phosphor-svelte';
 
 	// Engine identity drives naming: "Podman" on podman hosts, "Docker" on
@@ -321,6 +324,19 @@
 				</DropdownMenu.Item>
 				<DropdownMenu.Item onclick={() => goto('/settings?tab=security')} icon={Laptop}>
 					<span class="text-xs">Active Sessions</span>
+				</DropdownMenu.Item>
+				<DropdownMenu.Item
+					onclick={() => ui.toggleTheme()}
+					icon={ui.theme === 'dark' ? Sun : Moon}
+				>
+					<div class="flex w-full items-center justify-between gap-2">
+						<span class="text-xs">Theme</span>
+						<span
+							class="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-tertiary)] capitalize"
+						>
+							{ui.theme}
+						</span>
+					</div>
 				</DropdownMenu.Item>
 				<DropdownMenu.Separator />
 				<DropdownMenu.Item

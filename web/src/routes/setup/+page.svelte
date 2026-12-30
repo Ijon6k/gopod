@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { LayerCard, Input, Button, Banner } from 'kumo-svelte';
+	import { PasswordInput } from '$lib/components/ui';
 	import { CircleNotch, WarningCircle } from 'phosphor-svelte';
 
 	import { setupSchema } from '$lib/schemas';
@@ -94,9 +95,8 @@
 				class="w-full text-sm"
 			/>
 
-			<Input
+			<PasswordInput
 				id="setup-password"
-				type="password"
 				label="Password"
 				description="At least 8 characters."
 				bind:value={password}
@@ -105,9 +105,8 @@
 				class="w-full text-sm"
 			/>
 
-			<Input
+			<PasswordInput
 				id="setup-confirm-password"
-				type="password"
 				label="Confirm password"
 				bind:value={confirmPassword}
 				required

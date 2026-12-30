@@ -66,18 +66,18 @@ func (d *Deployer) awaitReplacementReady(ctx context.Context, containerName stri
 			if st.HasHealth {
 				switch st.HealthStatus {
 				case "healthy":
-					logLine(fmt.Sprintf("💚 Replacement container '%s' passed HEALTHCHECK.", containerName))
+					logLine(fmt.Sprintf("[OK] Replacement container '%s' passed HEALTHCHECK.", containerName))
 					return nil
 				case "unhealthy":
 					return fmt.Errorf("replacement container '%s' reported HEALTHCHECK unhealthy", containerName)
 				default:
 					if !loggedHealthWait {
-						logLine(fmt.Sprintf("🩺 Waiting for replacement container '%s' HEALTHCHECK...", containerName))
+						logLine(fmt.Sprintf("[INFO] Waiting for replacement container '%s' HEALTHCHECK...", containerName))
 						loggedHealthWait = true
 					}
 				}
 			} else if st.Running && time.Since(start) >= grace {
-				logLine(fmt.Sprintf("✅ Replacement container '%s' stabilized (running).", containerName))
+				logLine(fmt.Sprintf("[OK] Replacement container '%s' stabilized (running).", containerName))
 				return nil
 			}
 			if time.Now().After(deadline) {
@@ -97,7 +97,7 @@ func (d *Deployer) rollbackFailedReplacement(ctx context.Context, plan container
 	if plan.mode != redeployStartFirst || plan.runName == "" {
 		return
 	}
-	logLine(fmt.Sprintf("🛡️ Keeping healthy predecessor '%s' active and removing failed replacement '%s'.", plan.predecessorID, plan.runName))
+	logLine(fmt.Sprintf("[INFO] Keeping healthy predecessor '%s' active and removing failed replacement '%s'.", plan.predecessorID, plan.runName))
 	if d.podmanClient != nil {
 		cleanCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Domain, Server } from '$lib/types';
 	import {
 		LayerCard,
@@ -103,12 +104,9 @@
 	}
 
 	async function copyIp() {
-		try {
-			await navigator.clipboard.writeText(server.ip);
+		if (await copyToClipboard(server.ip)) {
 			copiedIp = true;
 			setTimeout(() => (copiedIp = false), 2000);
-		} catch {
-			// Clipboard API fallback
 		}
 	}
 </script>

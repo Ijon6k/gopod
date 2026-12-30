@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { Button, TablePagination } from '$lib/components/ui';
 	import {
 		LayerCard,
@@ -41,7 +42,7 @@
 	}
 
 	function handleCopyUri(uri: string, id: string) {
-		navigator.clipboard.writeText(uri);
+		void copyToClipboard(uri);
 		copiedId = id;
 		setTimeout(() => {
 			if (copiedId === id) copiedId = null;

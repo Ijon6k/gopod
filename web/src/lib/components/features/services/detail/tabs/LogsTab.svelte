@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Service, Container } from '$lib/types';
 	import { SearchInput, Select, Button } from '$lib/components/ui';
 	import { dataStore } from '$lib/data';
@@ -190,28 +191,11 @@
 	async function handleCopy() {
 		const cleanText = stripAnsi(rawLogsText);
 		if (!cleanText) return;
-		// "Copied!" must only show on a true success. navigator.clipboard is
-		// unavailable on insecure origins, so fall back to the legacy path.
-		try {
-			await navigator.clipboard.writeText(cleanText);
+		if (await copyToClipboard(cleanText)) {
 			copyFeedback = true;
-		} catch {
-			const helper = document.createElement('textarea');
-			helper.value = cleanText;
-			helper.style.position = 'fixed';
-			helper.style.opacity = '0';
-			document.body.appendChild(helper);
-			helper.select();
-			try {
-				if (document.execCommand('copy')) copyFeedback = true;
-				else console.error('Failed to copy logs to clipboard');
-			} catch {
-				console.error('Failed to copy logs to clipboard');
-			}
-			document.body.removeChild(helper);
-		}
-		if (copyFeedback) {
 			setTimeout(() => (copyFeedback = false), 2000);
+		} else {
+			console.error('Failed to copy logs to clipboard');
 		}
 	}
 

@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { LayerCard, Input, Button, Banner } from 'kumo-svelte';
+	import { PasswordInput } from '$lib/components/ui';
 	import { CircleNotch, WarningCircle } from 'phosphor-svelte';
 
 	import { loginSchema } from '$lib/schemas';
@@ -71,9 +72,8 @@
 				class="w-full text-sm"
 			/>
 
-			<Input
+			<PasswordInput
 				id="login-password"
-				type="password"
 				label="Password"
 				bind:value={password}
 				required

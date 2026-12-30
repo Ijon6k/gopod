@@ -93,7 +93,7 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 
 	if s.deployer != nil {
 		if s.logManager != nil {
-			s.logManager.LogLine(groupDepID, fmt.Sprintf("🔗 Group-into-pod: service '%s' resolved target pod '%s' (requested %q, ports %v).", svc.Name, cleanPodName, podName, podPorts))
+			s.logManager.LogLine(groupDepID, fmt.Sprintf("[INFO] Group-into-pod: service '%s' resolved target pod '%s' (requested %q, ports %v).", svc.Name, cleanPodName, podName, podPorts))
 		}
 		if _, depErr := s.deployer.DeployService(ctx, *svc, groupDepID, "group-pod"); depErr != nil {
 			svc.InPod, svc.PodID, svc.RuntimeTarget = origInPod, origPodID, origTarget
@@ -176,7 +176,7 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 			}
 		}
 		if s.logManager != nil {
-			s.logManager.LogLine(ungroupDepID, fmt.Sprintf("🔗 Ungroup-from-pod: service '%s' detached to standalone; redeploying outside pod.", svc.Name))
+			s.logManager.LogLine(ungroupDepID, fmt.Sprintf("[INFO] Ungroup-from-pod: service '%s' detached to standalone; redeploying outside pod.", svc.Name))
 		}
 		log.Printf("[UngroupPod] Service '%s' detached from pod; redeploying as standalone...", svc.Name)
 		if _, depErr := s.deployer.DeployService(ctx, *svc, ungroupDepID, "ungroup-pod"); depErr != nil {

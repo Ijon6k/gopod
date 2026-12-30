@@ -1,8 +1,15 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { PageHeader, StatusBadge, Tabs, ConfirmDialog, Banner } from '$lib/components/ui';
-	import { Button } from '$lib/components/ui';
+	import {
+		StatusBadge,
+		Tabs,
+		ConfirmDialog,
+		Banner,
+		Button,
+		SearchInput,
+		Select
+	} from '$lib/components/ui';
 	import {
 		getProjectById,
 		getProjectServices,
@@ -17,7 +24,15 @@
 		ProjectDeploymentsTab
 	} from '$lib/components/features/projects';
 	import type { WorkloadChoice } from '$lib/components/features/services/create/WorkloadTypeSelector.svelte';
-	import { Plus, SpinnerGap, Trash, WarningCircle } from 'phosphor-svelte';
+	import {
+		Plus,
+		SpinnerGap,
+		Trash,
+		WarningCircle,
+		SquaresFour,
+		List,
+		ShareNetwork
+	} from 'phosphor-svelte';
 	import type { Project } from '$lib/types';
 	import { untrack } from 'svelte';
 	import { api } from '$lib/api';
@@ -91,11 +106,22 @@
 	});
 
 	let activeTab = $state<'services' | 'backups' | 'deployments'>('services');
+	let searchQuery = $state('');
+	let selectedCategory = $state<'all' | 'application' | 'quadlet' | 'compose' | 'database'>('all');
+	let viewMode = $state<'cards' | 'table' | 'topology'>('cards');
 	let projectTabs = $derived([
 		{ id: 'services', label: `Services (${services.length})` },
 		{ id: 'backups', label: 'Volumes & Backups' },
 		{ id: 'deployments', label: `Deployments (${projectDeployments.length})` }
 	]);
+
+	const categoryFilterOptions = [
+		{ label: 'All types', value: 'all' },
+		{ label: 'Applications', value: 'application' },
+		{ label: 'Compose & Stacks', value: 'compose' },
+		{ label: 'Quadlet', value: 'quadlet' },
+		{ label: 'Databases', value: 'database' }
+	];
 
 	let isCreateModalOpen = $state(false);
 	let isDeleteProjectOpen = $state(false);
@@ -117,38 +143,43 @@
 		<span class="text-xs">Loading project…</span>
 	</div>
 {:else if project}
-	<div class="flex w-full flex-col gap-8">
-		<!-- Project Identity Header -->
-		<PageHeader title={project.name} subtitle={project.description}>
-			{#snippet meta()}
-				<div class="flex items-center gap-3">
-					<StatusBadge status={project.status} size="sm" />
-					<span class="text-xs text-[var(--text-tertiary)]">
-						{services.length}
-						{services.length === 1 ? 'service' : 'services'} · {projectDomains.length}
-						{projectDomains.length === 1 ? 'domain' : 'domains'}
-					</span>
-				</div>
-			{/snippet}
-			{#snippet actions()}
-				<div class="flex items-center gap-2">
-					<button
-						type="button"
-						onclick={() => (isDeleteProjectOpen = true)}
-						class="cursor-pointer rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-2 text-[var(--text-tertiary)] transition-colors hover:border-[var(--status-red-muted)] hover:bg-[var(--status-red-muted)] hover:text-[var(--status-red)]"
-						title="Delete project"
-						aria-label="Delete project"
-					>
-						<Trash size={15} />
-					</button>
-					{#if activeTab === 'services'}
-						<Button variant="primary" size="sm" onclick={() => handleCreateService('application')}>
-							<Plus size={13} /> New service
-						</Button>
-					{/if}
-				</div>
-			{/snippet}
-		</PageHeader>
+	<div class="flex w-full flex-col gap-4">
+		<!-- Compact Project Header -->
+		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+			<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+				<h1 class="m-0 truncate text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+					{project.name}
+				</h1>
+				<StatusBadge status={project.status} size="sm" />
+				<span class="text-xs text-[var(--text-tertiary)]">
+					{services.length}
+					{services.length === 1 ? 'service' : 'services'} · {projectDomains.length}
+					{projectDomains.length === 1 ? 'domain' : 'domains'}
+				</span>
+			</div>
+
+			<div class="flex flex-wrap items-center gap-2">
+				{#if activeTab === 'services'}
+					<SearchInput
+						bind:value={searchQuery}
+						placeholder="Search services…"
+						class="w-44 text-xs sm:w-52"
+					/>
+					<Button variant="primary" size="sm" onclick={() => handleCreateService('application')}>
+						<Plus size={13} /> New service
+					</Button>
+				{/if}
+				<button
+					type="button"
+					onclick={() => (isDeleteProjectOpen = true)}
+					class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-tertiary)] transition-colors hover:border-[var(--status-red-muted)] hover:bg-[var(--status-red-muted)] hover:text-[var(--status-red)]"
+					title="Delete project"
+					aria-label="Delete project"
+				>
+					<Trash size={14} />
+				</button>
+			</div>
+		</div>
 
 		<!-- Clean, Modular Confirm Dialog for Project Deletion -->
 		<ConfirmDialog
@@ -184,8 +215,79 @@
 			{/if}
 		</ConfirmDialog>
 
-		<!-- Project Tabs -->
-		<Tabs tabs={projectTabs} bind:active={activeTab} />
+		<!-- Consolidated Tabs + Service Filter + View Switcher Row -->
+		<div
+			class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-0"
+		>
+			<div class="min-w-0 flex-1 [&>*]:border-b-0">
+				<Tabs tabs={projectTabs} bind:active={activeTab} />
+			</div>
+
+			{#if activeTab === 'services'}
+				<div class="flex items-center gap-2 pb-1.5">
+					<Select
+						value={selectedCategory}
+						onValueChange={(val) => {
+							if (
+								val === 'all' ||
+								val === 'application' ||
+								val === 'quadlet' ||
+								val === 'compose' ||
+								val === 'database'
+							) {
+								selectedCategory = val;
+							}
+						}}
+						options={categoryFilterOptions}
+						size="sm"
+						class="w-36 text-xs"
+					/>
+
+					{#if services.length > 0}
+						<div
+							class="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-shell)] p-0.5"
+						>
+							<button
+								type="button"
+								onclick={() => (viewMode = 'cards')}
+								class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
+								'cards'
+									? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
+									: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+								title="Grid view"
+								aria-label="Grid view"
+							>
+								<SquaresFour size={14} />
+							</button>
+							<button
+								type="button"
+								onclick={() => (viewMode = 'table')}
+								class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
+								'table'
+									? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
+									: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+								title="List view"
+								aria-label="List view"
+							>
+								<List size={14} />
+							</button>
+							<button
+								type="button"
+								onclick={() => (viewMode = 'topology')}
+								class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
+								'topology'
+									? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
+									: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+								title="Topology view"
+								aria-label="Topology view"
+							>
+								<ShareNetwork size={14} />
+							</button>
+						</div>
+					{/if}
+				</div>
+			{/if}
+		</div>
 
 		{#if activeTab === 'services'}
 			<!-- Services Inventory -->
@@ -193,11 +295,14 @@
 				{project}
 				{services}
 				{projectDomains}
+				{searchQuery}
+				{selectedCategory}
+				{viewMode}
 				oncreateService={handleCreateService}
 			/>
 
-			<!-- Recent Deployments Preview -->
-			{#if projectDeployments.length > 0}
+			<!-- Recent Deployments Preview (hidden in Topology mode for full canvas focus) -->
+			{#if projectDeployments.length > 0 && viewMode !== 'topology'}
 				<ProjectDeploymentsTab
 					{project}
 					deployments={projectDeployments}

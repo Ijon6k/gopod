@@ -79,7 +79,7 @@ func Open(customPath string) (*DB, error) {
 		log.Printf("[WARN] Seeding initial data failed: %v", err)
 	}
 
-	log.Printf("✅ SQLite database ready at: %s (WAL mode)", dbPath)
+	log.Printf("[OK] SQLite database ready at: %s (WAL mode)", dbPath)
 	return database, nil
 }
 

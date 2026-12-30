@@ -8,8 +8,21 @@
 	import { api } from '$lib/api';
 	import { createPoller } from '$lib/utils/poller';
 	import { getDeploymentSteps, getDeploymentLogs } from '$lib/utils/deploymentLogs';
+	import { copyToClipboard } from '$lib/utils/clipboard';
+	import { parseLogLine, extractDiagnostics } from '$lib/utils/logParser';
 	import { dataStore } from '$lib/stores/data.svelte';
-	import { Copy, Check, DownloadSimple, CaretDown } from 'phosphor-svelte';
+	import {
+		Copy,
+		Check,
+		DownloadSimple,
+		CaretDown,
+		XCircle,
+		Warning,
+		CheckCircle,
+		ArrowRight,
+		Lightbulb,
+		Info
+	} from 'phosphor-svelte';
 
 	interface Props {
 		deployment: Deployment | null;
@@ -20,6 +33,7 @@
 	let { deployment, open = $bindable(false), onclose }: Props = $props();
 
 	let searchQuery = $state('');
+	let levelFilter = $state<'all' | 'error' | 'warn'>('all');
 	let autoScroll = $state(true);
 	let copiedLogs = $state(false);
 	let logContainer = $state<HTMLDivElement | null>(null);
@@ -72,10 +86,25 @@
 		return source.map(sanitizeLogLine);
 	});
 
+	let parsedLogs = $derived(logs.map(parseLogLine));
+
+	let errorCount = $derived(parsedLogs.filter((l) => l.level === 'error').length);
+	let warnCount = $derived(parsedLogs.filter((l) => l.level === 'warn').length);
+
+	let diagnostics = $derived(
+		activeDep ? extractDiagnostics(logs, activeDep.status === 'failed') : []
+	);
+
 	let filteredLogs = $derived.by(() => {
-		if (!searchQuery.trim()) return logs;
 		const q = searchQuery.toLowerCase().trim();
-		return logs.filter((l) => l.toLowerCase().includes(q));
+		return parsedLogs.filter((entry) => {
+			if (levelFilter === 'error' && entry.level !== 'error') return false;
+			if (levelFilter === 'warn' && entry.level !== 'warn') return false;
+			if (q && !entry.raw.toLowerCase().includes(q) && !entry.message.toLowerCase().includes(q)) {
+				return false;
+			}
+			return true;
+		});
 	});
 
 	// A content-keyed dedup against the stored log was wrong: the backend
@@ -247,15 +276,15 @@
 
 	async function copyAllLogs() {
 		if (!logs.length) return;
-		try {
-			await navigator.clipboard.writeText(logs.join('\n'));
-			copiedLogs = true;
-			setTimeout(() => {
-				copiedLogs = false;
-			}, 1800);
-		} catch (err) {
-			console.error('Failed to copy logs', err);
+		const ok = await copyToClipboard(logs.join('\n'));
+		if (!ok) {
+			console.error('Failed to copy logs');
+			return;
 		}
+		copiedLogs = true;
+		setTimeout(() => {
+			copiedLogs = false;
+		}, 1800);
 	}
 
 	function downloadLogFile() {
@@ -281,7 +310,7 @@
 	>
 		<LayerDialog.Content
 			size="xl"
-			class="inset-0! flex h-dvh! max-h-dvh! min-h-0! w-full! max-w-none! flex-col overflow-hidden rounded-none! p-0! sm:inset-auto! sm:h-[85vh]! sm:max-h-[860px]! sm:min-h-[560px]! sm:max-w-4xl! sm:rounded-xl! sm:p-1.5! [&>div]:h-full [&>div]:min-h-0 [&>div]:flex-1 [&>div]:rounded-none sm:[&>div]:rounded-lg [&>div>[aria-hidden]]:hidden"
+			class="inset-0! flex h-dvh! max-h-dvh! min-h-0! w-full! max-w-none! flex-col overflow-hidden rounded-none! p-0! sm:inset-auto! sm:h-[88vh]! sm:max-h-[920px]! sm:min-h-[560px]! sm:w-[92vw]! sm:max-w-6xl! sm:rounded-xl! sm:p-1.5! [&>div]:h-full [&>div]:min-h-0 [&>div]:flex-1 [&>div]:rounded-none sm:[&>div]:rounded-lg [&>div>[aria-hidden]]:hidden"
 		>
 			{#if activeDep}
 				<!-- Top Modal Header (Padding-right reserved for Kumo's close X button) -->
@@ -377,13 +406,47 @@
 				<div
 					class="flex shrink-0 flex-col gap-2 border-b border-kumo-hairline bg-kumo-base px-4 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-2.5"
 				>
-					<!-- Search Filter -->
-					<div class="flex flex-1 items-center gap-2">
+					<!-- Search Filter + Level Filter Chips -->
+					<div class="flex flex-1 flex-wrap items-center gap-2">
 						<SearchInput
 							bind:value={searchQuery}
 							placeholder="Search deployment logs…"
-							class="w-full text-xs sm:text-sm"
+							class="min-w-[180px] flex-1 text-xs sm:text-sm"
 						/>
+						<div
+							class="flex shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 text-[11px]"
+						>
+							<button
+								type="button"
+								onclick={() => (levelFilter = 'all')}
+								class="cursor-pointer rounded px-2 py-1 font-medium transition-colors {levelFilter ===
+								'all'
+									? 'bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-xs'
+									: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+							>
+								All
+							</button>
+							<button
+								type="button"
+								onclick={() => (levelFilter = 'error')}
+								class="cursor-pointer rounded px-2 py-1 font-medium transition-colors {levelFilter ===
+								'error'
+									? 'bg-[var(--status-red-muted)] text-[var(--status-red)]'
+									: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+							>
+								Errors{errorCount > 0 ? ` (${errorCount})` : ''}
+							</button>
+							<button
+								type="button"
+								onclick={() => (levelFilter = 'warn')}
+								class="cursor-pointer rounded px-2 py-1 font-medium transition-colors {levelFilter ===
+								'warn'
+									? 'bg-[var(--status-amber-muted)] text-[var(--status-amber)]'
+									: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+							>
+								Warnings{warnCount > 0 ? ` (${warnCount})` : ''}
+							</button>
+						</div>
 					</div>
 
 					<!-- Actions: AutoScroll, Copy, Download -->
@@ -423,46 +486,103 @@
 					</div>
 				</div>
 
+				<!-- Troubleshooting Diagnostics Banner (Failed deployments only) -->
+				{#if activeDep.status === 'failed' && diagnostics.length > 0}
+					<div
+						class="shrink-0 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5 sm:px-5"
+					>
+						<div class="flex flex-col gap-2">
+							{#each diagnostics as diag (diag.title + diag.summary)}
+								<div
+									class="flex items-start gap-2.5 rounded-[var(--radius-sm)] border border-[var(--status-amber)]/30 bg-[var(--status-amber-muted)] px-3 py-2 text-xs"
+								>
+									<Lightbulb
+										size={15}
+										weight="duotone"
+										class="mt-0.5 shrink-0 text-[var(--status-amber)]"
+									/>
+									<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+										<span class="font-semibold text-[var(--text-primary)]">{diag.title}</span>
+										<span class="leading-relaxed text-[var(--text-secondary)]">
+											{diag.summary}{#if diag.action} {diag.action}{/if}
+										</span>
+									</div>
+								</div>
+							{/each}
+						</div>
+					</div>
+				{/if}
+
 				<!-- Terminal Logs Canvas -->
 				<div
 					bind:this={logContainer}
-					class="min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-[var(--bg-terminal)] p-3 font-mono text-xs leading-5 select-text selection:bg-[var(--accent)]/30 sm:p-4 sm:text-[13px]"
+					class="min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-[var(--bg-terminal)] p-3 font-[var(--font-mono)] text-xs leading-5 select-text selection:bg-[var(--accent)]/30 sm:p-4 sm:text-[12.5px]"
 				>
 					{#if filteredLogs.length === 0}
 						<div class="py-14 text-center font-sans text-sm text-kumo-subtle">
-							No log lines matching "{searchQuery}".
+							{#if searchQuery.trim()}
+								No log lines matching "{searchQuery}".
+							{:else if levelFilter !== 'all'}
+								No {levelFilter === 'error' ? 'error' : 'warning'} log lines in this deployment.
+							{:else}
+								No log lines captured yet.
+							{/if}
 						</div>
 					{:else}
 						<div class="flex flex-col">
-							{#each filteredLogs as line, idx}
-								{@const isErr =
-									line.includes('[error]') || line.includes('FAILED') || line.includes('SIGTERM')}
-								{@const isSuccess = line.includes('successfully') || line.includes('HTTP 200 OK')}
-								{@const isHealth = line.includes('[healthcheck]')}
-								{@const isPodman = line.includes('[podman]')}
-								{@const isSystemd = line.includes('[systemd]')}
+							{#each filteredLogs as entry, idx}
+								{@const rowTint =
+									entry.level === 'error'
+										? 'bg-[var(--status-red-muted)]/40 hover:bg-[var(--status-red-muted)]/60'
+										: entry.level === 'warn'
+											? 'bg-[var(--status-amber-muted)]/35 hover:bg-[var(--status-amber-muted)]/55'
+											: entry.level === 'hint'
+												? 'bg-[var(--accent-muted)]/40 hover:bg-[var(--accent-muted)]/60'
+												: 'hover:bg-[var(--bg-hover)]/40'}
+								{@const textColor =
+									entry.level === 'error'
+										? 'text-[var(--status-red)]'
+										: entry.level === 'warn'
+											? 'text-[var(--status-amber)]'
+											: entry.level === 'ok'
+												? 'text-[var(--status-green)]'
+												: entry.level === 'step'
+													? 'text-[var(--accent-text)]'
+													: entry.level === 'hint'
+														? 'text-[var(--text-primary)]'
+														: 'text-[var(--text-secondary)]'}
 								<div
-									class="group flex items-start gap-2.5 rounded px-1 py-0.5 transition-colors hover:bg-white/[0.03] sm:px-1.5"
+									class="group flex items-start gap-2 rounded px-1.5 py-0.5 transition-colors {rowTint}"
 								>
 									<span
-										class="min-w-[24px] text-right text-[11px] text-kumo-subtle/50 select-none group-hover:text-kumo-subtle sm:min-w-[28px] sm:text-xs"
+										class="min-w-[26px] shrink-0 text-right text-[11px] text-[var(--text-muted)] tabular-nums select-none group-hover:text-[var(--text-tertiary)] sm:min-w-[32px]"
 									>
 										{idx + 1}
 									</span>
-									<span
-										class="flex-1 break-all whitespace-pre-wrap {isErr
-											? 'text-[var(--status-red)]'
-											: isSuccess
-												? 'text-[var(--status-green)]'
-												: isHealth
-													? 'text-[var(--code-key)]'
-													: isPodman
-														? 'text-[var(--code-string)]'
-														: isSystemd
-															? 'text-[var(--code-section)]'
-															: 'text-kumo-default'}"
-									>
-										{line}
+									{#if entry.timestamp}
+										<span
+											class="shrink-0 text-[11px] text-[var(--text-muted)] tabular-nums select-none"
+										>
+											{entry.timestamp}
+										</span>
+									{/if}
+									<span class="mt-[3px] shrink-0" aria-hidden="true">
+										{#if entry.level === 'error'}
+											<XCircle size={13} weight="fill" class="text-[var(--status-red)]" />
+										{:else if entry.level === 'warn'}
+											<Warning size={13} weight="fill" class="text-[var(--status-amber)]" />
+										{:else if entry.level === 'ok'}
+											<CheckCircle size={13} weight="fill" class="text-[var(--status-green)]" />
+										{:else if entry.level === 'step'}
+											<ArrowRight size={13} weight="bold" class="text-[var(--accent-text)]" />
+										{:else if entry.level === 'hint'}
+											<Lightbulb size={13} weight="fill" class="text-[var(--status-amber)]" />
+										{:else}
+											<Info size={13} class="text-[var(--text-muted)]" />
+										{/if}
+									</span>
+									<span class="min-w-0 flex-1 break-words whitespace-pre-wrap {textColor}">
+										{entry.message}
 									</span>
 								</div>
 							{/each}

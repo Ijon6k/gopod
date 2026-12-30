@@ -409,7 +409,7 @@ func (r *Reconciler) reconcileLocked(ctx context.Context, domains []Domain) erro
 		}
 		newAdminURL := r.adminURL
 		r.mu.Unlock()
-		log.Printf("✅ Caddy ingress updated with %d domain rules via %s", validDomains, newAdminURL)
+		log.Printf("[OK] Caddy ingress updated with %d domain rules via %s", validDomains, newAdminURL)
 		reloaded = true
 		rejected = false
 		break

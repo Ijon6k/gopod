@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { onMount } from 'svelte';
 	import { Copy, Check } from 'phosphor-svelte';
 	import {
@@ -235,14 +236,11 @@
 	});
 
 	async function copyCode() {
-		try {
-			await navigator.clipboard.writeText(value || '');
+		if (await copyToClipboard(value || '')) {
 			copied = true;
 			setTimeout(() => {
 				copied = false;
 			}, 1800);
-		} catch (err) {
-			console.error('Failed to copy code', err);
 		}
 	}
 </script>

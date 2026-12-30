@@ -296,7 +296,7 @@ func (d *Deployer) cleanPreflightConflicts(ctx context.Context, s Service, logLi
 		}
 	}
 	if logLine != nil && len(candContainers) > 0 {
-		logLine(fmt.Sprintf("🧹 Pre-flight cleanup: reconciled %d candidate targets (%s)", len(candContainers), strings.Join(candContainers, ", ")))
+		logLine(fmt.Sprintf("[STEP] Pre-flight cleanup: reconciled %d candidate targets (%s)", len(candContainers), strings.Join(candContainers, ", ")))
 	}
 }
 
@@ -318,7 +318,7 @@ func (d *Deployer) PurgeServiceVolumes(ctx context.Context, s Service, logLine f
 			if err := d.podmanClient.DeleteVolume(ctx, v.Name, true); err == nil {
 				purged++
 				if logLine != nil {
-					logLine(fmt.Sprintf("🗑️ Purged volume '%s'", v.Name))
+					logLine(fmt.Sprintf("[INFO] Purged volume '%s'", v.Name))
 				}
 			}
 		}
@@ -331,7 +331,7 @@ func (d *Deployer) PurgeServiceVolumes(ctx context.Context, s Service, logLine f
 				if err := d.podmanClient.DeleteVolume(ctx, volName, true); err == nil {
 					purged++
 					if logLine != nil {
-						logLine(fmt.Sprintf("🗑️ Purged quadlet volume '%s'", volName))
+						logLine(fmt.Sprintf("[INFO] Purged quadlet volume '%s'", volName))
 					}
 				}
 			}
@@ -344,14 +344,14 @@ func (d *Deployer) PurgeServiceVolumes(ctx context.Context, s Service, logLine f
 				if err := d.podmanClient.DeleteVolume(ctx, src, true); err == nil {
 					purged++
 					if logLine != nil {
-						logLine(fmt.Sprintf("🗑️ Purged configured volume '%s'", src))
+						logLine(fmt.Sprintf("[INFO] Purged configured volume '%s'", src))
 					}
 				}
 			}
 		}
 	}
 	if logLine != nil && purged > 0 {
-		logLine(fmt.Sprintf("✨ Fresh volumes cleanup finished: %d volume(s) removed.", purged))
+		logLine(fmt.Sprintf("[INFO] Fresh volumes cleanup finished: %d volume(s) removed.", purged))
 	}
 }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Service, Domain } from '$lib/types';
-	import { Button, Input, Field, Select, Switch, LayerCard } from '$lib/components/ui';
+	import { Button, Input, PasswordInput, Field, Select, Switch, LayerCard } from '$lib/components/ui';
 	import DomainDnsValidation from '$lib/components/features/networking/DomainDnsValidation.svelte';
 	import type { DNSCheckResult } from '$lib/types';
 	import { dataStore } from '$lib/data';
@@ -514,9 +514,9 @@
 						<div class="flex flex-col gap-1.5 pt-1">
 							<div class="grid grid-cols-2 gap-3">
 								<Input bind:value={basicAuthUser} placeholder="Username" class="text-xs" />
-								<Input
-									type="password"
+								<PasswordInput
 									bind:value={basicAuthPass}
+									size="sm"
 									placeholder={editingDomain?.hasBasicAuth
 										? 'Leave blank to keep current'
 										: 'Password'}

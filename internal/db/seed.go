@@ -20,7 +20,7 @@ func (d *DB) seedIfEmpty() error {
 		return nil
 	}
 
-	log.Println("🌱 Seeding initial AeroChat project and services in SQLite...")
+	log.Println("[INFO] Seeding initial AeroChat project and services in SQLite...")
 
 	tx, err := d.BeginTx(context.Background(), nil)
 	if err != nil {

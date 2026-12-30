@@ -61,7 +61,7 @@ func (d *Deployer) deployKube(ctx context.Context, s Service, depID, trigger str
 
 	kubeDir := filepath.Join(d.dataDir, "kube", s.ProjectID, manifestName)
 	if err := os.MkdirAll(kubeDir, 0755); err != nil {
-		logLine(fmt.Sprintf("❌ Failed to create kube workspace directory: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Failed to create kube workspace directory: %v", err))
 		return nil, err
 	}
 
@@ -85,12 +85,12 @@ spec:
 	}
 
 	if err := os.WriteFile(kubeFile, []byte(content), 0600); err != nil {
-		logLine(fmt.Sprintf("❌ Failed to write Kubernetes manifest file: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Failed to write Kubernetes manifest file: %v", err))
 		return nil, err
 	}
 	_ = os.Chmod(kubeFile, 0600)
 
-	logLine(fmt.Sprintf("📄 Kubernetes manifest written to %s", kubeFile))
+	logLine(fmt.Sprintf("[INFO] Kubernetes manifest written to %s", kubeFile))
 
 	if d.podmanClient != nil {
 		_ = d.podmanClient.EnsureNetwork(ctx, "gopod-net")
@@ -102,7 +102,7 @@ spec:
 	}
 	args = append(args, kubeFile)
 
-	logLine(fmt.Sprintf("⏳ Executing: podman %s...", strings.Join(args, " ")))
+	logLine(fmt.Sprintf("[STEP] Executing: podman %s...", strings.Join(args, " ")))
 
 	cmd := exec.CommandContext(ctx, "podman", args...)
 	d.setupCmdEnv(cmd)
@@ -110,13 +110,13 @@ spec:
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
-		logLine(fmt.Sprintf("❌ podman play kube start failed: %v", err))
+		logLine(fmt.Sprintf("[ERROR] podman play kube start failed: %v", err))
 		return nil, err
 	}
 
 	errLines := d.streamPipes(stdout, stderr, logLine)
 	if err := cmd.Wait(); err != nil {
-		logLine(fmt.Sprintf("❌ podman play kube exited with error: %v", err))
+		logLine(fmt.Sprintf("[ERROR] podman play kube exited with error: %v", err))
 		return nil, err
 	}
 
@@ -135,11 +135,11 @@ spec:
 
 	if hasFatal {
 		errMsg := fmt.Sprintf("Kubernetes deployment failed: %s", sampleErr)
-		logLine(fmt.Sprintf("❌ %s", errMsg))
+		logLine(fmt.Sprintf("[ERROR] %s", errMsg))
 		return nil, errors.New(errMsg)
 	}
 
-	logLine("✅ Kubernetes manifest played successfully into Podman runtime.")
+	logLine("[OK] Kubernetes manifest played successfully into Podman runtime.")
 	return &DeployResult{
 		ContainerName: manifestName,
 		CommitHash:    "",

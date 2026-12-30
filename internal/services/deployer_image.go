@@ -73,19 +73,19 @@ func selectRedeployPlan(s Service, containers []podman.ContainerItem, desiredNam
 
 	if s.Type == "database" || (s.Advanced != nil && len(s.Advanced.Storage.Volumes) > 0) {
 		if logLine != nil {
-			logLine("🔁 Redeploy strategy: stop-then-create (service uses stateful database/volume locks).")
+			logLine("[STEP] Redeploy strategy: stop-then-create (service uses stateful database/volume locks).")
 		}
 		return plan
 	}
 	if s.HostPort > 0 && containerBindsHostPort(*predecessor, s.HostPort) {
 		if logLine != nil {
-			logLine(fmt.Sprintf("🔁 Redeploy strategy: stop-then-create (host port %d is currently bound by the previous container).", s.HostPort))
+			logLine(fmt.Sprintf("[STEP] Redeploy strategy: stop-then-create (host port %d is currently bound by the previous container).", s.HostPort))
 		}
 		return plan
 	}
 
 	if logLine != nil {
-		logLine("🟦 Redeploy strategy: start-first — replacement starts while the previous container keeps serving; it is removed only after the replacement is confirmed up.")
+		logLine("[INFO] Redeploy strategy: start-first — replacement starts while the previous container keeps serving; it is removed only after the replacement is confirmed up.")
 	}
 	plan.mode = redeployStartFirst
 	plan.predecessorID = predecessor.ID
@@ -132,7 +132,7 @@ func (d *Deployer) cleanPreflightForStartFirst(ctx context.Context, s Service, p
 		}
 	}
 	if logLine != nil {
-		logLine("🧹 Start-first preflight: reconciled unit ghosts; live predecessor kept serving.")
+		logLine("[STEP] Start-first preflight: reconciled unit ghosts; live predecessor kept serving.")
 	}
 }
 
@@ -142,7 +142,7 @@ func (d *Deployer) cleanPreflightForStartFirst(ctx context.Context, s Service, p
 // scripts) keep resolving. Returns the final container name.
 func (d *Deployer) retirePredecessor(ctx context.Context, predecessorID, canonicalName, replacementName string, logLine func(string)) string {
 	finalName := replacementName
-	logLine(fmt.Sprintf("🔄 Start-first: replacement is up — retiring previous container '%s'...", predecessorID))
+	logLine(fmt.Sprintf("[STEP] Start-first: replacement is up — retiring previous container '%s'...", predecessorID))
 	_ = d.podmanClient.StopContainer(ctx, predecessorID)
 	_ = d.podmanClient.DeleteContainer(ctx, predecessorID, true)
 	if canonicalName == "" || replacementName == "" || replacementName == canonicalName {
@@ -151,10 +151,10 @@ func (d *Deployer) retirePredecessor(ctx context.Context, predecessorID, canonic
 	cmdRename := exec.CommandContext(ctx, "podman", "rename", replacementName, canonicalName)
 	d.setupCmdEnv(cmdRename)
 	if _, err := cmdRename.CombinedOutput(); err != nil {
-		logLine(fmt.Sprintf("⚠️ Could not reclaim canonical container name '%s' (replacement keeps '%s'): %v", canonicalName, replacementName, err))
+		logLine(fmt.Sprintf("[WARN] Could not reclaim canonical container name '%s' (replacement keeps '%s'): %v", canonicalName, replacementName, err))
 	} else {
 		finalName = canonicalName
-		logLine(fmt.Sprintf("✏️ Reclaimed canonical container name '%s' for the replacement container.", canonicalName))
+		logLine(fmt.Sprintf("[INFO] Reclaimed canonical container name '%s' for the replacement container.", canonicalName))
 	}
 	return finalName
 }
@@ -181,15 +181,15 @@ func (d *Deployer) deployImage(ctx context.Context, s Service, depID, trigger st
 
 	shouldPull := !hasImage || trigger == "pull" || trigger == "force-pull" || trigger == "update" || trigger == "rebuild"
 	if shouldPull {
-		logLine(fmt.Sprintf("📦 Pulling container image '%s'...", imageToRun))
+		logLine(fmt.Sprintf("[STEP] Pulling container image '%s'...", imageToRun))
 		reg := d.resolveRegistry(ctx, s)
 		if reg != nil {
-			logLine(fmt.Sprintf("🔑 Authenticating with registry '%s' (%s)...", reg.Name, reg.Username))
+			logLine(fmt.Sprintf("[INFO] Authenticating with registry '%s' (%s)...", reg.Name, reg.Username))
 		}
 		// Pull failures are non-fatal: a locally cached image can still run.
 		_ = d.pullImage(ctx, imageToRun, reg, logLine)
 	} else {
-		logLine(fmt.Sprintf("⚡ Container image '%s' is cached locally. Reusing existing image.", imageToRun))
+		logLine(fmt.Sprintf("[INFO] Container image '%s' is cached locally. Reusing existing image.", imageToRun))
 	}
 
 	containerName := s.ID
@@ -275,11 +275,11 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 		devices = s.Advanced.Runtime.Devices
 		pidsLimit = s.Advanced.Resources.PIDsLimit
 		if swap, err := podman.NormalizeMemorySwap(s.Advanced.Resources.SwapLimit); err != nil {
-			logLine(fmt.Sprintf("⚠️ %v", err))
+			logLine(fmt.Sprintf("[WARN] %v", err))
 		} else {
 			memorySwap = swap
 			if memorySwap != "" && s.MemoryLimit == 0 && memorySwap != "-1" {
-				logLine("⚠️ Memory swap requested without a memory limit — podman bounds swap against the memory limit, so set a memory limit too.")
+				logLine("[WARN] Memory swap requested without a memory limit — podman bounds swap against the memory limit, so set a memory limit too.")
 			}
 		}
 		rawLabel := strings.TrimSpace(s.Advanced.Security.SELinuxLabel)
@@ -311,7 +311,7 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 				// a tenant volume on /proc, /sys, /dev or a runtime socket
 				// would hand the container everything the engine can do.
 				if err := ValidateVolumeMount(v.Source, v.Target); err != nil {
-					logLine(fmt.Sprintf("🛑 Volume '%s:%s' rejected: %v", v.Source, v.Target, err))
+					logLine(fmt.Sprintf("[WARN] Volume '%s:%s' rejected: %v", v.Source, v.Target, err))
 					return err
 				}
 				if v.Options != "" {
@@ -326,7 +326,7 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 		vols = append(vols, s.internalMounts...)
 	}
 
-	logLine(fmt.Sprintf("🚀 Starting container '%s' (image: %s)...", containerName, imageToRun))
+	logLine(fmt.Sprintf("[STEP] Starting container '%s' (image: %s)...", containerName, imageToRun))
 	if d.podmanClient != nil {
 		var targetPod string
 		var createdPodHere bool
@@ -342,19 +342,19 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 			} else {
 				targetPod = PodNameFor(rawPod)
 			}
-			logLine(fmt.Sprintf("🔗 Resolved target pod '%s' for service '%s' (inPod=%v runtimeTarget=%s rawPodID=%q).", targetPod, s.Name, s.InPod, s.RuntimeTarget, s.PodID))
+			logLine(fmt.Sprintf("[INFO] Resolved target pod '%s' for service '%s' (inPod=%v runtimeTarget=%s rawPodID=%q).", targetPod, s.Name, s.InPod, s.RuntimeTarget, s.PodID))
 		}
 
 		if targetPod != "" {
 			if existingPod, err := d.podmanClient.InspectPod(ctx, targetPod); err != nil {
-				logLine(fmt.Sprintf("📦 Auto-creating pod '%s' on network gopod-net...", targetPod))
+				logLine(fmt.Sprintf("[STEP] Auto-creating pod '%s' on network gopod-net...", targetPod))
 				var podPorts []string
 				if s.HostPort > 0 && s.Port > 0 {
 					podPorts = append(podPorts, servicePortBinding(s.HostIP, s.HostPort, s.Port))
 				} else if s.HostPort > 0 {
 					podPorts = append(podPorts, servicePortBinding(s.HostIP, s.HostPort, s.HostPort))
 				}
-				logLine(fmt.Sprintf("📦 Pod auto-create: name='%s' network=gopod-net ports=%v (service '%s').", targetPod, podPorts, s.Name))
+				logLine(fmt.Sprintf("[STEP] Pod auto-create: name='%s' network=gopod-net ports=%v (service '%s').", targetPod, podPorts, s.Name))
 				_, err := d.podmanClient.CreatePod(ctx, podman.CreatePodOptions{
 					Name:    targetPod,
 					Ports:   podPorts,
@@ -369,7 +369,7 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 							return fmt.Errorf("pod %q belongs to another project or is unmanaged", targetPod)
 						}
 					} else {
-						logLine(fmt.Sprintf("❌ Failed to create pod '%s': %v", targetPod, err))
+						logLine(fmt.Sprintf("[ERROR] Failed to create pod '%s': %v", targetPod, err))
 						emitEngineEventSafe(ctx, "error", "service", s.ID, s.ProjectID, "engine", "pod.autocreate_failed",
 							fmt.Sprintf("Pod auto-create '%s' failed: %v", targetPod, err), map[string]any{"pod": targetPod, "service": s.Name})
 						return fmt.Errorf("failed to create pod '%s': %w", targetPod, err)
@@ -386,7 +386,7 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 			} else if existingPod == nil || existingPod.Labels["io.gopod.project"] != s.ProjectID {
 				return fmt.Errorf("pod %q belongs to another project or is unmanaged", targetPod)
 			} else {
-				logLine(fmt.Sprintf("🔗 Target pod '%s' exists; joining it.", targetPod))
+				logLine(fmt.Sprintf("[INFO] Target pod '%s' exists; joining it.", targetPod))
 			}
 		}
 
@@ -403,7 +403,7 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 				"io.gopod.service": s.ID,
 				"io.gopod.project": s.ProjectID,
 			}); err != nil {
-				logLine(fmt.Sprintf("⚠️ Could not label named volume '%s': %v", src, err))
+				logLine(fmt.Sprintf("[WARN] Could not label named volume '%s': %v", src, err))
 			}
 		}
 
@@ -434,18 +434,18 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 			MemorySwap:    memorySwap,
 			SecurityOpt:   secOpts,
 		}
-		logLine(fmt.Sprintf("🧾 Equivalent: %s", sanitizedPodmanRunArgs(runOpts, SecretEnvKeySet(s))))
+		logLine(fmt.Sprintf("[INFO] Equivalent: %s", sanitizedPodmanRunArgs(runOpts, SecretEnvKeySet(s))))
 		_, err := d.podmanClient.RunContainer(ctx, runOpts)
 		if err != nil {
-			logLine(fmt.Sprintf("❌ Container run failed: %v", err))
+			logLine(fmt.Sprintf("[ERROR] Container run failed: %v", err))
 			// A pod that was auto-created just for this failed run would keep
 			// holding its host ports forever. Roll it back so the next deploy
 			// is not blocked with 'address already in use'.
 			if createdPodHere {
 				if delErr := d.podmanClient.DeletePod(ctx, targetPod, true); delErr != nil {
-					logLine(fmt.Sprintf("⚠️ Failed to roll back auto-created pod '%s': %v", targetPod, delErr))
+					logLine(fmt.Sprintf("[WARN] Failed to roll back auto-created pod '%s': %v", targetPod, delErr))
 				} else {
-					logLine(fmt.Sprintf("🧹 Rolled back auto-created pod '%s' after failed container start (port release).", targetPod))
+					logLine(fmt.Sprintf("[STEP] Rolled back auto-created pod '%s' after failed container start (port release).", targetPod))
 					emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "pod.rollback",
 						fmt.Sprintf("Rolled back auto-created pod '%s' after failed container start for '%s'", targetPod, s.Name),
 						map[string]any{"pod": targetPod, "service": s.Name, "container": containerName})
@@ -459,7 +459,7 @@ func (d *Deployer) runContainer(ctx context.Context, s Service, containerName, i
 		emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "container.run",
 			fmt.Sprintf("Container '%s' started (image %s, pod %q)", containerName, imageToRun, targetPod), map[string]any{"container": containerName, "image": imageToRun, "pod": targetPod})
 	}
-	logLine(fmt.Sprintf("✅ Container '%s' is up and healthy.", containerName))
+	logLine(fmt.Sprintf("[OK] Container '%s' is up and healthy.", containerName))
 	return nil
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ijon6k/gopod/internal/activity"
+	"github.com/ijon6k/gopod/internal/deploylog"
 	"github.com/ijon6k/gopod/pkg/crypto"
 )
 
@@ -115,7 +116,7 @@ func (s *WorkloadService) StartDeploy(ctx context.Context, serviceID, trigger st
 				}
 				*svc = snapSvc
 				_ = s.repo.Update(ctx, *svc)
-				rollbackSnapshotNote = fmt.Sprintf("⏪ Rollback: Restored configuration snapshot from Deployment #%d (%s)", oldDep.Number, oldDep.ID)
+				rollbackSnapshotNote = fmt.Sprintf("[STEP] Rollback: Restored configuration snapshot from Deployment #%d (%s)", oldDep.Number, oldDep.ID)
 			}
 		}
 	}
@@ -183,16 +184,16 @@ func (s *WorkloadService) StartDeploy(ctx context.Context, serviceID, trigger st
 	}
 
 	if s.logManager != nil {
-		s.logManager.LogLine(depRecord.ID, fmt.Sprintf("🚀 [Deployment #%d] Initializing rollout for service '%s' (Trigger: %s)...", nextNumber, svc.Name, trigger))
+		s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[STEP] [Deployment #%d] Initializing rollout for service '%s' (Trigger: %s)...", nextNumber, svc.Name, trigger))
 		if rollbackSnapshotNote != "" {
 			s.logManager.LogLine(depRecord.ID, rollbackSnapshotNote)
 		}
-		s.logManager.LogLine(depRecord.ID, fmt.Sprintf("📋 Service Details: Type=%s, RuntimeTarget=%s, InPod=%v", svc.Type, svc.RuntimeTarget, svc.InPod))
+		s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[INFO] Service Details: Type=%s, RuntimeTarget=%s, InPod=%v", svc.Type, svc.RuntimeTarget, svc.InPod))
 		if svc.Image != "" {
-			s.logManager.LogLine(depRecord.ID, fmt.Sprintf("🎯 Target Image: %s", svc.Image))
+			s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[INFO] Target Image: %s", svc.Image))
 		}
 		if svc.GitRepo != "" {
-			s.logManager.LogLine(depRecord.ID, fmt.Sprintf("📦 Source Repository: %s (Branch: %s)", svc.GitRepo, svc.GitBranch))
+			s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[STEP] Source Repository: %s (Branch: %s)", svc.GitRepo, svc.GitBranch))
 		}
 	}
 
@@ -281,13 +282,13 @@ func (s *WorkloadService) Deploy(ctx context.Context, serviceID, trigger string)
 	_ = s.repo.CreateDeployment(ctx, depRecord)
 
 	if s.logManager != nil {
-		s.logManager.LogLine(depRecord.ID, fmt.Sprintf("🚀 [Deployment #%d] Initializing rollout for service '%s' (Trigger: %s)...", nextNumber, svc.Name, trigger))
-		s.logManager.LogLine(depRecord.ID, fmt.Sprintf("📋 Service Details: Type=%s, RuntimeTarget=%s, InPod=%v", svc.Type, svc.RuntimeTarget, svc.InPod))
+		s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[STEP] [Deployment #%d] Initializing rollout for service '%s' (Trigger: %s)...", nextNumber, svc.Name, trigger))
+		s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[INFO] Service Details: Type=%s, RuntimeTarget=%s, InPod=%v", svc.Type, svc.RuntimeTarget, svc.InPod))
 		if svc.Image != "" {
-			s.logManager.LogLine(depRecord.ID, fmt.Sprintf("🎯 Target Image: %s", svc.Image))
+			s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[INFO] Target Image: %s", svc.Image))
 		}
 		if svc.GitRepo != "" {
-			s.logManager.LogLine(depRecord.ID, fmt.Sprintf("📦 Source Repository: %s (Branch: %s)", svc.GitRepo, svc.GitBranch))
+			s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[STEP] Source Repository: %s (Branch: %s)", svc.GitRepo, svc.GitBranch))
 		}
 	}
 
@@ -432,9 +433,9 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 			}
 			if s.logManager != nil {
 				if len(members) == 0 {
-					s.logManager.LogLine(depRecord.ID, fmt.Sprintf("🔍 Pod member auto-recovery: no attached members found for pod '%s'.", expectedPod))
+					s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[INFO] Pod member auto-recovery: no attached members found for pod '%s'.", expectedPod))
 				} else {
-					s.logManager.LogLine(depRecord.ID, fmt.Sprintf("🔍 Pod member auto-recovery: %d member(s) attached to pod '%s':", len(members), expectedPod))
+					s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[INFO] Pod member auto-recovery: %d member(s) attached to pod '%s':", len(members), expectedPod))
 					for _, m := range members {
 						img := strings.TrimSpace(m.Image)
 						if img == "" {
@@ -448,7 +449,7 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 				memberDepID := fmt.Sprintf("member-sync-%d", time.Now().UnixNano())
 				if holder := s.tryAcquireDeploy(m.ID, memberDepID); holder != "" {
 					if s.logManager != nil {
-						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("⏭️ Member auto-recovery skipped for '%s': deploy %s in progress.", m.Name, holder))
+						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[INFO] Member auto-recovery skipped for '%s': deploy %s in progress.", m.Name, holder))
 					}
 					continue
 				}
@@ -460,7 +461,7 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 					_ = s.repo.Update(ctx, m)
 					log.Printf("[Deploy] Error redeploying member '%s': %v", m.Name, err)
 					if s.logManager != nil {
-						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("⚠️ Member auto-recovery: '%s' redeploy failed: %v", m.Name, err))
+						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[WARN] Member auto-recovery: '%s' redeploy failed: %v", m.Name, err))
 					}
 					activity.EmitEngineEvent(ctx, "warn", "service", m.ID, m.ProjectID, "engine", "pod.member_recovery_failed",
 						fmt.Sprintf("Member '%s' recovery into pod '%s' failed: %v", m.Name, expectedPod, err), map[string]any{"member": m.Name, "pod": expectedPod, "image": m.Image})
@@ -472,7 +473,7 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 					}
 					_ = s.repo.Update(ctx, m)
 					if s.logManager != nil {
-						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("✅ Member auto-recovery: '%s' redeployed into pod '%s'.", m.Name, expectedPod))
+						s.logManager.LogLine(depRecord.ID, fmt.Sprintf("[OK] Member auto-recovery: '%s' redeployed into pod '%s'.", m.Name, expectedPod))
 					}
 					activity.EmitEngineEvent(ctx, "info", "service", m.ID, m.ProjectID, "engine", "pod.member_recovery",
 						fmt.Sprintf("Member '%s' redeployed into pod '%s' (image %s)", m.Name, expectedPod, m.Image), map[string]any{"member": m.Name, "pod": expectedPod, "image": m.Image})
@@ -494,6 +495,17 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 	depRecord.Status = status
 	depRecord.Duration = duration
 	depRecord.FinishedAt = &finished
+
+	// If failed (never on healthy/cancelled rollouts), run deterministic failure
+	// diagnostics and append concise [HINT] guidance to the deployment log.
+	if status == "failed" && s.logManager != nil {
+		if rawLogs, readErr := s.logManager.GetLogs(depRecord.ID); readErr == nil && rawLogs != "" {
+			diags := deploylog.Diagnose(strings.Split(rawLogs, "\n"))
+			for _, hint := range deploylog.FormatHints(diags) {
+				s.logManager.LogLine(depRecord.ID, hint)
+			}
+		}
+	}
 
 	// If successful, take immutable snapshot of service configuration for rollback.
 	// Encrypt at rest so decrypted EnvVars/WebhookSecret are never stored plaintext in SQLite.
@@ -587,7 +599,7 @@ func (s *WorkloadService) CancelDeployment(ctx context.Context, depID string) (*
 	_ = s.repo.UpdateDeployment(ctx, *dep)
 
 	if s.logManager != nil {
-		s.logManager.LogLine(depID, "🛑 [gopod-engine] Deployment cancelled by operator.")
+		s.logManager.LogLine(depID, "[WARN] [gopod-engine] Deployment cancelled by operator.")
 	}
 
 	// Reconcile parent service runtime status
@@ -648,7 +660,7 @@ func (s *WorkloadService) CancelServiceDeployment(ctx context.Context, serviceID
 			d.FinishedAt = &now
 			_ = s.repo.UpdateDeployment(ctx, d)
 			if s.logManager != nil {
-				s.logManager.LogLine(d.ID, "🛑 [gopod-engine] Deployment cancelled by operator.")
+				s.logManager.LogLine(d.ID, "[WARN] [gopod-engine] Deployment cancelled by operator.")
 			}
 		}
 	}
@@ -763,7 +775,7 @@ func (s *WorkloadService) enqueueWebhookDeploy(svc *Service, sourceLabel string)
 		case s.webhookSlot() <- struct{}{}:
 			defer func() { <-s.webhookSlot() }()
 		default:
-			log.Printf("⏭️ Webhook deploy skipped for service '%s' (%s): webhook deploy limit (4 concurrent) reached", svc.Name, svc.ID)
+			log.Printf("[INFO] Webhook deploy skipped for service '%s' (%s): webhook deploy limit (4 concurrent) reached", svc.Name, svc.ID)
 			emitEngineEventSafe(context.Background(), "warn", "service", svc.ID, svc.ProjectID, "webhook", "deploy.webhook_busy",
 				fmt.Sprintf("Webhook deploy for service '%s' skipped: webhook deploy limit (4 concurrent) reached", svc.Name),
 				map[string]any{"service": svc.Name})
@@ -771,14 +783,14 @@ func (s *WorkloadService) enqueueWebhookDeploy(svc *Service, sourceLabel string)
 		}
 		bgCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
-		log.Printf("🔔 %s deploy triggered for service '%s' (%s)", sourceLabel, svc.Name, svc.ID)
+		log.Printf("[INFO] %s deploy triggered for service '%s' (%s)", sourceLabel, svc.Name, svc.ID)
 		activity.RecordActivity(context.Background(), sourceLabel, "service.webhook_deploy", "service", svc.ID, svc.ProjectID, svc.ID, "building",
 			fmt.Sprintf("Webhook deploy triggered for service '%s'", svc.Name), "")
 		_, err := s.Deploy(bgCtx, svc.ID, "webhook")
 		if err != nil {
-			log.Printf("❌ Webhook deploy failed for '%s': %v", svc.Name, err)
+			log.Printf("[ERROR] Webhook deploy failed for '%s': %v", svc.Name, err)
 		} else {
-			log.Printf("✅ Webhook deploy succeeded for '%s'", svc.Name)
+			log.Printf("[OK] Webhook deploy succeeded for '%s'", svc.Name)
 		}
 	}()
 }

@@ -12,6 +12,7 @@
 		ConfirmDialog,
 		DataTable,
 		Field,
+		PasswordInput,
 		Input,
 		Modal,
 		RowActionsMenu,
@@ -536,9 +537,9 @@
 			label={editingUser ? 'New password' : 'Password (min 8 characters)'}
 			error={passwordError}
 		>
-			<Input
+			<PasswordInput
 				bind:value={formPassword}
-				type="password"
+				size="sm"
 				placeholder={editingUser ? 'Leave blank to keep current password' : 'Enter password'}
 				class="text-[13px]"
 			/>

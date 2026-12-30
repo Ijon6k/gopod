@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Deployment } from '$lib/types';
 	import { Button, Badge } from 'kumo-svelte';
 	import { dataStore } from '$lib/data';
@@ -59,14 +60,12 @@
 	async function copyCommit(e: MouseEvent) {
 		e.stopPropagation();
 		if (!deployment.commit || deployment.commit === '—') return;
-		try {
-			await navigator.clipboard.writeText(deployment.commit);
+		const ok = await copyToClipboard(deployment.commit);
+		if (ok) {
 			copiedCommit = true;
 			setTimeout(() => {
 				copiedCommit = false;
 			}, 1500);
-		} catch (err) {
-			console.error('Failed to copy commit', err);
 		}
 	}
 

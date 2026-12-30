@@ -31,12 +31,22 @@
 		project: Project;
 		services: Service[];
 		projectDomains: Domain[];
+		searchQuery?: string;
+		selectedCategory?: 'all' | 'application' | 'quadlet' | 'compose' | 'database';
+		viewMode?: 'cards' | 'table' | 'topology';
 		oncreateService: (type: WorkloadChoice) => void;
 	}
 
-	let { project, services, projectDomains, oncreateService }: Props = $props();
+	let {
+		project,
+		services,
+		projectDomains,
+		searchQuery = '',
+		selectedCategory = 'all',
+		viewMode = 'cards',
+		oncreateService
+	}: Props = $props();
 
-	let viewMode = $state<'cards' | 'table' | 'topology'>('cards');
 	let topoSelectedItem: SelectedItem = $state(null);
 
 	// Memoize project topology graph so telemetry ticks don't re-create nodes
@@ -70,10 +80,7 @@
 		);
 	});
 
-	// ── Service Category Filtering (PaaS Standard) ──
-	type ServiceCategory = 'all' | 'application' | 'quadlet' | 'compose' | 'database';
-	let selectedCategory = $state<ServiceCategory>('all');
-
+	// ── Service Category & Search Filtering ──
 	let appServices = $derived(services.filter((s) => s.type === 'application'));
 	let quadletServices = $derived(services.filter((s) => s.type === 'quadlet'));
 	let composeServices = $derived(
@@ -93,18 +100,32 @@
 	);
 
 	let filteredServices = $derived.by(() => {
+		let list: Service[];
 		switch (selectedCategory) {
 			case 'application':
-				return appServices;
+				list = appServices;
+				break;
 			case 'quadlet':
-				return quadletServices;
+				list = quadletServices;
+				break;
 			case 'compose':
-				return composeServices;
+				list = composeServices;
+				break;
 			case 'database':
-				return databaseServices;
+				list = databaseServices;
+				break;
 			default:
-				return services;
+				list = services;
 		}
+		const q = searchQuery.trim().toLowerCase();
+		if (!q) return list;
+		return list.filter(
+			(s) =>
+				s.name.toLowerCase().includes(q) ||
+				(s.image && s.image.toLowerCase().includes(q)) ||
+				(s.source && s.source.toLowerCase().includes(q)) ||
+				s.type.toLowerCase().includes(q)
+		);
 	});
 
 	function getCategoryLabel(s: Service): string {
@@ -149,152 +170,8 @@
 </script>
 
 <section class="flex flex-col gap-4">
-	<!-- Header & Filter Row -->
-	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-		<!-- Category Filter Pills -->
-		<div
-			class="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg-shell)] p-1"
-		>
-			<button
-				type="button"
-				onclick={() => (selectedCategory = 'all')}
-				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
-				'all'
-					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-					: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-			>
-				<span>All</span>
-				<span
-					class="py-0.2 rounded bg-[var(--bg-panel)] px-1.5 text-[10px] font-[var(--font-mono)] text-[var(--text-secondary)]"
-				>
-					{services.length}
-				</span>
-			</button>
-
-			<button
-				type="button"
-				onclick={() => (selectedCategory = 'application')}
-				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
-				'application'
-					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-					: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-			>
-				<GitBranch size={13} class="opacity-70" />
-				<span>Applications</span>
-				{#if appServices.length > 0}
-					<span
-						class="py-0.2 rounded bg-[var(--bg-panel)] px-1.5 text-[10px] font-[var(--font-mono)] text-[var(--text-secondary)]"
-					>
-						{appServices.length}
-					</span>
-				{/if}
-			</button>
-
-			<button
-				type="button"
-				onclick={() => (selectedCategory = 'quadlet')}
-				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
-				'quadlet'
-					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-					: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-			>
-				<FileText size={13} class="text-[var(--accent)]" />
-				<span>Quadlet (Systemd)</span>
-				{#if quadletServices.length > 0}
-					<span
-						class="py-0.2 rounded bg-[var(--bg-panel)] px-1.5 text-[10px] font-[var(--font-mono)] text-[var(--accent)]"
-					>
-						{quadletServices.length}
-					</span>
-				{/if}
-			</button>
-
-			<button
-				type="button"
-				onclick={() => (selectedCategory = 'compose')}
-				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
-				'compose'
-					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-					: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-			>
-				<Stack size={13} class="opacity-70" />
-				<span>Compose / Stacks</span>
-				{#if composeServices.length > 0}
-					<span
-						class="py-0.2 rounded bg-[var(--bg-panel)] px-1.5 text-[10px] font-[var(--font-mono)] text-[var(--text-secondary)]"
-					>
-						{composeServices.length}
-					</span>
-				{/if}
-			</button>
-
-			<button
-				type="button"
-				onclick={() => (selectedCategory = 'database')}
-				class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 py-1.5 text-xs font-medium transition-colors {selectedCategory ===
-				'database'
-					? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-					: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-			>
-				<Database size={13} class="opacity-70" />
-				<span>Databases</span>
-				{#if databaseServices.length > 0}
-					<span
-						class="py-0.2 rounded bg-[var(--bg-panel)] px-1.5 text-[10px] font-[var(--font-mono)] text-[var(--text-secondary)]"
-					>
-						{databaseServices.length}
-					</span>
-				{/if}
-			</button>
-		</div>
-
-		<!-- View Mode Toggle: Cards / Table / Topology -->
-		{#if services.length > 0}
-			<div
-				class="inline-flex items-center self-end rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-shell)] p-0.5 sm:self-auto"
-			>
-				<button
-					type="button"
-					onclick={() => (viewMode = 'cards')}
-					class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
-					'cards'
-						? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
-						: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-					title="Cards view"
-					aria-label="Cards view"
-				>
-					<SquaresFour size={14} />
-				</button>
-				<button
-					type="button"
-					onclick={() => (viewMode = 'table')}
-					class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
-					'table'
-						? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
-						: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-					title="Table view"
-					aria-label="Table view"
-				>
-					<List size={14} />
-				</button>
-				<button
-					type="button"
-					onclick={() => (viewMode = 'topology')}
-					class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[calc(var(--radius-sm)-2px)] border-0 transition-colors {viewMode ===
-					'topology'
-						? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
-						: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-					title="Architecture Topology Map"
-					aria-label="Architecture Topology Map"
-				>
-					<ShareNetwork size={14} />
-				</button>
-			</div>
-		{/if}
-	</div>
-
 	<!-- Services Content -->
-	{#if filteredServices.length === 0}
+	{#if filteredServices.length === 0 && viewMode !== 'topology'}
 		<!-- Contextual Empty State -->
 		<div
 			class="flex flex-col items-center justify-center gap-3 rounded-[var(--radius-card)] border border-dashed border-[var(--border)] bg-[var(--bg-panel)] p-8 text-center"
@@ -521,9 +398,9 @@
 			{/each}
 		</LayerCard>
 	{:else if viewMode === 'topology'}
-		<!-- In-Page Project Topology Architecture Studio -->
+		<!-- Full-Bleed Project Topology Canvas -->
 		<div
-			class="relative flex h-[620px] w-full overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-canvas)] shadow-xs select-none"
+			class="relative -mx-4 -mt-4 -mb-28 flex h-[calc(100dvh-160px)] min-h-[540px] overflow-hidden bg-[var(--bg-canvas)] select-none md:-mx-6 md:-mb-6"
 		>
 			<TopologyCanvas
 				graph={projectTopologyGraph}

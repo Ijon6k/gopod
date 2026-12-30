@@ -22,6 +22,7 @@
 		InputGroupAddon,
 		InputGroupButton,
 		InputGroupInput,
+		CronScheduleInput,
 		ConfirmDialog,
 		Modal
 	} from '$lib/components/ui';
@@ -66,14 +67,6 @@
 	let schedRetention = $state(7);
 	let schedDestination = $state('');
 	let schedEnabled = $state(true);
-
-	// Cron presets
-	const cronPresets = [
-		{ label: 'Daily at 03:00', expr: '0 3 * * *' },
-		{ label: 'Daily at midnight', expr: '0 0 * * *' },
-		{ label: 'Every 12 hours', expr: '0 */12 * * *' },
-		{ label: 'Weekly on Sunday', expr: '0 2 * * 0' }
-	];
 
 	// Delete confirmation
 	let snapToDelete = $state<string | null>(null);
@@ -370,33 +363,12 @@
 				</p>
 
 				<div class="flex flex-col gap-3">
-					<Field
-						label="Cron expression"
-						description="Standard 5-part cron syntax (min hr dom mon dow)"
-					>
-						<InputGroup class="w-full">
-							<InputGroupInput
-								bind:value={schedCron}
-								class="font-mono text-xs"
-								disabled={isSavingSchedule}
-								placeholder="0 3 * * *"
-							/>
-						</InputGroup>
-					</Field>
-
-					<!-- Quick Presets -->
-					<div class="flex flex-wrap items-center gap-1.5">
-						{#each cronPresets as preset (preset.expr)}
-							<button
-								type="button"
-								class="cursor-pointer rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
-								onclick={() => (schedCron = preset.expr)}
-								disabled={isSavingSchedule}
-							>
-								{preset.label}
-							</button>
-						{/each}
-					</div>
+					<CronScheduleInput
+						id="instance-backup-cron"
+						label="Backup schedule"
+						bind:value={schedCron}
+						disabled={isSavingSchedule}
+					/>
 
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<!-- Native Kumo UI Primitive Increment -->

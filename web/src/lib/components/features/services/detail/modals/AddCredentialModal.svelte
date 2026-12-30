@@ -8,23 +8,26 @@
 		CopyButton,
 		Field,
 		Select,
-		SensitiveInput,
+		PasswordInput,
 		Modal
 	} from '$lib/components/ui';
-	import { Key, Package, ArrowsClockwise, GitBranch } from 'phosphor-svelte';
+	import { Key, Package, ArrowsClockwise, GitBranch, ShieldCheck } from 'phosphor-svelte';
+
+	export type CredentialModalMode = 'ssh' | 'registry' | 'git' | 'secret';
 
 	interface Props {
 		open?: boolean;
-		initialTab?: 'ssh' | 'registry' | 'git';
+		initialTab?: CredentialModalMode;
 		onclose?: () => void;
-		oncreated?: (type: 'ssh' | 'registry' | 'git', id: string) => void;
+		oncreated?: (type: CredentialModalMode, id: string) => void;
 	}
 
 	let { open = $bindable(false), initialTab = 'ssh', onclose, oncreated }: Props = $props();
 
-	let activeTab = $state<'ssh' | 'registry' | 'git'>('ssh');
+	let mode = $state<CredentialModalMode>('ssh');
 	let errorMessage = $state('');
 	let isGenerating = $state(false);
+	let isSaving = $state(false);
 
 	// SSH Form
 	let keyName = $state('');
@@ -34,8 +37,10 @@
 	let generatedFingerprint = $state('');
 
 	// Registry Form
+	type RegistryPreset = 'docker.io' | 'ghcr.io' | 'quay.io' | 'registry.gitlab.com' | 'custom';
 	let regName = $state('');
-	let regUrl = $state('docker.io');
+	let regPreset = $state<RegistryPreset>('ghcr.io');
+	let regUrl = $state('ghcr.io');
 	let regUsername = $state('');
 	let regToken = $state('');
 
@@ -44,6 +49,43 @@
 	let gitProvider = $state<'github' | 'gitlab' | 'gitea' | 'custom'>('github');
 	let gitUsername = $state('x-access-token');
 	let gitToken = $state('');
+
+	// Podman secret form
+	let secretName = $state('');
+	let secretValue = $state('');
+
+	const registryTokenPlaceholder = $derived(
+		regPreset === 'docker.io'
+			? 'dckr_pat_...'
+			: regPreset === 'ghcr.io'
+				? 'ghp_... (read:packages)'
+				: regPreset === 'registry.gitlab.com'
+					? 'glpat-... (read_registry)'
+					: 'Registry password or access token'
+	);
+
+	function applyRegistryPreset(preset: RegistryPreset) {
+		regPreset = preset;
+		if (preset === 'custom') {
+			if (
+				regUrl === 'docker.io' ||
+				regUrl === 'ghcr.io' ||
+				regUrl === 'quay.io' ||
+				regUrl === 'registry.gitlab.com'
+			) {
+				regUrl = '';
+			}
+		} else {
+			regUrl = preset;
+		}
+	}
+
+	function normalizeRegistryHost(raw: string): string {
+		return raw
+			.trim()
+			.replace(/^https?:\/\//i, '')
+			.replace(/\/+$/, '');
+	}
 
 	function applyProviderDefaults(provider: 'github' | 'gitlab' | 'gitea' | 'custom') {
 		gitProvider = provider;
@@ -69,9 +111,9 @@
 
 	$effect(() => {
 		if (open) {
-			activeTab = initialTab;
+			mode = initialTab;
 			errorMessage = '';
-			if (!generatedPublicKey && activeTab === 'ssh') {
+			if (!generatedPublicKey && mode === 'ssh') {
 				generateRealKey();
 			}
 		}
@@ -91,6 +133,7 @@
 			return;
 		}
 
+		isSaving = true;
 		try {
 			const created = await dataStore.addSSHKey({
 				name: keyName.trim(),
@@ -106,14 +149,17 @@
 			generatedPublicKey = '';
 		} catch (err: any) {
 			errorMessage = err.message || 'Failed to save SSH key';
+		} finally {
+			isSaving = false;
 		}
 	}
 
 	async function handleSaveRegistry() {
 		errorMessage = '';
+		const cleanHost = normalizeRegistryHost(regUrl);
 		const validation = registrySchema.safeParse({
 			name: regName.trim(),
-			url: regUrl.trim(),
+			url: cleanHost,
 			username: regUsername.trim(),
 			token: regToken.trim()
 		});
@@ -123,10 +169,11 @@
 			return;
 		}
 
+		isSaving = true;
 		try {
 			const created = await dataStore.addRegistry({
 				name: regName.trim(),
-				url: regUrl.trim(),
+				url: cleanHost,
 				username: regUsername.trim(),
 				token: regToken.trim()
 			});
@@ -137,7 +184,9 @@
 			regUsername = '';
 			regToken = '';
 		} catch (err: any) {
-			errorMessage = err.message || 'Failed to save registry';
+			errorMessage = err.message || 'Failed to save container registry';
+		} finally {
+			isSaving = false;
 		}
 	}
 
@@ -155,6 +204,7 @@
 			return;
 		}
 
+		isSaving = true;
 		try {
 			const created = await dataStore.addGitToken({
 				name: gitName.trim(),
@@ -169,6 +219,39 @@
 			gitToken = '';
 		} catch (err: any) {
 			errorMessage = err.message || 'Failed to save Git access token';
+		} finally {
+			isSaving = false;
+		}
+	}
+
+	async function handleSaveSecret() {
+		errorMessage = '';
+		const name = secretName.trim();
+		if (!name) {
+			errorMessage = 'Secret name is required.';
+			return;
+		}
+		if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) {
+			errorMessage = 'Use only letters, numbers, underscores, dots, or hyphens.';
+			return;
+		}
+		if (!secretValue) {
+			errorMessage = 'Secret value is required.';
+			return;
+		}
+
+		isSaving = true;
+		try {
+			const created = await dataStore.addSecret(name, secretValue);
+			open = false;
+			oncreated?.('secret', created.id);
+			onclose?.();
+			secretName = '';
+			secretValue = '';
+		} catch (err: any) {
+			errorMessage = err.message || 'Failed to create Podman secret';
+		} finally {
+			isSaving = false;
 		}
 	}
 
@@ -176,31 +259,75 @@
 		open = false;
 		onclose?.();
 	}
+
+	const modalTitle = $derived(
+		mode === 'ssh'
+			? 'Add SSH Deploy Key'
+			: mode === 'registry'
+				? 'Add Container Registry'
+				: mode === 'git'
+					? 'Add Git Access Token'
+					: 'Add Podman Secret'
+	);
+
+	const modalSubtitle = $derived(
+		mode === 'ssh'
+			? 'Generate an Ed25519 deploy key for read-only repository cloning.'
+			: mode === 'registry'
+				? 'Store credentials to pull private images from any OCI container registry.'
+				: mode === 'git'
+					? 'Authenticate HTTPS clones using a personal access token.'
+					: 'Store an encrypted secret that can be mounted securely into containers.'
+	);
+
+	const modalIcon = $derived(
+		mode === 'ssh'
+			? Key
+			: mode === 'registry'
+				? Package
+				: mode === 'git'
+					? GitBranch
+					: ShieldCheck
+	);
 </script>
 
 {#snippet modalFooter()}
-	<Button variant="ghost" size="sm" onclick={handleClose}>Cancel</Button>
-	{#if activeTab === 'ssh'}
-		<Button variant="primary" size="sm" disabled={!keyName.trim()} onclick={handleSaveSSH}>
-			Save SSH Key
-		</Button>
-	{:else if activeTab === 'registry'}
+	<Button variant="ghost" size="sm" onclick={handleClose} disabled={isSaving}>Cancel</Button>
+	{#if mode === 'ssh'}
 		<Button
 			variant="primary"
 			size="sm"
-			disabled={!regName.trim() || !regUsername.trim()}
+			disabled={!keyName.trim() || !generatedPublicKey || isSaving}
+			onclick={handleSaveSSH}
+		>
+			{isSaving ? 'Saving…' : 'Save SSH Key'}
+		</Button>
+	{:else if mode === 'registry'}
+		<Button
+			variant="primary"
+			size="sm"
+			disabled={!regName.trim() || !regUrl.trim() || !regUsername.trim() || isSaving}
 			onclick={handleSaveRegistry}
 		>
-			Save Registry
+			{isSaving ? 'Saving…' : 'Save Registry'}
+		</Button>
+	{:else if mode === 'git'}
+		<Button
+			variant="primary"
+			size="sm"
+			disabled={!gitName.trim() || !gitToken.trim() || isSaving}
+			onclick={handleSaveGitToken}
+		>
+			{isSaving ? 'Saving…' : 'Save Git Token'}
 		</Button>
 	{:else}
 		<Button
 			variant="primary"
 			size="sm"
-			disabled={!gitName.trim() || !gitToken.trim()}
-			onclick={handleSaveGitToken}
+			disabled={!secretName.trim() || !secretValue || isSaving}
+			onclick={handleSaveSecret}
 		>
-			Save Git Token
+			{isSaving ? 'Saving…' : 'Create Secret'}
 		</Button>
 	{/if}
 {/snippet}
@@ -208,54 +335,26 @@
 <Modal
 	{open}
 	onclose={handleClose}
-	title={activeTab === 'ssh'
-		? 'Add SSH Deployment Key'
-		: activeTab === 'registry'
-			? 'Add Container Registry'
-			: 'Add Git Access Token'}
-	icon={activeTab === 'ssh' ? Key : activeTab === 'registry' ? Package : GitBranch}
+	title={modalTitle}
+	subtitle={modalSubtitle}
+	icon={modalIcon}
 	size="md"
 	footer={modalFooter}
 >
-	<!-- Tab switcher -->
-	<div class="-mt-2 flex items-center gap-4 border-b border-[var(--border-subtle)] pb-2">
-		<button
-			type="button"
-			onclick={() => (activeTab = 'ssh')}
-			class={`cursor-pointer border-0 border-b-2 bg-transparent pb-1 text-xs font-medium transition-colors ${activeTab === 'ssh' ? 'border-[var(--accent)] text-[var(--text-primary)]' : 'border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}`}
-		>
-			Git SSH Key
-		</button>
-		<button
-			type="button"
-			onclick={() => (activeTab = 'registry')}
-			class={`cursor-pointer border-0 border-b-2 bg-transparent pb-1 text-xs font-medium transition-colors ${activeTab === 'registry' ? 'border-[var(--accent)] text-[var(--text-primary)]' : 'border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}`}
-		>
-			Docker Registry
-		</button>
-		<button
-			type="button"
-			onclick={() => (activeTab = 'git')}
-			class={`cursor-pointer border-0 border-b-2 bg-transparent pb-1 text-xs font-medium transition-colors ${activeTab === 'git' ? 'border-[var(--accent)] text-[var(--text-primary)]' : 'border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}`}
-		>
-			Git Token
-		</button>
-	</div>
-
 	{#if errorMessage}
 		<div
-			class="rounded-[var(--radius-sm)] border border-[var(--status-rose)]/30 bg-[var(--status-rose)]/10 p-2.5 text-[11px] text-[var(--status-rose)]"
+			class="rounded-[var(--radius-sm)] border border-[var(--status-red)]/30 bg-[var(--status-red-muted)] p-2.5 text-xs text-[var(--status-red)]"
 		>
 			{errorMessage}
 		</div>
 	{/if}
 
-	{#if activeTab === 'ssh'}
+	{#if mode === 'ssh'}
 		<Field label="Key Name" required>
 			<Input
 				id="ssh-key-name"
 				bind:value={keyName}
-				placeholder="e.g. GitHub Personal or GitLab Work"
+				placeholder="e.g. GitHub Production or GitLab Work"
 				class="text-xs"
 			/>
 		</Field>
@@ -272,66 +371,98 @@
 						title="Generate new keypair"
 					>
 						<ArrowsClockwise size={12} class={isGenerating ? 'animate-spin' : ''} />
-						<span>{isGenerating ? 'Generating...' : 'Regenerate'}</span>
+						<span>{isGenerating ? 'Generating…' : 'Regenerate'}</span>
 					</button>
 					<CopyButton text={generatedPublicKey} label="Copy" variant="inline" />
 				</div>
 			</div>
 			<div
-				class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 text-[11px] font-[var(--font-mono)] break-all text-[var(--text-secondary)] select-all"
+				class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 font-[var(--font-mono)] text-[11px] break-all text-[var(--text-secondary)] select-all"
 			>
 				{generatedPublicKey ||
-					(isGenerating ? 'Generating real Ed25519 keypair...' : 'Click regenerate to create key')}
+					(isGenerating ? 'Generating Ed25519 keypair…' : 'Click regenerate to create key')}
 			</div>
 			{#if generatedFingerprint}
-				<div class="font-mono text-[10px] text-[var(--text-tertiary)]">
+				<div class="font-[var(--font-mono)] text-[10px] text-[var(--text-tertiary)]">
 					Fingerprint: {generatedFingerprint}
 				</div>
 			{/if}
 			<span class="text-[11px] text-[var(--text-tertiary)]">
-				Add this public key to your repository (GitHub → Settings → Deploy Keys).
+				Add this public key to your repository under Settings → Deploy Keys (read-only access).
 			</span>
 		</div>
-	{:else if activeTab === 'registry'}
-		<Field label="Registry Name" required>
-			<Input id="reg-name" bind:value={regName} placeholder="e.g. My Docker Hub" class="text-xs" />
-		</Field>
+	{:else if mode === 'registry'}
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+			<Field label="Display Name" required>
+				<Input
+					id="reg-name"
+					bind:value={regName}
+					placeholder="e.g. GitHub Personal"
+					class="text-xs"
+				/>
+			</Field>
 
-		<div class="grid grid-cols-2 gap-3">
 			<Select
-				label="Registry Host"
-				value={regUrl}
+				label="Provider Preset"
+				value={regPreset}
 				onValueChange={(val) => {
-					if (typeof val === 'string') regUrl = val;
+					if (
+						val === 'docker.io' ||
+						val === 'ghcr.io' ||
+						val === 'quay.io' ||
+						val === 'registry.gitlab.com' ||
+						val === 'custom'
+					) {
+						applyRegistryPreset(val);
+					}
 				}}
 				options={[
-					{ label: 'Docker Hub (docker.io)', value: 'docker.io' },
-					{ label: 'GitHub (ghcr.io)', value: 'ghcr.io' },
+					{ label: 'GitHub (GHCR)', value: 'ghcr.io' },
+					{ label: 'Docker Hub', value: 'docker.io' },
 					{ label: 'Quay.io', value: 'quay.io' },
+					{ label: 'GitLab Registry', value: 'registry.gitlab.com' },
 					{ label: 'Custom Registry', value: 'custom' }
 				]}
 				size="sm"
 			/>
+		</div>
 
+		<Field
+			label="Registry Host"
+			description="Enter any registry hostname or host:port (https:// is stripped automatically)."
+			required
+		>
+			<Input
+				id="reg-host"
+				bind:value={regUrl}
+				placeholder="e.g. ghcr.io or registry.example.com:5000"
+				class="font-[var(--font-mono)] text-xs"
+			/>
+		</Field>
+
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 			<Field label="Username" required>
 				<Input
 					id="reg-username"
 					bind:value={regUsername}
-					placeholder="username / org"
+					placeholder="username or org"
+					autocomplete="off"
 					class="text-xs"
 				/>
 			</Field>
-		</div>
 
-		<Field label="Password or Access Token (PAT)">
-			<SensitiveInput
-				bind:value={regToken}
-				placeholder="dckr_pat_..."
-				size="sm"
-				class="text-xs font-[var(--font-mono)]"
-			/>
-		</Field>
-	{:else}
+			<Field label="Password or Access Token">
+				<PasswordInput
+					id="reg-token"
+					bind:value={regToken}
+					placeholder={registryTokenPlaceholder}
+					autocomplete="new-password"
+					size="sm"
+					class="font-[var(--font-mono)] text-xs"
+				/>
+			</Field>
+		</div>
+	{:else if mode === 'git'}
 		<Field label="Token Name" required>
 			<Input
 				id="git-token-name"
@@ -341,7 +472,7 @@
 			/>
 		</Field>
 
-		<div class="grid grid-cols-2 gap-3">
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 			<Select
 				label="Provider"
 				value={gitProvider}
@@ -365,23 +496,49 @@
 					bind:value={gitUsername}
 					placeholder={gitProvider === 'custom'
 						? 'git username'
-						: 'defaults to the provider identity'}
+						: 'defaults to provider identity'}
 					class="text-xs"
 				/>
 			</Field>
 		</div>
 
-		<Field label="Personal Access Token" required>
-			<SensitiveInput
+		<Field
+			label="Personal Access Token"
+			description="Read-only repository scope is sufficient. Encrypted at rest."
+			required
+		>
+			<PasswordInput
+				id="git-token-secret"
 				bind:value={gitToken}
 				placeholder="ghp_... / glpat-... / gitea token"
+				autocomplete="new-password"
 				size="sm"
-				class="text-xs font-[var(--font-mono)]"
+				class="font-[var(--font-mono)] text-xs"
 			/>
 		</Field>
-		<span class="text-[11px] text-[var(--text-tertiary)]">
-			Read-only repository scope is sufficient. The token is encrypted at rest and never displayed
-			again.
-		</span>
+	{:else}
+		<Field
+			label="Secret Name"
+			description="Referenced when mounting into containers (e.g. db_password)."
+			required
+		>
+			<Input
+				id="podman-secret-name"
+				bind:value={secretName}
+				placeholder="e.g. db_password"
+				class="font-[var(--font-mono)] text-xs"
+			/>
+		</Field>
+
+		<Field label="Secret Value" required>
+			<PasswordInput
+				id="podman-secret-value"
+				bind:value={secretValue}
+				placeholder="Enter sensitive value…"
+				autocomplete="new-password"
+				size="sm"
+				class="font-[var(--font-mono)] text-xs"
+			/>
+		</Field>
 	{/if}
 </Modal>

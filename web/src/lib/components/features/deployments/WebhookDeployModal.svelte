@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Service } from '$lib/types';
 	import { Button } from '$lib/components/ui';
 	import { Modal } from '$lib/components/ui';
@@ -71,27 +72,23 @@
 
 	async function copyUrl() {
 		if (!webhookUrl) return;
-		try {
-			await navigator.clipboard.writeText(webhookUrl);
+		const ok = await copyToClipboard(webhookUrl);
+		if (ok) {
 			copiedUrl = true;
 			setTimeout(() => {
 				copiedUrl = false;
 			}, 1800);
-		} catch (err) {
-			console.error('Failed to copy webhook url', err);
 		}
 	}
 
 	async function copyCurl() {
 		if (!curlCommand) return;
-		try {
-			await navigator.clipboard.writeText(curlCommand);
+		const ok = await copyToClipboard(curlCommand);
+		if (ok) {
 			copiedCurl = true;
 			setTimeout(() => {
 				copiedCurl = false;
 			}, 1800);
-		} catch (err) {
-			console.error('Failed to copy curl command', err);
 		}
 	}
 </script>

@@ -69,19 +69,18 @@ func (d *Deployer) generateDefaultQuadletContent(ctx context.Context, s Service,
 			}
 
 			// 1. Pod unit
-			var podLabels strings.Builder
+			// NOTE: [Pod] in Podman 5.x Quadlet has no Label=/InfraImage=/Share= keys;
+			// an unknown key aborts conversion of the whole unit. Ownership labels and
+			// namespace sharing must be passed via PodmanArgs.
+			podArgs := []string{"--share=net,uts,ipc"}
 			if s.ID != "" {
-				fmt.Fprintf(&podLabels, "Label=io.gopod.service=%s\n", s.ID)
+				podArgs = append(podArgs, "--label=io.gopod.service="+s.ID)
 				if s.ProjectID != "" {
-					fmt.Fprintf(&podLabels, "Label=io.gopod.project=%s\n", s.ProjectID)
+					podArgs = append(podArgs, "--label=io.gopod.project="+s.ProjectID)
 				}
 			}
-			// NOTE: [Pod] has no InfraImage=/Share= keys in the Quadlet generator; an
-			// unknown key aborts conversion of the whole unit. podman's builtin infra
-			// image is used implicitly, and namespace sharing is requested explicitly
-			// via PodmanArgs so the pod keeps sharing net/uts/ipc.
-			podUnit := fmt.Sprintf("# File: %s.pod\n[Unit]\nDescription=GoPod %s Pod\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Pod]\nPodName=%s\nNetwork=gopod-net\nPodmanArgs=--share=net,uts,ipc\n%s%s[Install]\nWantedBy=default.target\n",
-				podName, cleanName, podName, podLabels.String(), podPublishes.String())
+			podUnit := fmt.Sprintf("# File: %s.pod\n[Unit]\nDescription=GoPod %s Pod\nAfter=network-online.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Pod]\nPodName=%s\nNetwork=gopod-net\nPodmanArgs=%s\n%s\n[Install]\nWantedBy=default.target\n",
+				podName, cleanName, podName, strings.Join(podArgs, " "), podPublishes.String())
 			chunks = append(chunks, podUnit)
 
 			sanitizeComposeLine := func(v string) string {
@@ -323,8 +322,18 @@ func (d *Deployer) prepareSingleQuadletContent(s Service, cleanName string, rawC
 	}
 
 	lines := strings.Split(rawContent, "\n")
+	envMap := buildServiceEnvMap(s)
+	interpLine := func(v string) string {
+		if strings.Contains(v, "${") {
+			if out, err := InterpolateComposeString(v, envMap); err == nil {
+				return out
+			}
+		}
+		return v
+	}
 	var newLines []string
 	inContainer := false
+	inPod := false
 	hasUnit := strings.Contains(rawContent, "[Unit]")
 	hasStartLimitInterval := strings.Contains(rawContent, "StartLimitIntervalSec=")
 	hasStartLimitBurst := strings.Contains(rawContent, "StartLimitBurst=")
@@ -344,6 +353,24 @@ func (d *Deployer) prepareSingleQuadletContent(s Service, cleanName string, rawC
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "[") {
 			inContainer = strings.EqualFold(trimmed, "[Container]")
+			inPod = strings.EqualFold(trimmed, "[Pod]")
+		}
+
+		// Auto-heal legacy [Pod] units: Podman 5.x Quadlet rejects Label= inside [Pod].
+		if inPod && strings.HasPrefix(trimmed, "Label=") {
+			lbl := strings.TrimSpace(strings.TrimPrefix(trimmed, "Label="))
+			if lbl != "" {
+				newLines = append(newLines, fmt.Sprintf("PodmanArgs=--label=%s", lbl))
+			}
+			continue
+		}
+
+		// Interpolate Compose-style ${VAR:-default} expressions in common directives.
+		if (inContainer || inPod) &&
+			(strings.HasPrefix(trimmed, "PublishPort=") || strings.HasPrefix(trimmed, "Volume=") || strings.HasPrefix(trimmed, "Environment=")) &&
+			strings.Contains(trimmed, "${") {
+			line = interpLine(line)
+			trimmed = strings.TrimSpace(line)
 		}
 
 		// Sanitize ContainerName if already present to guarantee valid systemd/Podman identifier
@@ -416,7 +443,8 @@ func (d *Deployer) prepareSingleQuadletContent(s Service, cleanName string, rawC
 			if !hasContainerName {
 				newLines = append(newLines, fmt.Sprintf("ContainerName=%s", targetContainerName))
 			}
-			if !strings.Contains(rawContent, "Exec=") && s.ComposeYaml != "" {
+			// Never inject a single-service Compose command into multi-container pod members.
+			if !hasPodDirective && !strings.Contains(rawContent, "Exec=") && s.ComposeYaml != "" {
 				extracted := ExtractComposeWorkload(s.ComposeYaml)
 				if extracted.Exec != "" {
 					newLines = append(newLines, fmt.Sprintf("Exec=%s", extracted.Exec))

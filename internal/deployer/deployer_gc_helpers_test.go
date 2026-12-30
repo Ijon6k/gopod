@@ -32,11 +32,14 @@ func TestBuildPodQuadletBundleCarriesOwnershipLabels(t *testing.T) {
 	if idx := strings.Index(bundle, "\n---"); idx >= 0 {
 		podChunk = bundle[:idx]
 	}
-	if !strings.Contains(podChunk, "Label=io.gopod.service=proj-web-abc123\n") {
-		t.Errorf(".pod unit must carry the service ownership label:\n%s", podChunk)
+	if strings.Contains(podChunk, "\nLabel=") {
+		t.Errorf(".pod unit must not contain unsupported Label= key in [Pod]:\n%s", podChunk)
 	}
-	if !strings.Contains(podChunk, "Label=io.gopod.project=proj\n") {
-		t.Errorf(".pod unit must carry the project ownership label:\n%s", podChunk)
+	if !strings.Contains(podChunk, "--label=io.gopod.service=proj-web-abc123") {
+		t.Errorf(".pod unit must carry the service ownership label via PodmanArgs:\n%s", podChunk)
+	}
+	if !strings.Contains(podChunk, "--label=io.gopod.project=proj") {
+		t.Errorf(".pod unit must carry the project ownership label via PodmanArgs:\n%s", podChunk)
 	}
 }
 
@@ -54,10 +57,13 @@ func TestGenerateDefaultQuadletContentPodCarriesOwnershipLabels(t *testing.T) {
 	if idx := strings.Index(content, "\n---"); idx >= 0 {
 		podChunk = content[:idx]
 	}
-	if !strings.Contains(podChunk, "Label=io.gopod.service=svc-multi-1\n") {
-		t.Errorf("generated .pod unit must carry the service ownership label:\n%s", podChunk)
+	if strings.Contains(podChunk, "\nLabel=") {
+		t.Errorf("generated .pod unit must not contain unsupported Label= key in [Pod]:\n%s", podChunk)
 	}
-	if !strings.Contains(podChunk, "Label=io.gopod.project=proj-multi\n") {
-		t.Errorf("generated .pod unit must carry the project ownership label:\n%s", podChunk)
+	if !strings.Contains(podChunk, "--label=io.gopod.service=svc-multi-1") {
+		t.Errorf("generated .pod unit must carry the service ownership label via PodmanArgs:\n%s", podChunk)
+	}
+	if !strings.Contains(podChunk, "--label=io.gopod.project=proj-multi") {
+		t.Errorf("generated .pod unit must carry the project ownership label via PodmanArgs:\n%s", podChunk)
 	}
 }

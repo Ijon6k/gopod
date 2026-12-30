@@ -36,7 +36,7 @@
 	let creating = $state(false);
 	let formName = $state('');
 	let formPreset = $state<TokenPreset>('observer');
-	let formProjectScope = $state('');
+	let formProjectScope = $state('__all__');
 	let formExpiryDays = $state('90');
 	let formPerms = $state<UserPermissions>({ ...TOKEN_PRESET_PERMISSIONS.observer });
 	let showCustomPerms = $state(false);
@@ -50,7 +50,7 @@
 		if (open) {
 			formName = '';
 			formPreset = 'observer';
-			formProjectScope = '';
+			formProjectScope = '__all__';
 			formExpiryDays = '90';
 			formPerms = { ...TOKEN_PRESET_PERMISSIONS.observer };
 			showCustomPerms = false;
@@ -89,7 +89,8 @@
 				name: trimmed,
 				preset: formPreset,
 				permissions: formPerms,
-				projectScope: formProjectScope.trim() || undefined,
+				projectScope:
+					formProjectScope && formProjectScope !== '__all__' ? formProjectScope : undefined,
 				expiresInDays: expiresDays > 0 ? expiresDays : undefined
 			});
 			onclose();
@@ -169,14 +170,14 @@
 		</div>
 
 		<Select
-			label="Project Scope (optional)"
+			label="Project Scope"
 			required={false}
 			value={formProjectScope}
 			onValueChange={(v: unknown) => {
 				if (typeof v === 'string') formProjectScope = v;
 			}}
 			options={[
-				{ label: 'All accessible projects', value: '' },
+				{ label: 'All accessible projects', value: '__all__' },
 				...projects.map((p) => ({ label: `${p.name} (${p.id})`, value: p.id }))
 			]}
 		/>

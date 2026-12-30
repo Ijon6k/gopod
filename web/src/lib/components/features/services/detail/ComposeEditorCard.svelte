@@ -414,7 +414,12 @@
 			</div>
 
 			{#if sourceTab === 'raw' || previewOpen}
-				<ArchitecturePreviewBar parseResult={composeParseResult} bind:expanded={previewOpen} />
+				<ArchitecturePreviewBar
+					parseResult={composeParseResult}
+					bind:expanded={previewOpen}
+					rawYaml={sourceTab === 'git' ? composeYaml : undefined}
+					sourceFilename={composePath || 'compose.yaml'}
+				/>
 			{/if}
 
 			{#if sourceTab === 'raw'}

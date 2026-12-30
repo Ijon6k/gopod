@@ -262,6 +262,16 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	workingDir := composeDir
 	composeFile := filepath.Join(workingDir, "docker-compose.yml")
 	var content, commitHash, commitMsg, syncedYAML string
+	partialResult := func() *DeployResult {
+		if commitHash == "" && commitMsg == "" && syncedYAML == "" {
+			return nil
+		}
+		return &DeployResult{
+			CommitHash:        commitHash,
+			CommitMessage:     commitMsg,
+			SyncedComposeYaml: syncedYAML,
+		}
+	}
 	gitBacked := isGitCompose(s)
 
 	if gitBacked {
@@ -284,24 +294,26 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 			logLine(fmt.Sprintf("[ERROR] Git compose preparation failed: %v", err))
 			return nil, err
 		}
+		// Record commit metadata immediately so failed rollouts still display
+		// the exact commit hash, message, and manifest in deployment history.
+		syncedYAML = tmpYAML
+		commitHash = ch
+		commitMsg = cm
 		if vErr := validateOrPrepareComposeVolumes(tmpWorkDir, tmpYAML, false, logLine); vErr != nil {
 			logLine(fmt.Sprintf("[ERROR] %v", vErr))
-			return nil, vErr
+			return partialResult(), vErr
 		}
 		relWorkDir, err := filepath.Rel(stagingCodeDir, tmpWorkDir)
 		if err != nil || relWorkDir == ".." || strings.HasPrefix(relWorkDir, ".."+string(filepath.Separator)) {
-			return nil, errors.New("compose working directory escapes repository checkout")
+			return partialResult(), errors.New("compose working directory escapes repository checkout")
 		}
 		codeDir := filepath.Join(composeDir, "code")
 		fresh := trigger == "fresh-volumes" || trigger == "fresh_volumes"
 		if err := swapGitComposeWorkspace(composeDir, codeDir, stagingCodeDir, relWorkDir, tmpYAML, fresh); err != nil {
 			logLine(fmt.Sprintf("[ERROR] Failed to prepare compose workspace: %v", err))
-			return nil, err
+			return partialResult(), err
 		}
 		workingDir = filepath.Join(codeDir, relWorkDir)
-		syncedYAML = tmpYAML
-		commitHash = ch
-		commitMsg = cm
 		composeFile = filepath.Join(workingDir, ".gopod.compose.yml")
 		content = syncedYAML
 		logLine(fmt.Sprintf("[INFO] Loaded Compose manifest from repo (%s)", filepath.Base(composeFile)))
@@ -319,13 +331,13 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 
 	if err := prepareComposeVolumes(workingDir, content, logLine); err != nil {
 		logLine(fmt.Sprintf("[ERROR] %v", err))
-		return nil, err
+		return partialResult(), err
 	}
 
 	writeContent := resolveHostComposeContent(d.dataDir, workingDir, content)
 	if err := os.WriteFile(composeFile, []byte(writeContent), 0600); err != nil {
 		logLine(fmt.Sprintf("[ERROR] Failed to write compose file: %v", err))
-		return nil, err
+		return partialResult(), err
 	}
 	_ = os.Chmod(composeFile, 0600)
 
@@ -337,11 +349,11 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		envContent, countVars, err := formatComposeEnvFile(s.EnvVars)
 		if err != nil {
 			logLine(fmt.Sprintf("[ERROR] Invalid environment variables: %v", err))
-			return nil, fmt.Errorf("invalid environment variables: %w", err)
+			return partialResult(), fmt.Errorf("invalid environment variables: %w", err)
 		}
 		if err := os.WriteFile(envFile, []byte(envContent), 0600); err != nil {
 			logLine(fmt.Sprintf("[ERROR] Failed to write environment file: %v", err))
-			return nil, fmt.Errorf("write environment file: %w", err)
+			return partialResult(), fmt.Errorf("write environment file: %w", err)
 		}
 		_ = os.Chmod(envFile, 0600)
 		logLine(fmt.Sprintf("[INFO] Environment file written to %s (%d variables)", envFile, countVars))
@@ -463,7 +475,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		stderr, _ = cmd.StderrPipe()
 		if err2 := cmd.Start(); err2 != nil {
 			logLine(fmt.Sprintf("[ERROR] All compose runners failed: %v", err2))
-			return nil, err2
+			return partialResult(), err2
 		}
 	}
 
@@ -472,7 +484,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 
 	if err := cmd.Wait(); err != nil {
 		logLine(fmt.Sprintf("[ERROR] Compose execution exited with error: %v", err))
-		return nil, err
+		return partialResult(), err
 	}
 
 	// Verify compose outcome: detect if subcontainers failed to pull or start
@@ -511,7 +523,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	if hasFatalErrors {
 		errMsg := fmt.Sprintf("Compose rollout partially or completely failed: %s", sampleErr)
 		logLine(fmt.Sprintf("[ERROR] %s", errMsg))
-		return nil, errors.New(errMsg)
+		return partialResult(), errors.New(errMsg)
 	}
 
 	// Post-rollout verification: ensure all stack member containers entered running state
@@ -559,7 +571,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 			if len(unstarted) > 0 {
 				errMsg := fmt.Sprintf("Containers failed to enter running state: %s", strings.Join(unstarted, ", "))
 				logLine(fmt.Sprintf("[ERROR] %s", errMsg))
-				return nil, errors.New(errMsg)
+				return partialResult(), errors.New(errMsg)
 			}
 		}
 	}

@@ -6,22 +6,43 @@
 		Package,
 		HardDrives,
 		CaretDown,
-		CaretUp
+		CaretUp,
+		SquaresFour,
+		FileCode
 	} from 'phosphor-svelte';
 	import { Badge, Button } from 'kumo-svelte';
+	import { CodeEditor } from '$lib/components/ui';
 	import type { ManifestParseResult } from '$lib/parsers/manifest-engine';
 
 	interface Props {
 		parseResult: ManifestParseResult;
 		expanded?: boolean;
+		rawYaml?: string;
+		sourceFilename?: string;
 		onToggleExpand?: () => void;
 	}
 
-	let { parseResult, expanded = $bindable(false), onToggleExpand }: Props = $props();
+	let {
+		parseResult,
+		expanded = $bindable(false),
+		rawYaml,
+		sourceFilename = 'compose.yaml',
+		onToggleExpand
+	}: Props = $props();
+
+	let viewMode = $state<'cards' | 'yaml'>('cards');
 
 	function handleToggle() {
 		expanded = !expanded;
 		onToggleExpand?.();
+	}
+
+	function selectView(next: 'cards' | 'yaml') {
+		viewMode = next;
+		if (!expanded) {
+			expanded = true;
+			onToggleExpand?.();
+		}
 	}
 </script>
 
@@ -93,37 +114,79 @@
 			{/if}
 		</div>
 
-		<!-- Right: Toggle Inspector CTA -->
+		<!-- Right: View Switcher (Cards / Read-only YAML) + Collapse Toggle -->
 		{#if parseResult.valid && parseResult.workloads.length > 0}
-			<Button
-				variant="ghost"
-				size="sm"
-				onclick={handleToggle}
-				class="h-7 gap-1 px-2 text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-			>
-				<span>{expanded ? 'Hide preview' : 'Inspect workloads'}</span>
-				<span
-					class="py-0.2 rounded bg-[var(--bg-table-row-alt)] px-1.5 font-mono text-[10px] text-[var(--accent)]"
-				>
-					{parseResult.workloads.length}
-				</span>
-				{#if expanded}
-					<CaretUp size={12} />
-				{:else}
-					<CaretDown size={12} />
+			<div class="flex items-center gap-2">
+				{#if rawYaml && rawYaml.trim().length > 0}
+					<div
+						class="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 text-[11px]"
+					>
+						<button
+							type="button"
+							onclick={() => selectView('cards')}
+							class="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-1 leading-none font-medium whitespace-nowrap transition-colors {expanded &&
+							viewMode === 'cards'
+								? 'bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-xs'
+								: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+						>
+							<SquaresFour size={12} />
+							<span>Stack overview</span>
+						</button>
+						<button
+							type="button"
+							onclick={() => selectView('yaml')}
+							class="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-1 leading-none font-medium whitespace-nowrap transition-colors {expanded &&
+							viewMode === 'yaml'
+								? 'bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-xs'
+								: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+						>
+							<FileCode size={12} />
+							<span>View YAML</span>
+						</button>
+					</div>
 				{/if}
-			</Button>
+
+				<Button
+					variant="ghost"
+					size="sm"
+					onclick={handleToggle}
+					class="h-7 gap-1 px-2 text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+				>
+					<span>{expanded ? 'Hide preview' : 'Inspect workloads'}</span>
+					<span
+						class="py-0.2 rounded bg-[var(--bg-table-row-alt)] px-1.5 font-mono text-[10px] text-[var(--accent)]"
+					>
+						{parseResult.workloads.length}
+					</span>
+					{#if expanded}
+						<CaretUp size={12} />
+					{:else}
+						<CaretDown size={12} />
+					{/if}
+				</Button>
+			</div>
 		{/if}
 	</div>
 
-	<!-- Collapsible Workload Inspection Drawer -->
+	<!-- Collapsible Workload Inspection / Read-only YAML Drawer -->
 	{#if expanded && parseResult.valid && parseResult.workloads.length > 0}
 		<div class="border-t border-[var(--border)] bg-[var(--bg-table-row-alt)] p-3">
-			<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-				{#each parseResult.workloads as w}
-					<div
-						class="flex flex-col gap-1.5 rounded border border-[var(--border)] bg-[var(--bg-card)] p-2.5 shadow-2xs"
-					>
+			{#if viewMode === 'yaml' && rawYaml && rawYaml.trim().length > 0}
+				<div class="overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)]">
+					<CodeEditor
+						value={rawYaml}
+						language="yaml"
+						readOnly={true}
+						title={`${sourceFilename} (read-only)`}
+						height="360px"
+					/>
+				</div>
+			{:else}
+				<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+					{#each parseResult.workloads as w}
+						<div
+							class="flex min-w-0 flex-col gap-1.5 rounded border border-[var(--border)] bg-[var(--bg-card)] p-2.5 shadow-2xs"
+						>
 						<!-- Workload Name & Role -->
 						<div class="flex items-center justify-between gap-1.5">
 							<span
@@ -173,8 +236,9 @@
 							</div>
 						{/if}
 					</div>
-				{/each}
-			</div>
+					{/each}
+				</div>
+			{/if}
 
 			<!-- Warnings list if any -->
 			{#if parseResult.warnings.length > 0}

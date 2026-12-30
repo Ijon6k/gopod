@@ -18,6 +18,8 @@
 
 	let { data, selected }: NodeProps = $props();
 	let node = $derived(data.node as TopologyNode);
+	let dimmed = $derived(Boolean((data as any)?.dimmed));
+	let highlighted = $derived(Boolean((data as any)?.highlighted));
 
 	let isDatabase = $derived.by(() => {
 		if (node.type === 'service' || node.type === 'container') {
@@ -128,9 +130,13 @@
 	class={cn(
 		'cursor-pointer rounded-[var(--radius-sm)] px-3.5 py-2.5 transition-all duration-150 select-none',
 		'flex flex-col justify-between border border-[var(--border-canvas-node)] bg-[var(--bg-canvas-node)] text-left shadow-xs',
+		node.type === 'proxy' && 'border-[var(--accent)]/45 bg-[var(--bg-panel)]',
+		node.type === 'port' && 'px-3 py-2',
 		'hover:translate-y-[-1px] hover:border-[var(--accent)] hover:bg-[var(--bg-canvas-node-hover)] hover:shadow-sm',
+		highlighted && !selected && 'border-[var(--accent)]/70',
 		selected &&
-			'border-[var(--accent)] bg-[var(--bg-canvas-node-selected)] ring-2 ring-[var(--accent)]/30'
+			'border-[var(--accent)] bg-[var(--bg-canvas-node-selected)] ring-2 ring-[var(--accent)]/30',
+		dimmed && 'opacity-[0.22]'
 	)}
 >
 	<!-- Top Row: Icon, Title, Status Indicator -->

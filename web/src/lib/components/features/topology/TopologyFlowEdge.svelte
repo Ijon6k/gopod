@@ -64,9 +64,11 @@
 		(data as any)?.dashed || kind === 'localhost-port' || kind === 'localhost' || false
 	);
 	let isStopped = $derived((data as any)?.isStopped || false);
+	let dimmed = $derived(Boolean((data as any)?.dimmed));
+	let highlighted = $derived(Boolean((data as any)?.highlighted));
 
 	let strokeColor = $derived.by(() => {
-		if (selected) return 'var(--accent)';
+		if (selected || highlighted) return 'var(--accent)';
 		if (isStopped) return 'var(--text-tertiary)';
 		if (kind === 'localhost-port' || kind === 'localhost') return 'var(--status-blue)';
 		if (kind === 'direct-port') return 'var(--status-amber)';
@@ -82,10 +84,10 @@
 		return 'bg-[var(--accent)]';
 	});
 
-	let strokeWidth = $derived(selected ? 2.25 : 1.5);
+	let strokeWidth = $derived(selected || highlighted ? 2.2 : 1.5);
 </script>
 
-<g class="transition-all duration-150">
+<g class="transition-opacity duration-150" style={dimmed ? 'opacity: 0.16;' : undefined}>
 	{#if !isStopped}
 		<path
 			d={path}

@@ -3,6 +3,7 @@
 	import { Badge } from 'kumo-svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { CopyButton } from '$lib/components/ui';
+	import type { HostPortBinding } from '../layout/host-ports';
 	import { Plugs, ArrowRight } from 'phosphor-svelte';
 	import type { TopologyNode } from '../types';
 
@@ -13,6 +14,9 @@
 	let { node }: Props = $props();
 
 	let isPublic = $derived(node.title.startsWith('0.0.0.0') || !node.title.startsWith('127.'));
+	let bindings = $derived<HostPortBinding[]>(
+		Array.isArray(node.raw?.bindings) && node.raw.bindings.length > 0 ? node.raw.bindings : []
+	);
 </script>
 
 <div
@@ -31,12 +35,36 @@
 		</Badge>
 	</div>
 
-	<div
-		class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2"
-	>
-		<span class="font-mono text-xs font-semibold text-[var(--text-primary)]">{node.title}</span>
-		<CopyButton text={node.title} size={13} />
-	</div>
+	{#if bindings.length > 0}
+		<div class="flex flex-col gap-1.5">
+			{#each bindings as b (`${b.hostIp}:${b.hostPort}/${b.protocol}`)}
+				<div
+					class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2"
+				>
+					<div class="flex min-w-0 items-center gap-2 font-mono text-xs">
+						<span class="font-semibold text-[var(--text-primary)]">{b.hostIp}:{b.hostPort}</span>
+						<span class="text-[var(--text-tertiary)]">→</span>
+						<span class="text-[var(--accent)]">:{b.containerPort}/{b.protocol}</span>
+					</div>
+					<CopyButton text={`${b.hostIp}:${b.hostPort}`} size={13} />
+				</div>
+			{/each}
+		</div>
+	{:else}
+		<div
+			class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2"
+		>
+			<span class="font-mono text-xs font-semibold text-[var(--text-primary)]">{node.title}</span>
+			<CopyButton text={node.title} size={13} />
+		</div>
+	{/if}
+
+	{#if node.raw?.targetContainerName}
+		<div class="text-[11px] text-[var(--text-tertiary)]">
+			Target container:
+			<code class="font-mono text-[var(--text-secondary)]">{node.raw.targetContainerName}</code>
+		</div>
+	{/if}
 
 	<div class="text-xs leading-relaxed text-[var(--text-secondary)]">
 		{#if isPublic}

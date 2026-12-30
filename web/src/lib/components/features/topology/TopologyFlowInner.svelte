@@ -4,7 +4,6 @@
 		Background,
 		BackgroundVariant,
 		MiniMap,
-		ViewportPortal,
 		useSvelteFlow,
 		MarkerType,
 		Position,
@@ -13,7 +12,9 @@
 		type Edge as FlowEdge
 	} from '@xyflow/svelte';
 	import { untrack } from 'svelte';
-	import type { TopologyGraph, TopologyNode, TierTone, SelectedItem } from './types';
+	import type { TopologyGraph, TopologyNode, SelectedItem } from './types';
+	import { isNodeStopped } from './layout/matching';
+	import { computeConnectedTrace } from './layout/trace';
 	import TopologyFlowNode from './TopologyFlowNode.svelte';
 	import TopologyGroupNode from './TopologyGroupNode.svelte';
 	import TopologyFlowEdge from './TopologyFlowEdge.svelte';
@@ -66,19 +67,6 @@
 		gopodEdge: TopologyFlowEdge
 	};
 
-	function tierDotClass(tone: TierTone): string {
-		switch (tone) {
-			case 'green':
-				return 'bg-[var(--status-green)]';
-			case 'blue':
-				return 'bg-[var(--status-blue)]';
-			case 'amber':
-				return 'bg-[var(--status-amber)]';
-			default:
-				return 'bg-[var(--accent)]';
-		}
-	}
-
 	function edgeMarkerColor(kind: string | undefined, isStopped: boolean): string {
 		if (isStopped) return 'var(--text-tertiary)';
 		if (kind === 'direct-port' || kind === 'storage') return 'var(--status-amber)';
@@ -129,13 +117,7 @@
 				for (const fe of prevEdges) {
 					const targetNode = incomingNodeById.get(fe.target);
 					const sourceNode = incomingNodeById.get(fe.source);
-					const isStopped =
-						targetNode?.status === 'stopped' ||
-						targetNode?.status === 'exited' ||
-						targetNode?.status === 'offline' ||
-						targetNode?.status === 'failed' ||
-						sourceNode?.status === 'stopped' ||
-						sourceNode?.status === 'exited';
+					const isStopped = isNodeStopped(targetNode?.status) || isNodeStopped(sourceNode?.status);
 					const kind = (fe.data as { kind?: string } | undefined)?.kind;
 					if ((fe.data as { isStopped?: boolean } | undefined)?.isStopped !== isStopped) {
 						fe.data = { ...fe.data, dashed: isStopped, isStopped };
@@ -183,13 +165,7 @@
 			flowEdges = currentGraph.edges.map((e) => {
 				const targetNode = nodeById.get(e.targetId);
 				const sourceNode = nodeById.get(e.sourceId);
-				const isStopped =
-					targetNode?.status === 'stopped' ||
-					targetNode?.status === 'exited' ||
-					targetNode?.status === 'offline' ||
-					targetNode?.status === 'failed' ||
-					sourceNode?.status === 'stopped' ||
-					sourceNode?.status === 'exited';
+				const isStopped = isNodeStopped(targetNode?.status) || isNodeStopped(sourceNode?.status);
 
 				const sourcePosition =
 					e.kind === 'localhost'
@@ -233,22 +209,77 @@
 		}
 	});
 
-	// Safe selection sync for external triggers (Esc key, inspector close)
+	// Sync selection + interactive focus-dim path trace cleanly without remounting SvelteFlow
 	$effect(() => {
 		const targetId = selectedItem?.kind === 'node' ? selectedItem.item.id : null;
+		const currentEdges = graph.edges;
+		const trace = computeConnectedTrace(targetId, currentEdges);
+
 		untrack(() => {
-			let updated = false;
-			for (const node of flowNodes) {
-				const shouldBeSelected = node.id === targetId;
-				if (node.selected !== shouldBeSelected) {
-					node.selected = shouldBeSelected;
-					const isGroup = node.type === 'gopodGroup';
-					node.zIndex = isGroup ? (shouldBeSelected ? 3 : 2) : shouldBeSelected ? 20 : 10;
-					updated = true;
+			// If a group node is selected, keep its children sharp; if a child is selected,
+			// keep its parent group sharp so SvelteFlow child opacity isn't accidentally dimmed.
+			const activeGroupIds = new Set<string>();
+			if (targetId) {
+				for (const node of flowNodes) {
+					const tn = node.data?.node as TopologyNode | undefined;
+					if (!tn) continue;
+					if (tn.parentId && trace.nodeIds.has(node.id)) {
+						activeGroupIds.add(tn.parentId);
+					}
+					if (tn.parentId === targetId) {
+						trace.nodeIds.add(node.id);
+					}
+				}
+				for (const gid of activeGroupIds) {
+					trace.nodeIds.add(gid);
 				}
 			}
-			if (updated) {
+
+			let nodesUpdated = false;
+			for (const node of flowNodes) {
+				const shouldBeSelected = node.id === targetId;
+				const isDimmed = Boolean(targetId && !trace.nodeIds.has(node.id));
+				const isHighlighted = Boolean(targetId && trace.nodeIds.has(node.id));
+				const isGroup = node.type === 'gopodGroup';
+				const nextZ = isGroup
+					? shouldBeSelected
+						? 3
+						: 2
+					: shouldBeSelected
+						? 20
+						: isHighlighted
+							? 15
+							: 10;
+
+				const prevData = (node.data || {}) as Record<string, unknown>;
+				if (
+					node.selected !== shouldBeSelected ||
+					node.zIndex !== nextZ ||
+					prevData.dimmed !== isDimmed ||
+					prevData.highlighted !== isHighlighted
+				) {
+					node.selected = shouldBeSelected;
+					node.zIndex = nextZ;
+					node.data = { ...prevData, dimmed: isDimmed, highlighted: isHighlighted };
+					nodesUpdated = true;
+				}
+			}
+			if (nodesUpdated) {
 				flowNodes = [...flowNodes];
+			}
+
+			let edgesUpdated = false;
+			for (const edge of flowEdges) {
+				const isDimmed = Boolean(targetId && !trace.edgeIds.has(edge.id));
+				const isHighlighted = Boolean(targetId && trace.edgeIds.has(edge.id));
+				const prevData = (edge.data || {}) as Record<string, unknown>;
+				if (prevData.dimmed !== isDimmed || prevData.highlighted !== isHighlighted) {
+					edge.data = { ...prevData, dimmed: isDimmed, highlighted: isHighlighted };
+					edgesUpdated = true;
+				}
+			}
+			if (edgesUpdated) {
+				flowEdges = [...flowEdges];
 			}
 		});
 	});
@@ -326,26 +357,5 @@
 			maskColor="rgba(0, 0, 0, 0.55)"
 			class="!rounded-[var(--radius-card)] !border !border-[var(--border)] !bg-[var(--bg-panel)] !shadow-xl"
 		/>
-
-		<!-- Explicit Column Tier Headers placed above startY=88 so cards never cover them -->
-		<ViewportPortal target="back">
-			{#each graph.tiers as tier (tier.id)}
-				<div
-					class="pointer-events-none absolute top-0 left-0 select-none"
-					style="transform: translate3d({tier.x}px, 16px, 0); width: {tier.width}px;"
-				>
-					<div
-						class="flex items-center justify-between border-b border-dashed border-[var(--color-kumo-line)] pb-2"
-					>
-						<span
-							class="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--color-kumo-base)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] shadow-xs"
-						>
-							<span class="h-2 w-2 rounded-full {tierDotClass(tier.tone)}"></span>
-							<span>{tier.step}. {tier.label}</span>
-						</span>
-					</div>
-				</div>
-			{/each}
-		</ViewportPortal>
 	</SvelteFlow>
 </div>

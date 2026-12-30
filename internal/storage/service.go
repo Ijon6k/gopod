@@ -241,6 +241,19 @@ func setupCmdEnv(cmd *exec.Cmd) {
 	}
 }
 
+// checkPodmanVolumeExists guards volume exports against silently backing up an
+// empty volume auto-created by the tar fallback. Tests may substitute it.
+var checkPodmanVolumeExists = podmanVolumeExists
+
+func podmanVolumeExists(ctx context.Context, name string) error {
+	cmd := exec.CommandContext(ctx, "podman", "volume", "exists", name)
+	setupCmdEnv(cmd)
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("volume %q not found (use runtime_inventory kind=volumes to see exact Podman volume names): %w", name, err)
+	}
+	return nil
+}
+
 func (s *Service) CreateSnapshot(ctx context.Context, snap VolumeSnapshot) (*VolumeSnapshot, error) {
 	if s.repo == nil {
 		return nil, errors.New("repository not initialized")
@@ -260,6 +273,9 @@ func (s *Service) CreateSnapshot(ctx context.Context, snap VolumeSnapshot) (*Vol
 	// security: the raw value is validated, not just its base — "/etc" passes
 	// Base() as "etc" but must be rejected before it reaches a bind mount.
 	if err := validateVolumeName(snap.VolumeName); err != nil {
+		return nil, err
+	}
+	if err := checkPodmanVolumeExists(ctx, snap.VolumeName); err != nil {
 		return nil, err
 	}
 	cleanFilename := filepath.Base(snap.Filename)

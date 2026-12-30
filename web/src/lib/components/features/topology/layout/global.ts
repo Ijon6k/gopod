@@ -1,6 +1,6 @@
 import type { Project, Service, Domain, Server } from '$lib/types';
 import type { TopologyNode, TopologyEdge, TopologyGraph, TopologyTierGuide } from '../types';
-import { COMPACT_NODE_HEIGHT } from './constants';
+import { COMPACT_NODE_HEIGHT, GATEWAY_WIDTH, GATEWAY_HEIGHT, GROUP_WIDTH } from './constants';
 import { computeBounds } from './path';
 
 function serviceSubtitle(svc: Service): string {
@@ -49,16 +49,16 @@ export function computeGlobalLayout({
 	const edges: TopologyEdge[] = [];
 
 	const colInternetX = 60;
-	const colProxyX = 340;
-	const colProjectsX = 640;
+	const colProxyX = 400;
+	const colProjectsX = 760;
 
-	const gatewayWidth = 220;
-	const gatewayHeight = 64;
-	const groupWidth = 376;
+	const gatewayWidth = GATEWAY_WIDTH;
+	const gatewayHeight = GATEWAY_HEIGHT;
+	const groupWidth = GROUP_WIDTH;
 	const groupPaddingTop = 52;
 	const groupPaddingBottom = 16;
-	const itemSpacing = 8;
-	const regionGap = 28;
+	const itemSpacing = 10;
+	const regionGap = 32;
 	const startY = 88;
 
 	const tiers: TopologyTierGuide[] = [

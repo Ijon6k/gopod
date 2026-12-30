@@ -2,6 +2,7 @@
 	import type { SelectedItem, TopologyNode } from './types';
 	import { parseContainerPorts } from './layout/ports';
 	import { ownerServiceId } from './layout/project/ownership';
+	import { resolveDomainTrace } from './layout/trace';
 	import { StatusBadge, CopyButton, Kbd } from '$lib/components/ui';
 	import { projects, services, containers, domains, volumes, server } from '$lib/data';
 	import {
@@ -127,6 +128,16 @@
 	let serviceDomainsList = $derived.by(() => {
 		if (!matchedService) return [];
 		return domains.filter((d) => d.serviceId === matchedService.id);
+	});
+
+	let domainTrace = $derived.by(() => {
+		if (node?.type !== 'domain') return null;
+		return resolveDomainTrace(
+			raw || { serviceId: node.serviceId, projectId: node.projectId },
+			projects,
+			services,
+			containers
+		);
 	});
 
 	let projectPublishedPorts = $derived.by(() => {
@@ -278,7 +289,7 @@
 			{:else if node.type === 'port'}
 				<PortInspector {node} />
 			{:else if node.type === 'domain'}
-				<DomainInspector {node} {raw} />
+				<DomainInspector {node} {raw} trace={domainTrace} />
 			{:else if node.type === 'proxy'}
 				<ProxyInspector {server} {domains} />
 			{:else if node.type === 'internet'}

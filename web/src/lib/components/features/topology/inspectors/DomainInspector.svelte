@@ -2,16 +2,27 @@
 	import { goto } from '$app/navigation';
 	import { Badge } from 'kumo-svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import { CopyButton } from '$lib/components/ui';
-	import { Globe, Lock, LockOpen, ArrowSquareOut } from 'phosphor-svelte';
+	import { CopyButton, StatusBadge } from '$lib/components/ui';
+	import type { DomainRouteTrace } from '../layout/trace';
+	import {
+		Globe,
+		Lock,
+		LockOpen,
+		ArrowSquareOut,
+		Folder,
+		Stack,
+		Cube,
+		ArrowRight
+	} from 'phosphor-svelte';
 	import type { TopologyNode } from '../types';
 
 	interface Props {
 		node: TopologyNode;
 		raw?: any;
+		trace?: DomainRouteTrace | null;
 	}
 
-	let { node, raw }: Props = $props();
+	let { node, raw, trace }: Props = $props();
 	let targetUrl = $derived(`${raw?.tls ? 'https' : 'http'}://${node.title}`);
 </script>
 
@@ -53,7 +64,7 @@
 		>
 			<span class="block text-[10px] text-[var(--text-tertiary)]">Upstream Port</span>
 			<span class="font-mono text-[var(--text-primary)]">
-				:{raw?.containerPort || raw?.proxyPort || 80}
+				:{trace?.containerPort || raw?.containerPort || raw?.proxyPort || 80}
 			</span>
 		</div>
 		<div
@@ -64,6 +75,76 @@
 		</div>
 	</div>
 </div>
+
+<!-- Route Trace: Project -> Service -> Target Container :Port -->
+{#if trace}
+	<div
+		class="flex flex-col gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-2xs"
+	>
+		<div class="flex items-center justify-between text-xs font-semibold text-[var(--text-primary)]">
+			<span>Route Trace</span>
+			<StatusBadge status={trace.liveStatus} size="sm" />
+		</div>
+
+		<div class="flex flex-col gap-1.5 text-xs">
+			{#if trace.project}
+				<button
+					type="button"
+					onclick={() => goto(`/projects/${trace.project!.id}`)}
+					class="flex w-full cursor-pointer items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--accent)]"
+				>
+					<span class="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]">
+						<Folder size={13} class="shrink-0 text-[var(--text-tertiary)]" />
+						<span class="text-[11px] text-[var(--text-tertiary)]">Project</span>
+					</span>
+					<span class="truncate font-medium text-[var(--text-primary)]">{trace.project.name}</span>
+				</button>
+			{/if}
+
+			{#if trace.service}
+				<button
+					type="button"
+					onclick={() =>
+						goto(`/projects/${trace.service!.projectId}/services/${trace.service!.id}`)}
+					class="flex w-full cursor-pointer items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left transition-colors hover:border-[var(--accent)]"
+				>
+					<span class="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]">
+						<Stack size={13} class="shrink-0 text-[var(--accent)]" />
+						<span class="text-[11px] text-[var(--text-tertiary)]">Service</span>
+					</span>
+					<span class="truncate font-medium text-[var(--text-primary)]">{trace.service.name}</span>
+				</button>
+			{/if}
+
+			<div
+				class="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5"
+			>
+				<span class="flex min-w-0 items-center gap-2">
+					<Cube size={13} class="shrink-0 text-[var(--status-green)]" />
+					<span class="text-[11px] text-[var(--text-tertiary)]">Target</span>
+				</span>
+				<span class="truncate font-mono text-[11.5px] font-medium text-[var(--text-primary)]">
+					{trace.targetLabel}:{trace.containerPort}
+				</span>
+			</div>
+		</div>
+
+		{#if trace.service}
+			<Button
+				variant="secondary"
+				size="sm"
+				class="mt-0.5 w-full justify-center"
+				onclick={() =>
+					goto(
+						`/projects/${trace.service!.projectId}/services/${trace.service!.id}?tab=containers`
+					)}
+			>
+				<span>Open Service Containers</span>
+				<ArrowRight size={13} />
+			</Button>
+		{/if}
+	</div>
+{/if}
 
 <div class="mt-2 flex flex-col gap-2">
 	<Button

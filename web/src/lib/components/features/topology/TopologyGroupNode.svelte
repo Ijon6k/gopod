@@ -7,6 +7,7 @@
 
 	let { data, selected }: NodeProps = $props();
 	let node = $derived(data.node as TopologyNode);
+	let dimmed = $derived(Boolean((data as any)?.dimmed));
 
 	let groupType = $derived(node.groupType || 'service');
 
@@ -53,9 +54,10 @@
 <div
 	style="width: {node.width}px; height: {node.height}px;"
 	class={cn(
-		'relative rounded-[var(--radius-card)] p-3.5 text-left select-none',
+		'relative rounded-[var(--radius-card)] p-3.5 text-left transition-opacity duration-150 select-none',
 		borderStyle,
-		selected && 'border-[var(--accent)] shadow-md ring-2 ring-[var(--accent)]'
+		selected && 'border-[var(--accent)] shadow-md ring-2 ring-[var(--accent)]',
+		dimmed && 'opacity-[0.22]'
 	)}
 >
 	<!-- Group Header (Drag Handle) styled strictly with Kumo Semantic Tokens -->

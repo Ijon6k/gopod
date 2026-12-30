@@ -317,9 +317,51 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		_ = os.Remove(envFile)
 	}
 
+	usePod := s.InPod || s.RuntimeTarget == "pod"
+	buildArgs := []string{"up", "-d"}
+	if gitBacked {
+		buildArgs = append(buildArgs, "--build", "--remove-orphans")
+	}
+
+	var runner string
+	var args []string
+	var downRunner string
+	var downArgs []string
+	// For standalone stacks, prefer Compose v2 (docker-compose) over podman-compose
+	// because podman-compose passes --requires for transitive depends_on graphs
+	// which fails on Podman 5 with "not found in input list".
+	if !usePod {
+		if _, err := exec.LookPath("docker-compose"); err == nil {
+			runner = "docker-compose"
+			args = append([]string{"-p", projectName, "-f", composeFile}, buildArgs...)
+			downRunner = "docker-compose"
+			downArgs = []string{"-p", projectName, "-f", composeFile, "down", "-v"}
+		}
+	}
+	if runner == "" {
+		if _, err := exec.LookPath("podman-compose"); err == nil {
+			runner = "podman-compose"
+			podVal := "false"
+			if usePod {
+				podVal = "true"
+			}
+			args = append([]string{"--in-pod", podVal, "-p", projectName, "-f", composeFile}, buildArgs...)
+			if gitBacked && trigger == "rebuild" {
+				args = append(args, "--no-cache")
+			}
+			downRunner = "podman-compose"
+			downArgs = []string{"-p", projectName, "-f", composeFile, "down", "-v"}
+		} else {
+			runner = "podman"
+			args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
+			downRunner = "podman"
+			downArgs = []string{"compose", "-p", projectName, "-f", composeFile, "down", "-v"}
+		}
+	}
+
 	if trigger == "fresh-volumes" || trigger == "fresh_volumes" {
 		logLine("[STEP] Fresh Volumes requested: purging ephemeral containers and volumes (down -v)...")
-		downCmd := exec.CommandContext(ctx, "podman-compose", "-p", projectName, "-f", composeFile, "down", "-v")
+		downCmd := exec.CommandContext(ctx, downRunner, downArgs...)
 		downCmd.Dir = workingDir
 		d.setupCmdEnv(downCmd)
 		dStdout, _ := downCmd.StdoutPipe()
@@ -337,55 +379,45 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		_ = d.podmanClient.EnsureNetwork(ctx, "gopod-net")
 	}
 
-	var runner string
-	var args []string
-	usePod := s.InPod || s.RuntimeTarget == "pod"
-	buildArgs := []string{"up", "-d"}
-	if gitBacked {
-		buildArgs = append(buildArgs, "--build", "--remove-orphans")
-	}
-
-	if _, err := exec.LookPath("podman-compose"); err == nil {
-		runner = "podman-compose"
-		podVal := "false"
-		if usePod {
-			podVal = "true"
-		}
-		args = append([]string{"--in-pod", podVal, "-p", projectName, "-f", composeFile}, buildArgs...)
-		if gitBacked && trigger == "rebuild" {
-			args = append(args, "--no-cache")
-		}
-	} else {
-		runner = "podman"
-		args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
-	}
-
 	logLine(fmt.Sprintf("[STEP] Executing: %s %s...", runner, strings.Join(args, " ")))
 
-	cmd := exec.CommandContext(ctx, runner, args...)
-	cmd.Dir = workingDir
-	d.setupCmdEnv(cmd)
-	if authFile, hosts, cleanupAuth, authErr := d.writeRegistriesAuthFile(ctx, s, content); authErr != nil {
+	authFile, hosts, cleanupAuth, authErr := d.writeRegistriesAuthFile(ctx, s, content)
+	if authErr != nil {
 		logLine(fmt.Sprintf("[WARN] Could not prepare registry auth file: %v", authErr))
 	} else if authFile != "" {
 		defer cleanupAuth()
-		cmd.Env = append(cmd.Env, "REGISTRY_AUTH_FILE="+authFile)
 		logLine(fmt.Sprintf("[INFO] Using registry credentials for: %s", strings.Join(hosts, ", ")))
 	}
-	for _, env := range s.EnvVars {
-		if env.Key != "" && !strings.HasPrefix(env.Key, "#") {
-			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", env.Key, env.Value))
+
+	applyComposeEnv := func(c *exec.Cmd) {
+		d.setupCmdEnv(c)
+		c.Env = append(c.Env, "COMPOSE_PROGRESS=plain", "NO_COLOR=1")
+		if authFile != "" {
+			c.Env = append(c.Env, "REGISTRY_AUTH_FILE="+authFile, "DOCKER_CONFIG="+filepath.Dir(authFile))
+		}
+		for _, env := range s.EnvVars {
+			if env.Key != "" && !strings.HasPrefix(env.Key, "#") {
+				c.Env = append(c.Env, fmt.Sprintf("%s=%s", env.Key, env.Value))
+			}
 		}
 	}
+
+	cmd := exec.CommandContext(ctx, runner, args...)
+	cmd.Dir = workingDir
+	applyComposeEnv(cmd)
 
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
 		logLine(fmt.Sprintf("[WARN] %s start error: %v. Retrying with alternate runner...", runner, err))
-		if runner == "podman-compose" {
+		switch runner {
+		case "docker-compose":
+			runner = "podman-compose"
+			args = append([]string{"--in-pod", "false", "-p", projectName, "-f", composeFile}, buildArgs...)
+		case "podman-compose":
 			runner = "podman"
 			args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
-		} else {
+		default:
 			runner = "podman-compose"
 			args = append([]string{"-p", projectName, "-f", composeFile}, buildArgs...)
 			if gitBacked && trigger == "rebuild" {
@@ -394,12 +426,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		}
 		cmd = exec.CommandContext(ctx, runner, args...)
 		cmd.Dir = workingDir
-		d.setupCmdEnv(cmd)
-		for _, env := range s.EnvVars {
-			if env.Key != "" && !strings.HasPrefix(env.Key, "#") {
-				cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", env.Key, env.Value))
-			}
-		}
+		applyComposeEnv(cmd)
 		stdout, _ = cmd.StdoutPipe()
 		stderr, _ = cmd.StderrPipe()
 		if err2 := cmd.Start(); err2 != nil {

@@ -106,26 +106,20 @@ func (d *Deployer) writeRegistriesAuthFile(ctx context.Context, s Service, compo
 	if err := os.MkdirAll(authDir, 0700); err != nil {
 		return "", nil, noop, fmt.Errorf("create auth dir: %w", err)
 	}
-	f, err := os.CreateTemp(authDir, "registry-*.json")
+	tmpDir, err := os.MkdirTemp(authDir, "reg-*")
 	if err != nil {
-		return "", nil, noop, fmt.Errorf("create auth file: %w", err)
+		return "", nil, noop, fmt.Errorf("create auth temp dir: %w", err)
 	}
-	path := f.Name()
-	cleanup := func() { _ = os.Remove(path) }
+	if err := os.Chmod(tmpDir, 0700); err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return "", nil, noop, fmt.Errorf("chmod auth temp dir: %w", err)
+	}
+	path := filepath.Join(tmpDir, "config.json")
+	cleanup := func() { _ = os.RemoveAll(tmpDir) }
 
-	if err := f.Chmod(0600); err != nil {
-		_ = f.Close()
-		cleanup()
-		return "", nil, noop, fmt.Errorf("chmod auth file: %w", err)
-	}
-	if _, err := f.Write(raw); err != nil {
-		_ = f.Close()
+	if err := os.WriteFile(path, raw, 0600); err != nil {
 		cleanup()
 		return "", nil, noop, fmt.Errorf("write auth file: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		cleanup()
-		return "", nil, noop, fmt.Errorf("close auth file: %w", err)
 	}
 	return path, hosts, cleanup, nil
 }

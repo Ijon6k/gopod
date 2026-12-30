@@ -404,68 +404,72 @@
 
 				<!-- Terminal Logs Toolbar -->
 				<div
-					class="flex shrink-0 flex-col gap-2 border-b border-kumo-hairline bg-kumo-base px-4 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-2.5"
+					class="flex shrink-0 flex-col gap-2 border-b border-kumo-hairline bg-kumo-base px-4 py-2 sm:flex-row sm:flex-nowrap sm:items-center sm:gap-2.5 sm:px-5"
 				>
-					<!-- Search Filter + Level Filter Chips -->
-					<div class="flex flex-1 flex-wrap items-center gap-2">
+					<!-- Search Filter -->
+					<div class="min-w-0 flex-1">
 						<SearchInput
 							bind:value={searchQuery}
 							placeholder="Search deployment logs…"
-							class="min-w-[180px] flex-1 text-xs sm:text-sm"
+							class="w-full text-xs"
 						/>
-						<div
-							class="flex shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 text-[11px]"
-						>
-							<button
-								type="button"
-								onclick={() => (levelFilter = 'all')}
-								class="cursor-pointer rounded px-2 py-1 font-medium transition-colors {levelFilter ===
-								'all'
-									? 'bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-xs'
-									: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-							>
-								All
-							</button>
-							<button
-								type="button"
-								onclick={() => (levelFilter = 'error')}
-								class="cursor-pointer rounded px-2 py-1 font-medium transition-colors {levelFilter ===
-								'error'
-									? 'bg-[var(--status-red-muted)] text-[var(--status-red)]'
-									: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-							>
-								Errors{errorCount > 0 ? ` (${errorCount})` : ''}
-							</button>
-							<button
-								type="button"
-								onclick={() => (levelFilter = 'warn')}
-								class="cursor-pointer rounded px-2 py-1 font-medium transition-colors {levelFilter ===
-								'warn'
-									? 'bg-[var(--status-amber-muted)] text-[var(--status-amber)]'
-									: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-							>
-								Warnings{warnCount > 0 ? ` (${warnCount})` : ''}
-							</button>
-						</div>
 					</div>
 
+					<!-- Level Filter Chips -->
+					<div
+						class="flex shrink-0 items-center self-start rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-0.5 text-[11px] sm:self-auto"
+					>
+						<button
+							type="button"
+							onclick={() => (levelFilter = 'all')}
+							class="cursor-pointer rounded px-2 py-1 leading-none font-medium whitespace-nowrap transition-colors {levelFilter ===
+							'all'
+								? 'bg-[var(--bg-panel)] text-[var(--text-primary)] shadow-xs'
+								: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+						>
+							All
+						</button>
+						<button
+							type="button"
+							onclick={() => (levelFilter = 'error')}
+							class="cursor-pointer rounded px-2 py-1 leading-none font-medium whitespace-nowrap transition-colors {levelFilter ===
+							'error'
+								? 'bg-[var(--status-red-muted)] text-[var(--status-red)]'
+								: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+						>
+							Errors{errorCount > 0 ? ` (${errorCount})` : ''}
+						</button>
+						<button
+							type="button"
+							onclick={() => (levelFilter = 'warn')}
+							class="cursor-pointer rounded px-2 py-1 leading-none font-medium whitespace-nowrap transition-colors {levelFilter ===
+							'warn'
+								? 'bg-[var(--status-amber-muted)] text-[var(--status-amber)]'
+								: 'text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
+						>
+							Warnings{warnCount > 0 ? ` (${warnCount})` : ''}
+						</button>
+					</div>
+
+					<div class="hidden h-4 w-px shrink-0 bg-kumo-hairline sm:block"></div>
+
 					<!-- Actions: AutoScroll, Copy, Download -->
-					<div class="flex items-center justify-between gap-2 sm:justify-end sm:gap-3">
+					<div class="flex shrink-0 items-center justify-between gap-2 sm:justify-end sm:gap-2">
 						<Switch size="sm" bind:checked={autoScroll} label="Auto-scroll" />
 
 						<div class="h-3.5 w-px bg-kumo-hairline"></div>
 
-						<div class="flex items-center gap-1 sm:gap-1.5">
+						<div class="flex items-center gap-1">
 							<Button
 								variant="ghost"
 								size="sm"
 								onclick={copyAllLogs}
-								class="h-7 px-2 text-xs text-kumo-default"
+								class="h-7 px-2 text-xs whitespace-nowrap text-kumo-default"
 								aria-label={copiedLogs ? 'Copied' : 'Copy logs'}
 							>
 								{#if copiedLogs}
 									<Check size={13} class="text-kumo-success" />
-									<span class="text-kumo-success font-medium">Copied</span>
+									<span class="font-medium text-kumo-success">Copied</span>
 								{:else}
 									<Copy size={13} />
 									<span class="xs:inline hidden sm:inline">Copy logs</span>
@@ -476,7 +480,7 @@
 								variant="ghost"
 								size="sm"
 								onclick={downloadLogFile}
-								class="h-7 px-2 text-xs text-kumo-default"
+								class="h-7 px-2 text-xs whitespace-nowrap text-kumo-default"
 								aria-label="Download logs"
 							>
 								<DownloadSimple size={13} />
@@ -558,18 +562,21 @@
 									class="group flex items-start gap-2 rounded px-1.5 py-0.5 transition-colors {rowTint}"
 								>
 									<span
-										class="min-w-[26px] shrink-0 text-right text-[11px] text-[var(--text-muted)] tabular-nums select-none group-hover:text-[var(--text-tertiary)] sm:min-w-[32px]"
+										class="h-5 min-w-[28px] shrink-0 text-right text-[11px] leading-5 text-[var(--text-muted)] tabular-nums select-none group-hover:text-[var(--text-tertiary)] sm:min-w-[32px]"
 									>
 										{idx + 1}
 									</span>
 									{#if entry.timestamp}
 										<span
-											class="shrink-0 text-[11px] text-[var(--text-muted)] tabular-nums select-none"
+											class="h-5 shrink-0 text-[11px] leading-5 text-[var(--text-muted)] tabular-nums select-none"
 										>
 											{entry.timestamp}
 										</span>
 									{/if}
-									<span class="mt-[3px] shrink-0" aria-hidden="true">
+									<span
+										class="flex h-5 w-4 shrink-0 items-center justify-center"
+										aria-hidden="true"
+									>
 										{#if entry.level === 'error'}
 											<XCircle size={13} weight="fill" class="text-[var(--status-red)]" />
 										{:else if entry.level === 'warn'}
@@ -584,7 +591,7 @@
 											<Info size={13} class="text-[var(--text-muted)]" />
 										{/if}
 									</span>
-									<span class="min-w-0 flex-1 break-words whitespace-pre-wrap {textColor}">
+									<span class="min-w-0 flex-1 leading-5 break-words whitespace-pre-wrap {textColor}">
 										{entry.message}
 									</span>
 								</div>

@@ -318,12 +318,14 @@ func TestDeployComposeFromGitWritesRuntimeAndRunsPodmanCompose(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("GIT_SSL_NO_VERIFY", "true")
 
-	// Stub podman-compose to record invocation args & working dir.
+	// Stub compose runners (docker-compose and podman-compose) to record invocation args & working dir.
 	binDir := t.TempDir()
 	argvLog := filepath.Join(t.TempDir(), "podman-compose.args")
 	stubScript := "#!/bin/sh\necho \"PWD=$PWD ARGS=$*\" > \"" + argvLog + "\"\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(binDir, "podman-compose"), []byte(stubScript), 0o755); err != nil {
-		t.Fatal(err)
+	for _, bin := range []string{"docker-compose", "podman-compose"} {
+		if err := os.WriteFile(filepath.Join(binDir, bin), []byte(stubScript), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 

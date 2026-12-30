@@ -43,7 +43,10 @@ ARG RAILPACK_VERSION=v0.44.0
 ARG NIXPACKS_VERSION=v1.41.0
 ARG BUILDKIT_VERSION=v0.35.1
 
-RUN apk add --no-cache ca-certificates tzdata git podman podman-compose curl tar \
+RUN apk add --no-cache ca-certificates tzdata git podman podman-compose docker-cli-compose curl tar \
+ && if [ -x /usr/libexec/docker/cli-plugins/docker-compose ] && [ ! -e /usr/local/bin/docker-compose ]; then \
+      ln -s /usr/libexec/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose; \
+    fi \
  && ARCH="${TARGETARCH:-amd64}" \
  && case "${ARCH}" in \
       arm64|aarch64) RP_ARCH="arm64"; NX_ARCH="aarch64"; BK_ARCH="arm64" ;; \

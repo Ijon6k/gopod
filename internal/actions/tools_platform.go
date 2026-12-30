@@ -595,7 +595,7 @@ func buildPlatformActions(deps Deps) []Action {
 						return nil, fmt.Errorf("%w: destinationId is required", ErrBadInput)
 					}
 					if err := deps.Storage.TestDestination(ctx, id, ""); err != nil {
-						return map[string]any{"ok": false, "destinationId": id, "error": err.Error()}, nil
+						return map[string]any{"ok": false, "destinationId": id, "error": err.Error()}, nil //nolint:nilerr // structured probe failure result
 					}
 					return map[string]any{"ok": true, "destinationId": id}, nil
 				case "delete":

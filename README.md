@@ -115,6 +115,32 @@ After that:
 - Dashboard: `http://<host>:8085` (first visit opens the setup wizard to create the initial admin account; additional users and roles can be configured later in Access Control).
 - Caddy ingress: `:80` / `:443` for your service domains.
 
+### CLI Installer (Linux, macOS, Windows)
+
+Install the standalone `gopod` CLI binary to manage remote GOPOD instances with a scoped API token (`gp_...`):
+
+```bash
+# Linux & macOS (defaults to latest release)
+curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install-cli.sh | bash
+
+# Pin a specific version
+curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install-cli.sh | GOPOD_VERSION=v0.2.0 bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install-cli.ps1 | iex
+```
+
+Then authenticate:
+
+```bash
+gopod login --url https://gopod.example.com --token gp_YOUR_TOKEN
+gopod status
+```
+
+See [docs/api-mcp-cli.md](docs/api-mcp-cli.md) for the full command reference and MCP client configuration snippets.
+
 ## Development
 
 Day-to-day development does not need the container path. The backend is a plain Go server; the web UI is SvelteKit with Vite HMR proxying `/api` and WebSockets to it.
@@ -168,22 +194,31 @@ graph TD
 ```
 gopod/
 ├── cmd/
-│   └── gopod/                # main server entrypoint
+│   └── gopod/                # unified server + CLI entrypoint
 ├── internal/
+│   ├── actions/              # unified action / tool registry (MCP + CLI)
 │   ├── activity/             # engine events
 │   ├── audit/                # request audit trails
-│   ├── auth/                 # sessions, RBAC, rate limiting
+│   ├── auth/                 # sessions, scoped API tokens, RBAC, rate limiting
+│   ├── cli/                  # HTTP API CLI client & profiles
+│   ├── compose/              # Compose parsing & env interpolation
 │   ├── credentials/          # deploy keys, PATs, registry auth
 │   ├── db/                   # SQLite connection, migrations, seed
+│   ├── deployer/             # deployment engine (image, compose, pod, quadlet, buildpacks)
+│   ├── deploylog/            # streaming deployment log manager
+│   ├── gc/                   # garbage collection preview & execution
 │   ├── githubapp/            # GitHub App manifest & installation tokens
 │   ├── ingress/              # Caddy route generation + reconciliation
+│   ├── mcp/                  # Streamable HTTP MCP server (/api/mcp)
 │   ├── notifications/        # Discord & Telegram alert channels
 │   ├── podman/               # libpod REST client (containers, images, volumes, networks)
 │   ├── projects/             # project CRUD & RBAC
-│   ├── runtime/              # exec/streams, metrics, quadlet units
+│   ├── quadlet/              # Quadlet unit parser, validator & path helpers
+│   ├── runtime/              # exec/streams, metrics, runtime inventory
 │   ├── server/               # router, middleware, static SPA
-│   ├── services/             # services, deployments, builders, logs
+│   ├── services/             # service CRUD, handlers, webhooks
 │   ├── storage/              # volume snapshots, DB dumps, S3 & self-backups
+│   ├── systemd/              # systemd user D-Bus & journal helpers
 │   └── updater/              # self-update executor (Quadlet, container, binary)
 ├── pkg/                      # reusable crypto & HTTP utilities
 ├── web/                      # SvelteKit 2 + Svelte 5 (runes), Tailwind 4, Bun (embedded via web/embed.go)

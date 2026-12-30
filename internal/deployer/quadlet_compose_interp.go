@@ -275,11 +275,6 @@ func normalizeQuadletVolume(rawVol string, workspaceHostDir string) string {
 	return fmt.Sprintf("%s:%s:%s", src, dst, strings.Join(cleanOpts, ","))
 }
 
-// resolveQuadletDirs delegates to the centralized internal/quadlet package.
-func resolveQuadletDirs() (string, string) {
-	return quadlet.ResolveDirs()
-}
-
 // quadletEnvFilePath delegates to the centralized internal/quadlet package.
 func quadletEnvFilePath(unitStem string) string {
 	return quadlet.EnvFilePath(unitStem)

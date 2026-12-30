@@ -1083,7 +1083,7 @@ func (d *Deployer) ControlQuadletUnit(ctx context.Context, s Service, action str
 	switch act {
 	case "daemon-reload":
 		if out, err := d.systemctlUser(ctx, "daemon-reload"); err != nil {
-			return d.GetQuadletSupervisionDetail(ctx, s), fmt.Errorf("daemon-reload failed: %v (%s)", err, strings.TrimSpace(out))
+			return d.GetQuadletSupervisionDetail(ctx, s), fmt.Errorf("daemon-reload failed: %w (%s)", err, strings.TrimSpace(out))
 		}
 		return d.GetQuadletSupervisionDetail(ctx, s), nil
 	case "start", "stop", "restart":

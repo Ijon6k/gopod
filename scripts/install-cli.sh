@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO="${GOPOD_REPO:-Ijon6k/gopod}"
+VERSION="${GOPOD_VERSION:-latest}"
+INSTALL_DIR="${GOPOD_INSTALL_DIR:-}"
+
+OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+ARCH="$(uname -m)"
+
+case "$OS" in
+  linux|darwin) ;;
+  *)
+    echo "Unsupported OS: $OS (use install-cli.ps1 on Windows)" >&2
+    exit 1
+    ;;
+esac
+
+case "$ARCH" in
+  x86_64|amd64) ARCH="amd64" ;;
+  arm64|aarch64) ARCH="arm64" ;;
+  *)
+    echo "Unsupported architecture: $ARCH" >&2
+    exit 1
+    ;;
+esac
+
+if [ "$OS" = "darwin" ] && [ "$ARCH" = "amd64" ]; then
+  echo "Prebuilt macOS binaries target arm64; build from source on Intel macOS." >&2
+  exit 1
+fi
+
+if [ -z "$INSTALL_DIR" ]; then
+  if [ -w "/usr/local/bin" ]; then
+    INSTALL_DIR="/usr/local/bin"
+  else
+    INSTALL_DIR="${HOME}/.local/bin"
+  fi
+fi
+
+mkdir -p "$INSTALL_DIR"
+
+ASSET="gopod_${OS}_${ARCH}"
+if [ "$VERSION" = "latest" ]; then
+  URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+else
+  URL="https://github.com/${REPO}/releases/download/${VERSION}/${ASSET}"
+fi
+
+TMP_FILE="$(mktemp)"
+trap 'rm -f "$TMP_FILE"' EXIT
+
+echo "Downloading ${URL}..."
+curl -fsSL "$URL" -o "$TMP_FILE"
+chmod +x "$TMP_FILE"
+mv "$TMP_FILE" "${INSTALL_DIR}/gopod"
+
+echo "Installed gopod CLI to ${INSTALL_DIR}/gopod"
+"${INSTALL_DIR}/gopod" --help >/dev/null 2>&1 || true
+
+case ":$PATH:" in
+  *":${INSTALL_DIR}:"*) ;;
+  *)
+    echo "Add ${INSTALL_DIR} to your PATH to run 'gopod' from anywhere:"
+    echo "  export PATH=\"${INSTALL_DIR}:\$PATH\""
+    ;;
+esac

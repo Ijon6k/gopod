@@ -13,7 +13,7 @@ type contextKey string
 
 const (
 	userContextKey     contextKey = "gopod_auth_user"
-	apiTokenContextKey contextKey = "gopod_api_token"
+	apiTokenContextKey contextKey = "gopod_api_token" //nolint:gosec // context key name, not a credential
 )
 
 // WithUser returns a copy of ctx carrying the authenticated User.

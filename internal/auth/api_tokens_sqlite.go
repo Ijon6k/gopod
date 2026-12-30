@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 )
@@ -120,7 +121,7 @@ func (r *SQLiteRepository) GetAPITokenByID(ctx context.Context, id string) (*API
 		JOIN users u ON t.user_id = u.id
 		WHERE t.id = ?`, id)
 	if err := scanAPIToken(row, &tok, nil); err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err

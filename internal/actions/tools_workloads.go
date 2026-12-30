@@ -558,7 +558,7 @@ func buildWorkloadActions(deps Deps) []Action {
 				if err != nil {
 					return nil, err
 				}
-				secrets := collectSecretValues(deps, ctx, dep.ServiceID)
+				secrets := collectSecretValues(ctx, deps, dep.ServiceID)
 				return map[string]any{
 					"deploymentId": dep.ID,
 					"serviceId":    dep.ServiceID,
@@ -604,7 +604,7 @@ func buildWorkloadActions(deps Deps) []Action {
 				if tail > 2000 {
 					tail = 2000
 				}
-				secrets := collectSecretValues(deps, ctx, svc.ID)
+				secrets := collectSecretValues(ctx, deps, svc.ID)
 				if strings.EqualFold(in.Source, "journal") {
 					out, err := deps.Services.GetServiceJournal(ctx, svc.ID, tail)
 					if err != nil {
@@ -1023,7 +1023,7 @@ func sortStrings(items []string) {
 	}
 }
 
-func collectSecretValues(deps Deps, ctx context.Context, serviceID string) []string {
+func collectSecretValues(ctx context.Context, deps Deps, serviceID string) []string {
 	if deps.Services == nil || serviceID == "" {
 		return nil
 	}

@@ -8,5 +8,4 @@ type LogManager = deploylog.Manager
 var (
 	NewLogManager        = deploylog.NewManager
 	ValidDeploymentLogID = deploylog.ValidID
-	streamLines          = deploylog.StreamLines
 )

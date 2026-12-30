@@ -11,10 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/ijon6k/gopod/internal/actions"
 	"github.com/ijon6k/gopod/internal/auth"
 	"github.com/ijon6k/gopod/pkg/httputil"
-	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -93,7 +94,7 @@ func NewHandler(registry *actions.Registry, authService *auth.Service, version s
 		version:     version,
 		limiter:     newRateLimiter(defaultRateLimit, defaultRateWindow),
 	}
-	h.stream = sdkmcp.NewStreamableHTTPHandler(h.buildServerForRequest, &sdkmcp.StreamableHTTPOptions{
+	h.stream = mcp.NewStreamableHTTPHandler(h.buildServerForRequest, &mcp.StreamableHTTPOptions{
 		Stateless:                  true,
 		JSONResponse:               true,
 		DisableLocalhostProtection: true, // Auth is strictly Bearer API token; reverse proxies forward external Host headers to 127.0.0.1.
@@ -160,7 +161,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.stream.ServeHTTP(w, r.WithContext(ctx))
 }
 
-func (h *Handler) buildServerForRequest(r *http.Request) *sdkmcp.Server {
+func (h *Handler) buildServerForRequest(r *http.Request) *mcp.Server {
 	user, okU := auth.UserFromContext(r.Context())
 	tok, okT := auth.APITokenFromContext(r.Context())
 	if !okU || !okT {
@@ -175,11 +176,11 @@ func (h *Handler) buildServerForRequest(r *http.Request) *sdkmcp.Server {
 		Source: "mcp",
 	}
 
-	srv := sdkmcp.NewServer(&sdkmcp.Implementation{
+	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "gopod",
 		Title:   "GOPOD Control Plane",
 		Version: h.version,
-	}, &sdkmcp.ServerOptions{
+	}, &mcp.ServerOptions{
 		Instructions: "GOPOD rootless Podman PaaS control plane. Only tools allowed by the active API token scope are listed. Secret values are masked unless canRevealSecrets is explicitly enabled.",
 	})
 
@@ -187,16 +188,16 @@ func (h *Handler) buildServerForRequest(r *http.Request) *sdkmcp.Server {
 		action := act
 		destructive := action.RiskLevel == actions.RiskDestructive
 		readOnly := action.RiskLevel == actions.RiskRead
-		tool := &sdkmcp.Tool{
+		tool := &mcp.Tool{
 			Name:        action.Name,
 			Description: action.Description,
 			InputSchema: action.InputSchema,
-			Annotations: &sdkmcp.ToolAnnotations{
+			Annotations: &mcp.ToolAnnotations{
 				ReadOnlyHint:    readOnly,
 				DestructiveHint: &destructive,
 			},
 		}
-		srv.AddTool(tool, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		srv.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			var rawArgs json.RawMessage
 			if req != nil && req.Params != nil && len(req.Params.Arguments) > 0 {
 				rawArgs = req.Params.Arguments
@@ -217,20 +218,20 @@ func (h *Handler) buildServerForRequest(r *http.Request) *sdkmcp.Server {
 				if errors.Is(err, actions.ErrActionNotFound) {
 					return nil, err
 				}
-				return &sdkmcp.CallToolResult{
+				return &mcp.CallToolResult{
 					IsError: true,
-					Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: err.Error()}},
+					Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}},
 				}, nil
 			}
 			encoded, marshalErr := json.Marshal(compactMCPResult(result))
 			if marshalErr != nil {
-				return &sdkmcp.CallToolResult{
+				return &mcp.CallToolResult{
 					IsError: true,
-					Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "failed to encode result: " + marshalErr.Error()}},
-				}, nil
+					Content: []mcp.Content{&mcp.TextContent{Text: "failed to encode result: " + marshalErr.Error()}},
+				}, nil //nolint:nilerr // MCP protocol returns tool errors inside CallToolResult
 			}
-			return &sdkmcp.CallToolResult{
-				Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: string(encoded)}},
+			return &mcp.CallToolResult{
+				Content: []mcp.Content{&mcp.TextContent{Text: string(encoded)}},
 			}, nil
 		})
 	}

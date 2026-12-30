@@ -388,7 +388,7 @@ func containsUnexpandedVar(v string) bool {
 	if idx < 0 {
 		return false
 	}
-	return strings.Index(v[idx+2:], "}") >= 0
+	return strings.Contains(v[idx+2:], "}")
 }
 
 func validateUnitDirectivesAST(fileName, content string) error {
@@ -455,10 +455,10 @@ func validateQuadletVolume(val string) error {
 		hasLowerZ := false
 		hasUpperZ := false
 		for _, opt := range strings.Split(parts[2], ",") {
-			o := strings.TrimSpace(opt)
-			if o == "z" {
+			switch strings.TrimSpace(opt) {
+			case "z":
 				hasLowerZ = true
-			} else if o == "Z" {
+			case "Z":
 				hasUpperZ = true
 			}
 		}

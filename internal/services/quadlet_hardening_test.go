@@ -46,7 +46,7 @@ func TestDemoteQuadletLosslessRoundTrip(t *testing.T) {
 	}
 	defer dbConn.Close()
 
-	if _, err := dbConn.DB.Exec(`INSERT INTO projects (id, name, description) VALUES ('proj-1', 'Test Project', '')`); err != nil {
+	if _, err := dbConn.Exec(`INSERT INTO projects (id, name, description) VALUES ('proj-1', 'Test Project', '')`); err != nil {
 		t.Fatalf("seed project: %v", err)
 	}
 

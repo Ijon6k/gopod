@@ -62,9 +62,10 @@ func ValidateCustomCaddyfile(raw string) error {
 			inComment = true
 			continue
 		}
-		if ch == '{' {
+		switch ch {
+		case '{':
 			depth++
-		} else if ch == '}' {
+		case '}':
 			depth--
 			if depth < 0 {
 				return fmt.Errorf("%w: unexpected closing brace '}' in custom Caddyfile", ErrValidation)
@@ -91,7 +92,7 @@ func (s *Service) LoadCustomCaddyfile(ctx context.Context) (string, error) {
 	var val string
 	err := s.settingsDB.QueryRowContext(ctx, `SELECT value FROM system_settings WHERE key = ?`, customCaddyfileSettingKey).Scan(&val)
 	if err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // missing setting row falls back to empty snippet
 	}
 	val = strings.TrimSpace(val)
 	if s.reconciler != nil {

@@ -94,12 +94,12 @@ func (d *Deployer) cloneRepoToDir(ctx context.Context, s Service, targetDir, sec
 			"GOPOD_GIT_ASKPASS_TOKEN="+tok,
 		)
 		redactions = append(redactions, [2]string{tok, "***redacted***"})
-		logLine("🐙 Using GitHub App installation token for repository clone")
+		logLine("[INFO] Using GitHub App installation token for repository clone")
 	} else if s.GitCredentialID != "" {
 		// HTTPS access token: the username travels in the URL, the secret is
 		// supplied by GIT_ASKPASS so it never appears in the process arguments.
 		if !isHTTPSRepoURL(repoUrl) {
-			logLine("⚠️ Git access token applies to HTTPS repositories only; continuing with the configured SSH key")
+			logLine("[WARN] Git access token applies to HTTPS repositories only; continuing with the configured SSH key")
 		} else {
 			if d.gitTokenProvider == nil {
 				return gitCloneOutput{StreamLine: logLine}, errors.New("git credential provider is not configured")
@@ -124,7 +124,7 @@ func (d *Deployer) cloneRepoToDir(ctx context.Context, s Service, targetDir, sec
 				"GOPOD_GIT_ASKPASS_TOKEN="+cred.Token,
 			)
 			redactions = append(redactions, [2]string{cred.Token, "***redacted***"})
-			logLine(fmt.Sprintf("🔑 Using Git access token '%s' (%s) for HTTPS clone", cred.Name, cred.Provider))
+			logLine(fmt.Sprintf("[INFO] Using Git access token '%s' (%s) for HTTPS clone", cred.Name, cred.Provider))
 		}
 	}
 
@@ -151,7 +151,7 @@ func (d *Deployer) cloneRepoToDir(ctx context.Context, s Service, targetDir, sec
 	}
 
 	safeRepoURL := redactCloneURL(repoUrl)
-	logLine(fmt.Sprintf("📥 Cloning %s (branch: %s)...", safeRepoURL, branch))
+	logLine(fmt.Sprintf("[STEP] Cloning %s (branch: %s)...", safeRepoURL, branch))
 	cloneCmd := exec.CommandContext(ctx, "git", "clone", "--depth", "1", "-b", branch, "--", cloneURL, targetDir)
 	if sshKeyFile != "" {
 		cloneEnv = append(cloneEnv, fmt.Sprintf("GIT_SSH_COMMAND=ssh -i %s -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new", sshKeyFile))
@@ -166,12 +166,12 @@ func (d *Deployer) cloneRepoToDir(ctx context.Context, s Service, targetDir, sec
 	stdout, _ := cloneCmd.StdoutPipe()
 	stderr, _ := cloneCmd.StderrPipe()
 	if err := cloneCmd.Start(); err != nil {
-		logLine(fmt.Sprintf("❌ Git clone start failed: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Git clone start failed: %v", err))
 		return gitCloneOutput{StreamLine: streamLine}, err
 	}
 	d.streamPipes(stdout, stderr, streamLine)
 	if err := cloneCmd.Wait(); err != nil {
-		logLine(fmt.Sprintf("❌ Git clone failed: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Git clone failed: %v", err))
 		return gitCloneOutput{StreamLine: streamLine}, err
 	}
 
@@ -183,7 +183,7 @@ func (d *Deployer) cloneRepoToDir(ctx context.Context, s Service, targetDir, sec
 	if out, err := exec.CommandContext(ctx, "git", "-C", targetDir, "log", "-1", "--pretty=%s").Output(); err == nil {
 		commitMsg = strings.TrimSpace(string(out))
 	}
-	logLine(fmt.Sprintf("📌 Git HEAD: %s (%s)", commitHash, commitMsg))
+	logLine(fmt.Sprintf("[INFO] Git HEAD: %s (%s)", commitHash, commitMsg))
 	return gitCloneOutput{
 		CommitHash: commitHash,
 		CommitMsg:  commitMsg,
@@ -237,10 +237,10 @@ func (d *Deployer) deployGit(ctx context.Context, s Service, depID string, trigg
 	imageTag := fmt.Sprintf("gopod-%s-%s:latest", projSlug, nameSlug)
 
 	if err := d.buildImageForService(ctx, s, tmpDir, secretsDir, imageTag, trigger, streamLine); err != nil {
-		logLine(fmt.Sprintf("❌ %v (HEAD %s)", err, commitHash))
+		logLine(fmt.Sprintf("[ERROR] %v (HEAD %s)", err, commitHash))
 		return result, err
 	}
-	logLine(fmt.Sprintf("✅ Built image %s successfully", imageTag))
+	logLine(fmt.Sprintf("[OK] Built image %s successfully", imageTag))
 
 	// Pick the redeploy ordering (start-first when safe, stop-then-create
 	// otherwise) before reconciling preflight state.

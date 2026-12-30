@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Copy, Check } from 'phosphor-svelte';
+	import { copyToClipboard } from '$lib/utils/clipboard';
 
 	interface Props {
 		text: string;
@@ -29,17 +30,17 @@
 	async function handleCopy(e: MouseEvent) {
 		e.stopPropagation();
 		if (!text) return;
-		try {
-			await navigator.clipboard.writeText(text);
-			copied = true;
-			oncopied?.();
-			if (timeoutId) clearTimeout(timeoutId);
-			timeoutId = setTimeout(() => {
-				copied = false;
-			}, 2000);
-		} catch (err) {
-			console.error('Failed to copy to clipboard:', err);
+		const ok = await copyToClipboard(text);
+		if (!ok) {
+			console.error('Failed to copy to clipboard');
+			return;
 		}
+		copied = true;
+		oncopied?.();
+		if (timeoutId) clearTimeout(timeoutId);
+		timeoutId = setTimeout(() => {
+			copied = false;
+		}, 2000);
 	}
 </script>
 

@@ -41,26 +41,26 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 				}
 			}
 			if err := ValidateContainerImage(img); err != nil {
-				logLine(fmt.Sprintf("❌ Invalid container image in '%s': %v", fname, err))
+				logLine(fmt.Sprintf("[ERROR] Invalid container image in '%s': %v", fname, err))
 				return nil, fmt.Errorf("invalid container image identifier: must not be a compose file or path")
 			}
-			logLine(fmt.Sprintf("🔍 Unit '%s': image '%s' validated.", fname, img))
+			logLine(fmt.Sprintf("[INFO] Unit '%s': image '%s' validated.", fname, img))
 		}
 	}
 
 	// 2. Pre-flight Dry-Run validation
-	logLine("🔍 Running pre-flight Quadlet validation (quadlet -dryrun -user)...")
+	logLine("[INFO] Running pre-flight Quadlet validation (quadlet -dryrun -user)...")
 	valid, dryOut, err := ValidateQuadletFiles(files)
 	if !valid || err != nil {
-		logLine(fmt.Sprintf("❌ Pre-flight Quadlet dry-run rejected: %v\n%s", err, dryOut))
+		logLine(fmt.Sprintf("[ERROR] Pre-flight Quadlet dry-run rejected: %v\n%s", err, dryOut))
 		return nil, fmt.Errorf("pre-flight Quadlet validation failed: %w", err)
 	}
-	logLine("✅ Quadlet syntax verified by podman systemd generator.")
+	logLine("[OK] Quadlet syntax verified by podman systemd generator.")
 	if trimmed := strings.TrimSpace(dryOut); trimmed != "" {
 		if len(trimmed) > 2000 {
 			trimmed = trimmed[:2000] + "…[truncated]"
 		}
-		logLine(fmt.Sprintf("🔍 Quadlet dry-run detail: %s", trimmed))
+		logLine(fmt.Sprintf("[INFO] Quadlet dry-run detail: %s", trimmed))
 	}
 
 	// 3. Pre-flight Ghost Container & Unit cleanup (prevent conflict exit code 125 and systemd auto-restart races)
@@ -108,19 +108,19 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		// owner-only; chmod also fixes files written by older builds.
 		backupPath := filepath.Join(quadletDir, fname)
 		if err := writeFileAtomic(backupPath, []byte(uContent), 0600); err != nil {
-			logLine(fmt.Sprintf("⚠️ Failed to stage unit backup '%s': %v", fname, err))
+			logLine(fmt.Sprintf("[WARN] Failed to stage unit backup '%s': %v", fname, err))
 		} else {
-			logLine(fmt.Sprintf("📄 Quadlet artifact staged: %s", backupPath))
+			logLine(fmt.Sprintf("[INFO] Quadlet artifact staged: %s", backupPath))
 		}
 
 		if systemdQuadletDir != "" {
 			_ = os.MkdirAll(systemdQuadletDir, 0755)
 			userFile := filepath.Join(systemdQuadletDir, fname)
 			if err := writeFileAtomic(userFile, []byte(uContent), 0600); err != nil {
-				logLine(fmt.Sprintf("❌ Failed to write unit '%s': %v", fname, err))
+				logLine(fmt.Sprintf("[ERROR] Failed to write unit '%s': %v", fname, err))
 				return nil, err
 			}
-			logLine(fmt.Sprintf("📄 Written unit to %s", userFile))
+			logLine(fmt.Sprintf("[INFO] Written unit to %s", userFile))
 		}
 
 		if strings.HasSuffix(fname, ".pod") {
@@ -163,7 +163,7 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 
 	reg := d.resolveRegistry(ctx, s)
 	if reg != nil {
-		logLine(fmt.Sprintf("🔑 Authenticating with registry '%s' (%s)...", reg.Name, reg.Username))
+		logLine(fmt.Sprintf("[INFO] Authenticating with registry '%s' (%s)...", reg.Name, reg.Username))
 	}
 	for _, img := range mainImages {
 		hasImage := false
@@ -177,13 +177,13 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 
 		shouldPull := !hasImage || trigger == "pull" || trigger == "force-pull" || trigger == "update"
 		if shouldPull {
-			logLine(fmt.Sprintf("📦 Pulling container image '%s'...", img))
+			logLine(fmt.Sprintf("[STEP] Pulling container image '%s'...", img))
 			if err := d.pullImage(ctx, img, reg, logLine); err != nil {
-				logLine(fmt.Sprintf("❌ Failed to pull image '%s': %v", img, err))
+				logLine(fmt.Sprintf("[ERROR] Failed to pull image '%s': %v", img, err))
 				return nil, fmt.Errorf("pull image %q failed: %w", img, err)
 			}
 		} else {
-			logLine(fmt.Sprintf("⚡ Container image '%s' is cached locally. Reusing existing image.", img))
+			logLine(fmt.Sprintf("[INFO] Container image '%s' is cached locally. Reusing existing image.", img))
 		}
 	}
 
@@ -191,17 +191,17 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 	// D-Bus user bus when the engine runs containerized with the host bus).
 	systemdSuccess := false
 	if d.hasUserManager() {
-		logLine("⚙️ Executing: systemctl --user daemon-reload...")
+		logLine("[STEP] Executing: systemctl --user daemon-reload...")
 		if out, err := d.systemctlUser(ctx, "daemon-reload"); err != nil {
-			logLine(fmt.Sprintf("⚠️ daemon-reload notice: %v (%s)", err, strings.TrimSpace(out)))
+			logLine(fmt.Sprintf("[WARN] daemon-reload notice: %v (%s)", err, strings.TrimSpace(out)))
 		}
 
 		// Reset failed counter so clean start is permitted
 		_, _ = d.systemctlUser(ctx, "reset-failed", primaryServiceName)
 
-		logLine(fmt.Sprintf("🚀 Activating systemd service: %s...", primaryServiceName))
+		logLine(fmt.Sprintf("[STEP] Activating systemd service: %s...", primaryServiceName))
 		if out, err := d.systemctlUser(ctx, "restart", primaryServiceName); err != nil {
-			logLine(fmt.Sprintf("❌ systemctl restart failed: %v (%s)", err, strings.TrimSpace(out)))
+			logLine(fmt.Sprintf("[ERROR] systemctl restart failed: %v (%s)", err, strings.TrimSpace(out)))
 			return nil, fmt.Errorf("systemctl start failed: %s", strings.TrimSpace(out))
 		}
 
@@ -209,10 +209,10 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		var memberErrs []string
 		for _, memberSvc := range podMemberServices {
 			if out, err := d.systemctlUser(ctx, "restart", memberSvc); err != nil {
-				logLine(fmt.Sprintf("❌ Member service '%s' restart failed: %v (%s)", memberSvc, err, strings.TrimSpace(out)))
+				logLine(fmt.Sprintf("[ERROR] Member service '%s' restart failed: %v (%s)", memberSvc, err, strings.TrimSpace(out)))
 				memberErrs = append(memberErrs, fmt.Sprintf("%s: %s", memberSvc, strings.TrimSpace(out)))
 			} else {
-				logLine(fmt.Sprintf("✅ Member service '%s' restarted under systemd.", memberSvc))
+				logLine(fmt.Sprintf("[OK] Member service '%s' restarted under systemd.", memberSvc))
 			}
 		}
 		if len(memberErrs) > 0 {
@@ -220,8 +220,8 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		}
 
 		systemdSuccess = true
-		logLine(fmt.Sprintf("✅ Service '%s' activated successfully under systemd user supervisor.", primaryServiceName))
-		logLine(fmt.Sprintf("🔧 Supervisor path taken: systemd user manager (primary=%s members=%v).", primaryServiceName, podMemberServices))
+		logLine(fmt.Sprintf("[OK] Service '%s' activated successfully under systemd user supervisor.", primaryServiceName))
+		logLine(fmt.Sprintf("[INFO] Supervisor path taken: systemd user manager (primary=%s members=%v).", primaryServiceName, podMemberServices))
 		emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "quadlet.systemd_activate",
 			fmt.Sprintf("Quadlet units activated via systemd: primary %s members %v", primaryServiceName, podMemberServices), map[string]any{"primary": primaryServiceName, "members": podMemberServices, "dir": systemdQuadletDir})
 	}
@@ -237,13 +237,13 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		// D-Bus user bus): host-side activation is impossible from here.
 		// Keep traffic alive by serving the units as direct containers,
 		// and say so explicitly instead of claiming supervision.
-		logLine("ℹ️ No systemd user manager reachable from the engine.")
-		logLine("🔧 Supervisor path taken: fallback-direct (no systemd user manager; serving units as plain podman containers).")
-		logLine(fmt.Sprintf("📄 Quadlet unit written to: %s", systemdQuadletDir))
+		logLine("[INFO] No systemd user manager reachable from the engine.")
+		logLine("[INFO] Supervisor path taken: fallback-direct (no systemd user manager; serving units as plain podman containers).")
+		logLine(fmt.Sprintf("[INFO] Quadlet unit written to: %s", systemdQuadletDir))
 		emitEngineEventSafe(ctx, "warn", "service", s.ID, s.ProjectID, "engine", "quadlet.fallback_direct",
 			fmt.Sprintf("No systemd user manager; quadlet units served directly (%s)", systemdQuadletDir), map[string]any{"dir": systemdQuadletDir})
 		if err := d.runQuadletUnitsDirectly(ctx, s, files, logLine); err != nil {
-			logLine(fmt.Sprintf("❌ Direct fallback failed: %v", err))
+			logLine(fmt.Sprintf("[ERROR] Direct fallback failed: %v", err))
 			emitEngineEventSafe(ctx, "error", "service", s.ID, s.ProjectID, "engine", "quadlet.fallback_failed",
 				fmt.Sprintf("Direct fallback failed: %v", err), nil)
 			return nil, err
@@ -319,7 +319,7 @@ func (d *Deployer) runQuadletUnitsDirectly(ctx context.Context, s Service, files
 			return nil
 		}
 		if _, err := d.podmanClient.InspectPod(ctx, podName); err != nil {
-			logLine(fmt.Sprintf("📦 Creating fallback pod '%s' with ports %v...", podName, ports))
+			logLine(fmt.Sprintf("[STEP] Creating fallback pod '%s' with ports %v...", podName, ports))
 			if _, err := d.podmanClient.CreatePod(ctx, podman.CreatePodOptions{
 				Name:    podName,
 				Ports:   ports,
@@ -363,7 +363,7 @@ func (d *Deployer) runQuadletUnitsDirectly(ctx context.Context, s Service, files
 		chkCmd := exec.CommandContext(ctx, "podman", "image", "exists", image)
 		d.setupCmdEnv(chkCmd)
 		if err := chkCmd.Run(); err != nil {
-			logLine(fmt.Sprintf("📦 Pulling container image '%s'...", image))
+			logLine(fmt.Sprintf("[STEP] Pulling container image '%s'...", image))
 			_ = d.pullImage(ctx, image, d.resolveRegistry(ctx, s), logLine)
 		}
 	}
@@ -472,7 +472,7 @@ func (d *Deployer) runQuadletUnitsDirectly(ctx context.Context, s Service, files
 			}
 		}
 
-		logLine(fmt.Sprintf("🚀 Starting fallback container '%s' (image: %s)...", cName, parsed.Image))
+		logLine(fmt.Sprintf("[STEP] Starting fallback container '%s' (image: %s)...", cName, parsed.Image))
 		fallbackOpts := podman.RunContainerOptions{
 			Name:    cName,
 			Image:   parsed.Image,
@@ -499,16 +499,16 @@ func (d *Deployer) runQuadletUnitsDirectly(ctx context.Context, s Service, files
 			RestartPolicy: restart,
 			Volumes:       parsed.Volumes,
 		}
-		logLine(fmt.Sprintf("🧾 Equivalent: %s", sanitizedPodmanRunArgs(fallbackOpts, SecretEnvKeySet(s))))
+		logLine(fmt.Sprintf("[INFO] Equivalent: %s", sanitizedPodmanRunArgs(fallbackOpts, SecretEnvKeySet(s))))
 		if _, err := d.podmanClient.RunContainer(ctx, fallbackOpts); err != nil {
-			logLine(fmt.Sprintf("❌ Fallback container '%s' run failed: %v", cName, err))
+			logLine(fmt.Sprintf("[ERROR] Fallback container '%s' run failed: %v", cName, err))
 			d.enrichRunFailure(ctx, cName, err, logLine)
 			emitEngineEventSafe(ctx, "error", "service", s.ID, s.ProjectID, "engine", "quadlet.fallback_container_failed",
 				fmt.Sprintf("Fallback container '%s' failed: %v", cName, err), map[string]any{"container": cName, "image": parsed.Image, "pod": targetPod})
 			return fmt.Errorf("fallback container '%s': %w", cName, err)
 		}
-		logLine(fmt.Sprintf("✅ Fallback container '%s' is up.", cName))
-		logLine(fmt.Sprintf("✅ Fallback start result: container='%s' image='%s' pod='%s' network='%s' ports=%v.", cName, parsed.Image, targetPod, network, ports))
+		logLine(fmt.Sprintf("[OK] Fallback container '%s' is up.", cName))
+		logLine(fmt.Sprintf("[OK] Fallback start result: container='%s' image='%s' pod='%s' network='%s' ports=%v.", cName, parsed.Image, targetPod, network, ports))
 	}
 	return nil
 }

@@ -7,6 +7,7 @@
 	import type { Service, Project } from '$lib/types';
 	import ServiceHeader from '$lib/components/features/services/detail/ServiceHeader.svelte';
 	import GeneralTab from '$lib/components/features/services/detail/tabs/GeneralTab.svelte';
+	import ServiceContainersTab from '$lib/components/features/services/detail/tabs/ServiceContainersTab.svelte';
 	import EnvironmentTab from '$lib/components/features/services/detail/tabs/EnvironmentTab.svelte';
 	import QuadletTab from '$lib/components/features/services/detail/tabs/QuadletTab.svelte';
 	import DomainsTab from '$lib/components/features/services/detail/tabs/DomainsTab.svelte';
@@ -229,6 +230,7 @@
 
 	const tabs = [
 		{ id: 'general', label: 'General' },
+		{ id: 'containers', label: 'Containers' },
 		{ id: 'environment', label: 'Environment' },
 		{ id: 'quadlet', label: 'Quadlet' },
 		{ id: 'domains', label: 'Domains' },
@@ -290,6 +292,8 @@
 					onTerminalClick={() => (activeTab = 'terminal')}
 					onRedeploy={handleRedeploy}
 				/>
+			{:else if activeTab === 'containers'}
+				<ServiceContainersTab {service} />
 			{:else if activeTab === 'environment'}
 				<EnvironmentTab {service} />
 			{:else if activeTab === 'quadlet'}

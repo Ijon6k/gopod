@@ -156,7 +156,7 @@ func validateOrPrepareComposeVolumes(composeDir, composeYAML string, createDirs 
 		ext := strings.ToLower(filepath.Ext(target))
 		if configFileExts[ext] {
 			if logLine != nil {
-				logLine(fmt.Sprintf("⚠️ Relative file mount %s does not exist in workspace; skipping auto-mkdir", entry.Source))
+				logLine(fmt.Sprintf("[WARN] Relative file mount %s does not exist in workspace; skipping auto-mkdir", entry.Source))
 			}
 			continue
 		}
@@ -165,7 +165,7 @@ func validateOrPrepareComposeVolumes(composeDir, composeYAML string, createDirs 
 			return fmt.Errorf("create workspace volume directory %q: %w", entry.Source, err)
 		}
 		if logLine != nil {
-			logLine(fmt.Sprintf("📁 Prepared workspace directory: ./%s", filepath.ToSlash(relCheck)))
+			logLine(fmt.Sprintf("[INFO] Prepared workspace directory: ./%s", filepath.ToSlash(relCheck)))
 		}
 	}
 	return nil

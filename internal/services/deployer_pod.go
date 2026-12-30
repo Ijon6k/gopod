@@ -456,7 +456,7 @@ func (d *Deployer) deployPodKube(ctx context.Context, s Service, depID string, l
 	ports := extractPodPorts(s)
 	content, containerCount, err := prepareK8sPodManifest(s.K8sYaml, podName, s.ProjectID, s.ID, ports)
 	if err != nil {
-		logLine(fmt.Sprintf("❌ Failed to parse Kubernetes manifest: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Failed to parse Kubernetes manifest: %v", err))
 		return nil, err
 	}
 
@@ -464,22 +464,22 @@ func (d *Deployer) deployPodKube(ctx context.Context, s Service, depID string, l
 	valRes := ValidateKubernetesPodManifest(ctx, content)
 	if !valRes.Valid {
 		errMsg := strings.Join(valRes.Errors, "; ")
-		logLine(fmt.Sprintf("❌ Manifest validation failed: %s", errMsg))
+		logLine(fmt.Sprintf("[ERROR] Manifest validation failed: %s", errMsg))
 		return nil, fmt.Errorf("manifest validation failed: %s", errMsg)
 	}
 	for _, w := range valRes.Warnings {
-		logLine(fmt.Sprintf("⚠️ %s", w))
+		logLine(fmt.Sprintf("[WARN] %s", w))
 	}
 
 	kubeDir := filepath.Join(d.dataDir, "kube", s.ProjectID, podName)
 	if err := os.MkdirAll(kubeDir, 0755); err != nil {
-		logLine(fmt.Sprintf("❌ Failed to create kube directory: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Failed to create kube directory: %v", err))
 		return nil, err
 	}
 
 	kubeFile := filepath.Join(kubeDir, "manifest.yaml")
 	if err := os.WriteFile(kubeFile, []byte(content), 0644); err != nil {
-		logLine(fmt.Sprintf("❌ Failed to write manifest: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Failed to write manifest: %v", err))
 		return nil, err
 	}
 
@@ -488,7 +488,7 @@ func (d *Deployer) deployPodKube(ctx context.Context, s Service, depID string, l
 	}
 
 	args := []string{"play", "kube", "--network", "gopod-net", "--replace", kubeFile}
-	logLine(fmt.Sprintf("⏳ Executing: podman %s...", strings.Join(args, " ")))
+	logLine(fmt.Sprintf("[STEP] Executing: podman %s...", strings.Join(args, " ")))
 
 	cmd := exec.CommandContext(ctx, "podman", args...)
 	d.setupCmdEnv(cmd)
@@ -496,7 +496,7 @@ func (d *Deployer) deployPodKube(ctx context.Context, s Service, depID string, l
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
-		logLine(fmt.Sprintf("❌ podman play kube start failed: %v", err))
+		logLine(fmt.Sprintf("[ERROR] podman play kube start failed: %v", err))
 		return nil, err
 	}
 
@@ -506,7 +506,7 @@ func (d *Deployer) deployPodKube(ctx context.Context, s Service, depID string, l
 		if len(errLines) > 0 {
 			errMsg = fmt.Sprintf("podman play kube failed: %s", strings.Join(errLines, " "))
 		}
-		logLine(fmt.Sprintf("❌ %s", errMsg))
+		logLine(fmt.Sprintf("[ERROR] %s", errMsg))
 		return nil, errors.New(errMsg)
 	}
 
@@ -525,11 +525,11 @@ func (d *Deployer) deployPodKube(ctx context.Context, s Service, depID string, l
 
 	if hasFatal {
 		errMsg := fmt.Sprintf("Kubernetes deployment failed: %s", sampleErr)
-		logLine(fmt.Sprintf("❌ %s", errMsg))
+		logLine(fmt.Sprintf("[ERROR] %s", errMsg))
 		return nil, errors.New(errMsg)
 	}
 
-	logLine(fmt.Sprintf("✅ Kubernetes Pod '%s' played successfully (%d workload containers running).", podName, containerCount))
+	logLine(fmt.Sprintf("[OK] Kubernetes Pod '%s' played successfully (%d workload containers running).", podName, containerCount))
 
 	// Remove leftover pods from the legacy naming scheme.
 	if d.podmanClient != nil {
@@ -543,7 +543,7 @@ func (d *Deployer) deployPodKube(ctx context.Context, s Service, depID string, l
 						continue
 					}
 					_ = d.podmanClient.DeletePod(ctx, legacy, true)
-					logLine(fmt.Sprintf("🧹 Legacy pod cleanup: removed '%s'.", legacy))
+					logLine(fmt.Sprintf("[STEP] Legacy pod cleanup: removed '%s'.", legacy))
 					break
 				}
 			}
@@ -569,7 +569,7 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 
 	ports := extractPodPorts(s)
 	desiredSet := portBindingSet(ports)
-	logLine(fmt.Sprintf("🔍 Desired pod ports for '%s': %v", podName, ports))
+	logLine(fmt.Sprintf("[INFO] Desired pod ports for '%s': %v", podName, ports))
 	recreated := false
 
 	if d.podmanClient != nil {
@@ -583,7 +583,7 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 			if out, err := cmd.Output(); err == nil {
 				bindingsStr := strings.TrimSpace(string(out))
 				if bindingsStr == "{}" || bindingsStr == "null" || bindingsStr == "" {
-					logLine(fmt.Sprintf("🔍 Infra actual bindings for '%s': (none)", podName))
+					logLine(fmt.Sprintf("[INFO] Infra actual bindings for '%s': (none)", podName))
 					if len(desiredSet) > 0 {
 						needsRecreate = true
 						logLine(fmt.Sprintf("   ├─ verdict: recreate — infra has no bindings but %d port(s) desired", len(desiredSet)))
@@ -634,7 +634,7 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 								}
 							}
 						}
-						logLine(fmt.Sprintf("🔍 Infra actual bindings for '%s': %v", podName, sortedKeys(actualSet)))
+						logLine(fmt.Sprintf("[INFO] Infra actual bindings for '%s': %v", podName, sortedKeys(actualSet)))
 						for _, k := range sortedKeys(desiredSet) {
 							if actualSet[k] {
 								logLine(fmt.Sprintf("   ├─ port %s: keep (matches infra binding)", k))
@@ -660,10 +660,10 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 		if err != nil || existing == nil || needsRecreate {
 			recreated = true
 			if existing != nil && needsRecreate {
-				logLine(fmt.Sprintf("🔄 Port bindings changed, recreating Podman Pod '%s' with ports %v...", podName, ports))
+				logLine(fmt.Sprintf("[STEP] Port bindings changed, recreating Podman Pod '%s' with ports %v...", podName, ports))
 				_ = d.podmanClient.DeletePod(ctx, podName, true)
 			} else {
-				logLine(fmt.Sprintf("🚀 Creating Podman Pod '%s' on network 'gopod-net'...", podName))
+				logLine(fmt.Sprintf("[STEP] Creating Podman Pod '%s' on network 'gopod-net'...", podName))
 			}
 			_, err = d.podmanClient.CreatePod(ctx, podman.CreatePodOptions{
 				Name:    podName,
@@ -675,24 +675,24 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 				},
 			})
 			if err != nil && !strings.Contains(err.Error(), "already exists") {
-				logLine(fmt.Sprintf("❌ Failed to create pod '%s': %v", podName, err))
+				logLine(fmt.Sprintf("[ERROR] Failed to create pod '%s': %v", podName, err))
 				emitEngineEventSafe(ctx, "error", "service", s.ID, s.ProjectID, "engine", "pod.create_failed",
 					fmt.Sprintf("Pod '%s' create failed: %v (ports %v)", podName, err, ports), map[string]any{"pod": podName, "ports": ports})
 				return nil, err
 			}
 			if existing != nil && needsRecreate {
-				logLine(fmt.Sprintf("✅ Pod '%s' recreated with ports %v.", podName, ports))
+				logLine(fmt.Sprintf("[OK] Pod '%s' recreated with ports %v.", podName, ports))
 				emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "pod.recreate",
 					fmt.Sprintf("Pod '%s' recreated with ports %v", podName, ports), map[string]any{"pod": podName, "ports": ports})
 			} else {
-				logLine(fmt.Sprintf("✅ Pod '%s' created with ports %v.", podName, ports))
+				logLine(fmt.Sprintf("[OK] Pod '%s' created with ports %v.", podName, ports))
 				emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "pod.create",
 					fmt.Sprintf("Pod '%s' created with ports %v", podName, ports), map[string]any{"pod": podName, "ports": ports})
 			}
 		} else {
-			logLine(fmt.Sprintf("⚙️ Starting existing Podman Pod '%s'...", podName))
+			logLine(fmt.Sprintf("[STEP] Starting existing Podman Pod '%s'...", podName))
 			_ = d.podmanClient.StartPod(ctx, podName)
-			logLine(fmt.Sprintf("✅ Pod '%s' kept (bindings match); start issued.", podName))
+			logLine(fmt.Sprintf("[OK] Pod '%s' kept (bindings match); start issued.", podName))
 			emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "pod.reconcile_keep",
 				fmt.Sprintf("Pod '%s' kept; bindings match desired %v", podName, ports), map[string]any{"pod": podName, "ports": ports})
 		}
@@ -718,9 +718,9 @@ func (d *Deployer) deployPod(ctx context.Context, s Service, depID string, logLi
 					logLine(fmt.Sprintf("Removing legacy pod '%s' (renamed to '%s')...", legacy, podName))
 					delErr := d.podmanClient.DeletePod(ctx, legacy, true)
 					if delErr == nil {
-						logLine(fmt.Sprintf("🧹 Legacy pod cleanup: removed '%s' (superseded by '%s').", legacy, podName))
+						logLine(fmt.Sprintf("[STEP] Legacy pod cleanup: removed '%s' (superseded by '%s').", legacy, podName))
 					} else {
-						logLine(fmt.Sprintf("🧹 Legacy pod cleanup: '%s' removal attempted (superseded by '%s'): %v", legacy, podName, delErr))
+						logLine(fmt.Sprintf("[STEP] Legacy pod cleanup: '%s' removal attempted (superseded by '%s'): %v", legacy, podName, delErr))
 					}
 					break
 				}
@@ -791,7 +791,7 @@ func (d *Deployer) writePodQuadletArtifacts(ctx context.Context, s Service, podN
 		_ = os.WriteFile(dst, []byte(uContent), 0600)
 		_ = os.Chmod(dst, 0600)
 		if logLine != nil {
-			logLine(fmt.Sprintf("📄 Quadlet artifact staged: %s", dst))
+			logLine(fmt.Sprintf("[INFO] Quadlet artifact staged: %s", dst))
 		}
 	}
 	systemdDir := os.Getenv("QUADLET_DIR")
@@ -807,7 +807,7 @@ func (d *Deployer) writePodQuadletArtifacts(ctx context.Context, s Service, podN
 			_ = os.WriteFile(dst, []byte(uContent), 0600)
 			_ = os.Chmod(dst, 0600)
 			if logLine != nil {
-				logLine(fmt.Sprintf("📄 Quadlet artifact written: %s", dst))
+				logLine(fmt.Sprintf("[INFO] Quadlet artifact written: %s", dst))
 			}
 		}
 		if logLine != nil {

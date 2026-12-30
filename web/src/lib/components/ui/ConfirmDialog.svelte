@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import Modal from './Modal.svelte';
 	import { Button, Input } from '$lib/components/ui';
 	import { WarningCircle, Copy, Check } from 'phosphor-svelte';
@@ -54,7 +55,7 @@
 
 	function handleCopy() {
 		if (!matchValue) return;
-		navigator.clipboard.writeText(matchValue);
+		void copyToClipboard(matchValue);
 		copied = true;
 		setTimeout(() => (copied = false), 2000);
 	}

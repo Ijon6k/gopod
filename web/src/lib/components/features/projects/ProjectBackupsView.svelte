@@ -9,6 +9,7 @@
 		ConfirmDialog,
 		Field,
 		Input,
+		CronScheduleInput,
 		Select,
 		LayerCard,
 		MountPath,
@@ -661,29 +662,12 @@
 				/>
 			</Field>
 
-			<Field
-				label="Cron schedule"
-				description="Server timezone — 5 fields: minute hour day month weekday."
-			>
-				<Input
-					id="schedule-cron"
-					bind:value={scheduleCron}
-					placeholder="0 2 * * *"
-					class="font-mono"
-					disabled={isCreatingSchedule}
-				/>
-				<div class="flex flex-wrap items-center gap-1.5 pt-1.5">
-					{#each [{ label: 'Daily 02:00', cron: '0 2 * * *' }, { label: 'Every 6 h', cron: '0 */6 * * *' }, { label: 'Weekly Sun 03:00', cron: '0 3 * * 0' }] as preset (preset.cron)}
-						<button
-							type="button"
-							onclick={() => (scheduleCron = preset.cron)}
-							class="cursor-pointer rounded border-0 bg-[var(--accent-muted)] px-2 py-1 text-[10.5px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--bg-shell)]"
-						>
-							{preset.label}
-						</button>
-					{/each}
-				</div>
-			</Field>
+			<CronScheduleInput
+				id="schedule-cron"
+				label="Backup schedule (server timezone)"
+				bind:value={scheduleCron}
+				disabled={isCreatingSchedule}
+			/>
 
 			<Field
 				label="Remote destination (optional)"

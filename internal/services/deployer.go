@@ -236,10 +236,10 @@ func (d *Deployer) DeployService(ctx context.Context, s Service, depID string, t
 		log.Printf("[%s] %s", s.Name, line)
 	}
 
-	logLine(fmt.Sprintf("🚀 Starting deployment for service '%s' (type: %s, trigger: %s)", s.Name, s.Type, trig))
+	logLine(fmt.Sprintf("[STEP] Starting deployment for service '%s' (type: %s, trigger: %s)", s.Name, s.Type, trig))
 
 	if trig == "fresh_volumes" || trig == "fresh" {
-		logLine("🧹 Fresh volumes requested: purging existing service volumes before deployment...")
+		logLine("[STEP] Fresh volumes requested: purging existing service volumes before deployment...")
 		d.PurgeServiceVolumes(ctx, s, logLine)
 	}
 

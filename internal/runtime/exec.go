@@ -282,12 +282,12 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if status == "" {
-		_ = writer.message(websocket.TextMessage, fmt.Appendf(nil, "\r\n\x1b[33m⚠️ Container '%s' was not found.\x1b[0m\r\n\x1b[90mPlease deploy this service first before opening an interactive terminal session.\x1b[0m\r\n", id))
+		_ = writer.message(websocket.TextMessage, fmt.Appendf(nil, "\r\n\x1b[33m[WARN] Container '%s' was not found.\x1b[0m\r\n\x1b[90mPlease deploy this service first before opening an interactive terminal session.\x1b[0m\r\n", id))
 		return
 	}
 
 	if status != "running" {
-		_ = writer.message(websocket.TextMessage, fmt.Appendf(nil, "\r\n\x1b[33m⚠️ Container '%s' is currently %s.\x1b[0m\r\n\x1b[90mPlease start or deploy this service to open an interactive terminal session.\x1b[0m\r\n", targetID, strings.ToUpper(status)))
+		_ = writer.message(websocket.TextMessage, fmt.Appendf(nil, "\r\n\x1b[33m[WARN] Container '%s' is currently %s.\x1b[0m\r\n\x1b[90mPlease start or deploy this service to open an interactive terminal session.\x1b[0m\r\n", targetID, strings.ToUpper(status)))
 		return
 	}
 
@@ -369,7 +369,7 @@ func (h *Handler) handleContainerExec(w http.ResponseWriter, r *http.Request) {
 			if n > 0 {
 				outStr := string(buf[:n])
 				if strings.Contains(outStr, "executable file not found in $PATH") || strings.Contains(outStr, "exec: \"sh\": not found") {
-					_ = writer.message(websocket.TextMessage, []byte("\r\n\x1b[33m⚠️ Container image is built FROM scratch and contains no shell environment (/bin/sh).\x1b[0m\r\n\x1b[90m💡 Scratch containers (like traefik/whoami) only contain the compiled binary without a shell.\x1b[0m\r\n\x1b[90m💡 To test connectivity inside the pod network, use an adjacent container with a shell (e.g. redis:alpine or alpine).\x1b[0m\r\n"))
+					_ = writer.message(websocket.TextMessage, []byte("\r\n\x1b[33m[WARN] Container image is built FROM scratch and contains no shell environment (/bin/sh).\x1b[0m\r\n\x1b[90m[HINT] Scratch containers (like traefik/whoami) only contain the compiled binary without a shell.\x1b[0m\r\n\x1b[90m[HINT] To test connectivity inside the pod network, use an adjacent container with a shell (e.g. redis:alpine or alpine).\x1b[0m\r\n"))
 				}
 				if writeErr := writer.message(websocket.BinaryMessage, buf[:n]); writeErr != nil {
 					closeAll()

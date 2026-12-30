@@ -188,7 +188,7 @@ func (d *Deployer) pullImage(ctx context.Context, image string, reg *credentials
 		authFile, done, err := d.writeRegistryAuthFile(reg)
 		if err != nil {
 			if logLine != nil {
-				logLine(fmt.Sprintf("⚠️ Could not prepare registry auth file: %v", err))
+				logLine(fmt.Sprintf("[WARN] Could not prepare registry auth file: %v", err))
 			}
 		} else {
 			args = append(args, "--authfile", authFile)
@@ -199,7 +199,7 @@ func (d *Deployer) pullImage(ctx context.Context, image string, reg *credentials
 	args = append(args, image)
 
 	if logLine != nil {
-		logLine(fmt.Sprintf("📥 Initiating stream pull for image: %s", image))
+		logLine(fmt.Sprintf("[STEP] Initiating stream pull for image: %s", image))
 	}
 
 	fullArgs := append([]string{"--log-level=info"}, args...)
@@ -211,7 +211,7 @@ func (d *Deployer) pullImage(ctx context.Context, image string, reg *credentials
 	pStderr, _ := pullCmd.StderrPipe()
 	if err := pullCmd.Start(); err != nil {
 		if logLine != nil {
-			logLine(fmt.Sprintf("❌ Failed to spawn podman pull: %v", err))
+			logLine(fmt.Sprintf("[ERROR] Failed to spawn podman pull: %v", err))
 		}
 		return err
 	}
@@ -245,7 +245,7 @@ func (d *Deployer) pullImage(ctx context.Context, image string, reg *credentials
 		if clean != "" {
 			// Prefix download layer progress with icon if relevant
 			if strings.Contains(clean, "Downloading") || strings.Contains(clean, "Extracting") || strings.Contains(clean, "Copying blob") || strings.Contains(clean, "Writing manifest") {
-				logLine("⏳ " + clean)
+				logLine("[STEP] " + clean)
 			} else {
 				logLine(clean)
 			}
@@ -254,10 +254,10 @@ func (d *Deployer) pullImage(ctx context.Context, image string, reg *credentials
 	err := pullCmd.Wait()
 	if err != nil {
 		if logLine != nil {
-			logLine(fmt.Sprintf("⚠️ Podman pull finished with notice/error: %v", err))
+			logLine(fmt.Sprintf("[WARN] Podman pull finished with notice/error: %v", err))
 		}
 	} else if logLine != nil {
-		logLine(fmt.Sprintf("✅ Successfully pulled image '%s'", image))
+		logLine(fmt.Sprintf("[OK] Successfully pulled image '%s'", image))
 	}
 	return err
 }

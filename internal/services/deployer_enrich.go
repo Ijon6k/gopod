@@ -205,7 +205,7 @@ func (d *Deployer) enrichRunFailure(ctx context.Context, containerName string, r
 		if out, err := cmd.CombinedOutput(); err == nil {
 			text := strings.TrimSpace(string(out))
 			if text != "" {
-				logLine(fmt.Sprintf("📋 Recent logs for '%s' (podman logs --tail 30):", containerName))
+				logLine(fmt.Sprintf("[INFO] Recent logs for '%s' (podman logs --tail 30):", containerName))
 				for _, line := range strings.Split(text, "\n") {
 					line = strings.TrimRight(line, "\r")
 					if strings.TrimSpace(line) != "" {
@@ -213,24 +213,24 @@ func (d *Deployer) enrichRunFailure(ctx context.Context, containerName string, r
 					}
 				}
 			} else {
-				logLine(fmt.Sprintf("📋 No recent logs available for '%s' (empty output).", containerName))
+				logLine(fmt.Sprintf("[INFO] No recent logs available for '%s' (empty output).", containerName))
 			}
 		} else if lctx.Err() == nil {
-			logLine(fmt.Sprintf("📋 Could not fetch logs for '%s': container may not exist yet.", containerName))
+			logLine(fmt.Sprintf("[INFO] Could not fetch logs for '%s': container may not exist yet.", containerName))
 		}
 	}()
 
 	code := detectRunExitCode(runErr)
 	switch code {
 	case 126:
-		logLine("💡 Likely cause (exit 126): command invoked cannot execute — permission denied, bad interpreter, or image arch mismatch (e.g. amd64 image on arm64 host).")
-		logLine("💡 Check: image architecture vs host (`podman image inspect --format {{.Architecture}} <image>` + `uname -m`), entrypoint/command executable bit, and shebang line.")
+		logLine("[HINT] Likely cause (exit 126): command invoked cannot execute — permission denied, bad interpreter, or image arch mismatch (e.g. amd64 image on arm64 host).")
+		logLine("[HINT] Check: image architecture vs host (`podman image inspect --format {{.Architecture}} <image>` + `uname -m`), entrypoint/command executable bit, and shebang line.")
 	case 125:
-		logLine("💡 Likely cause (exit 125): podman-level failure — name already in use, port already allocated, or invalid run flags.")
+		logLine("[HINT] Likely cause (exit 125): podman-level failure — name already in use, port already allocated, or invalid run flags.")
 		d.logPortConflictHolder(ctx, logLine)
 	case 127:
-		logLine("💡 Likely cause (exit 127): command not found inside the container — check Command/Entrypoint override and image PATH.")
-		logLine("💡 Check: run the image interactively (`podman run --rm -it <image> sh`) and verify the binary exists.")
+		logLine("[HINT] Likely cause (exit 127): command not found inside the container — check Command/Entrypoint override and image PATH.")
+		logLine("[HINT] Check: run the image interactively (`podman run --rm -it <image> sh`) and verify the binary exists.")
 	default:
 		msg := ""
 		if runErr != nil {
@@ -238,14 +238,14 @@ func (d *Deployer) enrichRunFailure(ctx context.Context, containerName string, r
 		}
 		switch {
 		case strings.Contains(msg, "port") && (strings.Contains(msg, "already") || strings.Contains(msg, "in use") || strings.Contains(msg, "allocated")):
-			logLine("💡 Likely cause: host port conflict — another container/pod already publishes the requested port.")
+			logLine("[HINT] Likely cause: host port conflict — another container/pod already publishes the requested port.")
 			d.logPortConflictHolder(ctx, logLine)
 		case strings.Contains(msg, "already exists") || strings.Contains(msg, "already in use"):
-			logLine("💡 Likely cause: container/pod name collision — a stale container with the same name still exists. Pre-flight cleanup normally removes it; check `podman ps -a`.")
+			logLine("[HINT] Likely cause: container/pod name collision — a stale container with the same name still exists. Pre-flight cleanup normally removes it; check `podman ps -a`.")
 		case strings.Contains(msg, "no such image") || strings.Contains(msg, "image not known"):
-			logLine("💡 Likely cause: image not present locally and pull failed — check registry credentials and image reference.")
+			logLine("[HINT] Likely cause: image not present locally and pull failed — check registry credentials and image reference.")
 		case strings.Contains(msg, "permission denied") || strings.Contains(msg, "operation not permitted"):
-			logLine("💡 Likely cause: permission denied — check rootless socket access, SELinux/AppArmor profile, and volume mount permissions.")
+			logLine("[HINT] Likely cause: permission denied — check rootless socket access, SELinux/AppArmor profile, and volume mount permissions.")
 		}
 	}
 }

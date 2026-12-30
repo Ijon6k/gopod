@@ -223,7 +223,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		composeDir = abs
 	}
 	if err := os.MkdirAll(composeDir, 0755); err != nil {
-		logLine(fmt.Sprintf("❌ Failed to create compose workspace dir: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Failed to create compose workspace dir: %v", err))
 		return nil, err
 	}
 
@@ -249,11 +249,11 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 
 		tmpWorkDir, tmpYAML, ch, cm, err := d.fetchComposeFromGitToDir(ctx, s, stagingCodeDir, logLine)
 		if err != nil {
-			logLine(fmt.Sprintf("❌ Git compose preparation failed: %v", err))
+			logLine(fmt.Sprintf("[ERROR] Git compose preparation failed: %v", err))
 			return nil, err
 		}
 		if vErr := validateOrPrepareComposeVolumes(tmpWorkDir, tmpYAML, false, logLine); vErr != nil {
-			logLine(fmt.Sprintf("❌ %v", vErr))
+			logLine(fmt.Sprintf("[ERROR] %v", vErr))
 			return nil, vErr
 		}
 		relWorkDir, err := filepath.Rel(stagingCodeDir, tmpWorkDir)
@@ -263,7 +263,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		codeDir := filepath.Join(composeDir, "code")
 		fresh := trigger == "fresh-volumes" || trigger == "fresh_volumes"
 		if err := swapGitComposeWorkspace(composeDir, codeDir, stagingCodeDir, relWorkDir, tmpYAML, fresh); err != nil {
-			logLine(fmt.Sprintf("❌ Failed to prepare compose workspace: %v", err))
+			logLine(fmt.Sprintf("[ERROR] Failed to prepare compose workspace: %v", err))
 			return nil, err
 		}
 		workingDir = filepath.Join(codeDir, relWorkDir)
@@ -272,7 +272,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		commitMsg = cm
 		composeFile = filepath.Join(workingDir, ".gopod.compose.yml")
 		content = syncedYAML
-		logLine(fmt.Sprintf("📄 Loaded Compose manifest from repo (%s)", filepath.Base(composeFile)))
+		logLine(fmt.Sprintf("[INFO] Loaded Compose manifest from repo (%s)", filepath.Base(composeFile)))
 	} else {
 		content = strings.TrimSpace(s.ComposeYaml)
 		if content == "" {
@@ -286,39 +286,39 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	content = injectGopodNetworkToCompose(content)
 
 	if err := prepareComposeVolumes(workingDir, content, logLine); err != nil {
-		logLine(fmt.Sprintf("❌ %v", err))
+		logLine(fmt.Sprintf("[ERROR] %v", err))
 		return nil, err
 	}
 
 	writeContent := resolveHostComposeContent(d.dataDir, workingDir, content)
 	if err := os.WriteFile(composeFile, []byte(writeContent), 0600); err != nil {
-		logLine(fmt.Sprintf("❌ Failed to write compose file: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Failed to write compose file: %v", err))
 		return nil, err
 	}
 	_ = os.Chmod(composeFile, 0600)
 
-	logLine(fmt.Sprintf("📄 Compose file written to %s (project: %s)", composeFile, projectName))
+	logLine(fmt.Sprintf("[INFO] Compose file written to %s (project: %s)", composeFile, projectName))
 
 	// Write .env file from service environment variables inside the compose working dir
 	envFile := filepath.Join(workingDir, ".env")
 	if len(s.EnvVars) > 0 {
 		envContent, countVars, err := formatComposeEnvFile(s.EnvVars)
 		if err != nil {
-			logLine(fmt.Sprintf("❌ Invalid environment variables: %v", err))
+			logLine(fmt.Sprintf("[ERROR] Invalid environment variables: %v", err))
 			return nil, fmt.Errorf("invalid environment variables: %w", err)
 		}
 		if err := os.WriteFile(envFile, []byte(envContent), 0600); err != nil {
-			logLine(fmt.Sprintf("❌ Failed to write environment file: %v", err))
+			logLine(fmt.Sprintf("[ERROR] Failed to write environment file: %v", err))
 			return nil, fmt.Errorf("write environment file: %w", err)
 		}
 		_ = os.Chmod(envFile, 0600)
-		logLine(fmt.Sprintf("🔑 Environment file written to %s (%d variables)", envFile, countVars))
+		logLine(fmt.Sprintf("[INFO] Environment file written to %s (%d variables)", envFile, countVars))
 	} else {
 		_ = os.Remove(envFile)
 	}
 
 	if trigger == "fresh-volumes" || trigger == "fresh_volumes" {
-		logLine("🧹 Fresh Volumes requested: purging ephemeral containers and volumes (down -v)...")
+		logLine("[STEP] Fresh Volumes requested: purging ephemeral containers and volumes (down -v)...")
 		downCmd := exec.CommandContext(ctx, "podman-compose", "-p", projectName, "-f", composeFile, "down", "-v")
 		downCmd.Dir = workingDir
 		d.setupCmdEnv(downCmd)
@@ -360,17 +360,17 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
 	}
 
-	logLine(fmt.Sprintf("⏳ Executing: %s %s...", runner, strings.Join(args, " ")))
+	logLine(fmt.Sprintf("[STEP] Executing: %s %s...", runner, strings.Join(args, " ")))
 
 	cmd := exec.CommandContext(ctx, runner, args...)
 	cmd.Dir = workingDir
 	d.setupCmdEnv(cmd)
 	if authFile, hosts, cleanupAuth, authErr := d.writeRegistriesAuthFile(ctx, s, content); authErr != nil {
-		logLine(fmt.Sprintf("⚠️ Could not prepare registry auth file: %v", authErr))
+		logLine(fmt.Sprintf("[WARN] Could not prepare registry auth file: %v", authErr))
 	} else if authFile != "" {
 		defer cleanupAuth()
 		cmd.Env = append(cmd.Env, "REGISTRY_AUTH_FILE="+authFile)
-		logLine(fmt.Sprintf("🔐 Using registry credentials for: %s", strings.Join(hosts, ", ")))
+		logLine(fmt.Sprintf("[INFO] Using registry credentials for: %s", strings.Join(hosts, ", ")))
 	}
 	for _, env := range s.EnvVars {
 		if env.Key != "" && !strings.HasPrefix(env.Key, "#") {
@@ -381,7 +381,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
-		logLine(fmt.Sprintf("⚠️ %s start error: %v. Retrying with alternate runner...", runner, err))
+		logLine(fmt.Sprintf("[WARN] %s start error: %v. Retrying with alternate runner...", runner, err))
 		if runner == "podman-compose" {
 			runner = "podman"
 			args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
@@ -403,7 +403,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		stdout, _ = cmd.StdoutPipe()
 		stderr, _ = cmd.StderrPipe()
 		if err2 := cmd.Start(); err2 != nil {
-			logLine(fmt.Sprintf("❌ All compose runners failed: %v", err2))
+			logLine(fmt.Sprintf("[ERROR] All compose runners failed: %v", err2))
 			return nil, err2
 		}
 	}
@@ -411,7 +411,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	errLines := d.streamPipes(stdout, stderr, logLine)
 
 	if err := cmd.Wait(); err != nil {
-		logLine(fmt.Sprintf("❌ Compose execution exited with error: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Compose execution exited with error: %v", err))
 		return nil, err
 	}
 
@@ -450,7 +450,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 
 	if hasFatalErrors {
 		errMsg := fmt.Sprintf("Compose rollout partially or completely failed: %s", sampleErr)
-		logLine(fmt.Sprintf("❌ %s", errMsg))
+		logLine(fmt.Sprintf("[ERROR] %s", errMsg))
 		return nil, errors.New(errMsg)
 	}
 
@@ -481,13 +481,13 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 			}
 			if len(unstarted) > 0 {
 				errMsg := fmt.Sprintf("Containers failed to enter running state: %s", strings.Join(unstarted, ", "))
-				logLine(fmt.Sprintf("❌ %s", errMsg))
+				logLine(fmt.Sprintf("[ERROR] %s", errMsg))
 				return nil, errors.New(errMsg)
 			}
 		}
 	}
 
-	logLine("✅ Compose stack deployed successfully and containers are active.")
+	logLine("[OK] Compose stack deployed successfully and containers are active.")
 
 	// Post-rollout: Ensure all member containers are connected to gopod-net
 	if d.podmanClient != nil {

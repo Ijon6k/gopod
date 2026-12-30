@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { DNSCheckResult, Domain } from '$lib/types';
 	import { services } from '$lib/data';
-	import { Banner, Button, Field, Input, Modal, Select, Switch } from '$lib/components/ui';
+	import { Banner, Button, Field, Input, PasswordInput, Modal, Select, Switch } from '$lib/components/ui';
 	import DomainDnsValidation from './DomainDnsValidation.svelte';
 	import { parseComposeServices } from '$lib/parsers/compose';
 	import { Globe } from 'phosphor-svelte';
@@ -344,9 +344,9 @@
 			<div class="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
 				<div class="grid grid-cols-2 gap-2">
 					<Input bind:value={basicAuthUser} placeholder="Username" class="text-xs" />
-					<Input
-						type="password"
+					<PasswordInput
 						bind:value={basicAuthPass}
+						size="sm"
 						placeholder={domain?.hasBasicAuth ? 'Leave blank to keep current' : 'Password'}
 						class="text-xs"
 					/>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import { untrack } from 'svelte';
 	import { Button, Select, Modal, SearchInput } from '$lib/components/ui';
 	import type { Container } from '$lib/types';
@@ -87,12 +88,9 @@
 	async function handleCopy() {
 		const clean = stripAnsi(logsText);
 		if (!clean) return;
-		try {
-			await navigator.clipboard.writeText(clean);
+		if (await copyToClipboard(clean)) {
 			copyFeedback = true;
 			setTimeout(() => (copyFeedback = false), 2000);
-		} catch {
-			// ignore clipboard permission errors on insecure contexts
 		}
 	}
 </script>

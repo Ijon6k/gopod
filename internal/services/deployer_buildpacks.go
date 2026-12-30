@@ -76,7 +76,7 @@ func (d *Deployer) buildImageForService(
 		return err
 	}
 	if buildCtx != tmpDir {
-		streamLine(fmt.Sprintf("📁 Using monorepo build root: %s", s.BuildPath))
+		streamLine(fmt.Sprintf("[INFO] Using monorepo build root: %s", s.BuildPath))
 	}
 
 	noCache := trigger == "rebuild" || trigger == "no_cache" || trigger == "no-cache"
@@ -106,16 +106,16 @@ func (d *Deployer) buildImageWithDockerfile(
 	if err != nil {
 		return err
 	}
-	streamLine(fmt.Sprintf("🔨 Building container image: %s using %s...", imageTag, dockerfile))
+	streamLine(fmt.Sprintf("[STEP] Building container image: %s using %s...", imageTag, dockerfile))
 
 	buildArgs, rejected := normalizeBuildArgs(s.BuildArgs)
 	if len(rejected) > 0 {
-		streamLine(fmt.Sprintf("⚠️ Ignored %d malformed build argument(s); expected KEY=VALUE", len(rejected)))
+		streamLine(fmt.Sprintf("[WARN] Ignored %d malformed build argument(s); expected KEY=VALUE", len(rejected)))
 	}
 	args := []string{"build", "-t", imageTag, "-f", dockerfile}
 	if noCache {
 		args = append(args, "--no-cache", "--pull")
-		streamLine("🧹 Clean build requested: adding --no-cache and --pull flags.")
+		streamLine("[STEP] Clean build requested: adding --no-cache and --pull flags.")
 	}
 	for _, arg := range buildArgs {
 		args = append(args, "--build-arg", arg)
@@ -173,7 +173,7 @@ func (d *Deployer) buildImageWithNixpacks(
 		args = append(args, "--env", arg)
 	}
 
-	streamLine("📦 Generating Nixpacks build plan & Dockerfile...")
+	streamLine("[STEP] Generating Nixpacks build plan & Dockerfile...")
 	nxCmd := exec.CommandContext(ctx, "nixpacks", args...)
 	nxStdout, _ := nxCmd.StdoutPipe()
 	nxStderr, _ := nxCmd.StderrPipe()
@@ -201,7 +201,7 @@ func (d *Deployer) buildImageWithNixpacks(
 	}
 	defer os.RemoveAll(ctxNixDir)
 
-	streamLine(fmt.Sprintf("🔨 Building Nixpacks container image: %s with Podman...", imageTag))
+	streamLine(fmt.Sprintf("[STEP] Building Nixpacks container image: %s with Podman...", imageTag))
 	podArgs := []string{"build", "-t", imageTag, "-f", filepath.Join(ctxNixDir, "Dockerfile")}
 	if noCache {
 		podArgs = append(podArgs, "--no-cache", "--pull")
@@ -254,7 +254,7 @@ func (d *Deployer) buildImageWithRailpack(
 		prepArgs = append(prepArgs, "--env", arg)
 	}
 
-	streamLine("🚂 Preparing Railpack build plan...")
+	streamLine("[STEP] Preparing Railpack build plan...")
 	prepCmd := exec.CommandContext(ctx, "railpack", prepArgs...)
 	pOut, _ := prepCmd.StdoutPipe()
 	pErr, _ := prepCmd.StderrPipe()
@@ -271,7 +271,7 @@ func (d *Deployer) buildImageWithRailpack(
 			DetectedProviders []string `json:"detectedProviders"`
 		}
 		if json.Unmarshal(rawInfo, &info) == nil && len(info.DetectedProviders) > 0 {
-			streamLine(fmt.Sprintf("🔎 Railpack detected: %s", strings.Join(info.DetectedProviders, ", ")))
+			streamLine(fmt.Sprintf("[INFO] Railpack detected: %s", strings.Join(info.DetectedProviders, ", ")))
 		}
 	}
 
@@ -295,7 +295,7 @@ func (d *Deployer) buildImageWithRailpack(
 		buildctlArgs = append(buildctlArgs, "--no-cache")
 	}
 
-	streamLine(fmt.Sprintf("🔨 Compiling Railpack image '%s' via rootless BuildKit...", imageTag))
+	streamLine(fmt.Sprintf("[STEP] Compiling Railpack image '%s' via rootless BuildKit...", imageTag))
 	bkCmd := exec.CommandContext(ctx, "buildctl", buildctlArgs...)
 	bOut, _ := bkCmd.StdoutPipe()
 	bErr, _ := bkCmd.StderrPipe()
@@ -307,7 +307,7 @@ func (d *Deployer) buildImageWithRailpack(
 		return fmt.Errorf("railpack BuildKit build failed: %w", err)
 	}
 
-	streamLine(fmt.Sprintf("📥 Loading compiled Railpack image '%s' into Podman...", imageTag))
+	streamLine(fmt.Sprintf("[STEP] Loading compiled Railpack image '%s' into Podman...", imageTag))
 	loadCmd := exec.CommandContext(ctx, "podman", "load", "-i", ociTar)
 	d.setupCmdEnv(loadCmd)
 	lOut, _ := loadCmd.StdoutPipe()
@@ -358,7 +358,7 @@ func (d *Deployer) ensureBuildKitHost(ctx context.Context, streamLine func(strin
 		hostSockDir = filepath.Join(hostDataDir, strings.TrimPrefix(sockDir, "/app/data"))
 	}
 
-	streamLine("⚙️ Provisioning rootless BuildKit builder (gopod-buildkit)...")
+	streamLine("[STEP] Provisioning rootless BuildKit builder (gopod-buildkit)...")
 	_ = func() error {
 		rmCmd := exec.CommandContext(ctx, "podman", "rm", "-f", buildkitContainerName)
 		d.setupCmdEnv(rmCmd)
@@ -455,7 +455,7 @@ EXPOSE 80
 		return fmt.Errorf("write static Containerfile: %w", err)
 	}
 
-	streamLine(fmt.Sprintf("🌐 Packaging static site image '%s' (publishDir=%s, spa=%t)...", imageTag, pubDir, s.SPAOutput))
+	streamLine(fmt.Sprintf("[STEP] Packaging static site image '%s' (publishDir=%s, spa=%t)...", imageTag, pubDir, s.SPAOutput))
 	args := []string{"build", "-t", imageTag, "-f", containerfile}
 	if noCache {
 		args = append(args, "--no-cache", "--pull")

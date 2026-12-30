@@ -11,7 +11,7 @@ import (
 
 // deployDrop deploys an extracted static site directory via an nginx:alpine container.
 func (d *Deployer) deployDrop(ctx context.Context, s Service, depID, trigger string, logLine func(string)) (*DeployResult, error) {
-	logLine(fmt.Sprintf("🌐 Preparing static site deployment for service '%s'...", s.Name))
+	logLine(fmt.Sprintf("[STEP] Preparing static site deployment for service '%s'...", s.Name))
 
 	dataDir := d.dataDir
 	if dataDir == "" {
@@ -21,7 +21,7 @@ func (d *Deployer) deployDrop(ctx context.Context, s Service, depID, trigger str
 
 	// Ensure distDir exists; create fallback index.html if empty
 	if err := os.MkdirAll(distDir, 0755); err != nil {
-		logLine(fmt.Sprintf("❌ Failed to create static directory: %v", err))
+		logLine(fmt.Sprintf("[ERROR] Failed to create static directory: %v", err))
 		return nil, fmt.Errorf("failed to prepare static directory: %w", err)
 	}
 
@@ -52,7 +52,7 @@ func (d *Deployer) deployDrop(ctx context.Context, s Service, depID, trigger str
 		}
 	}
 
-	logLine(fmt.Sprintf("📂 Serving static directory: %s", absDistDir))
+	logLine(fmt.Sprintf("[INFO] Serving static directory: %s", absDistDir))
 
 	// Configure container for static nginx hosting
 	if s.Image == "" {

@@ -6,6 +6,7 @@
 		Button,
 		Field,
 		Input,
+		PasswordInput,
 		Select,
 		Switch,
 		Checkbox,
@@ -191,9 +192,9 @@
 
 				{#if formProvider === 'discord'}
 					<Field label="Discord Webhook URL (HTTPS)">
-						<Input
+						<PasswordInput
 							bind:value={formWebhookUrl}
-							type="password"
+							size="sm"
 							placeholder="https://discord.com/api/webhooks/..."
 							class="font-mono text-xs"
 						/>
@@ -201,9 +202,9 @@
 				{:else}
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<Field label="Bot token">
-							<Input
+							<PasswordInput
 								bind:value={formBotToken}
-								type="password"
+								size="sm"
 								placeholder="123456:ABC-DEF..."
 								class="font-mono text-xs"
 							/>

@@ -70,7 +70,7 @@ func (s *WorkloadService) ReconcileOrphanedDeployments(ctx context.Context) erro
 				d.FinishedAt = &now
 				_ = s.repo.UpdateDeployment(ctx, d)
 				if s.logManager != nil {
-					s.logManager.LogLine(d.ID, "⚠️ [gopod-engine] Engine restarted while deployment was running. Marked as interrupted.")
+					s.logManager.LogLine(d.ID, "[WARN] [gopod-engine] Engine restarted while deployment was running. Marked as interrupted.")
 				}
 			}
 		}

@@ -1,7 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { PageHeader, Tabs, Modal, Field, Input, ConfirmDialog } from '$lib/components/ui';
+	import {
+		PageHeader,
+		Tabs,
+		Modal,
+		Field,
+		Input,
+		ConfirmDialog,
+		DropdownMenu
+	} from '$lib/components/ui';
 	import { Button, CopyButton } from '$lib/components/ui';
 	import {
 		Table,
@@ -27,15 +35,24 @@
 		GitBranch,
 		GithubLogo,
 		ArrowsClockwise,
-		ArrowSquareOut
+		ArrowSquareOut,
+		CaretDown
 	} from 'phosphor-svelte';
-	import AddCredentialModal from '$lib/components/features/services/detail/modals/AddCredentialModal.svelte';
+	import AddCredentialModal, {
+		type CredentialModalMode
+	} from '$lib/components/features/services/detail/modals/AddCredentialModal.svelte';
 
 	const toast = useKumoToastManager();
 
 	let activeTab = $state<'ssh' | 'registries' | 'git' | 'github' | 'secrets'>('ssh');
 	let isModalOpen = $state(false);
+	let modalMode = $state<CredentialModalMode>('ssh');
 	let isGithubModalOpen = $state(false);
+
+	function openCredentialModal(mode: CredentialModalMode) {
+		modalMode = mode;
+		isModalOpen = true;
+	}
 	let githubAppName = $state('');
 	let githubOrg = $state('');
 	let githubCallbackOrigin = $state('');
@@ -186,22 +203,65 @@
 			title="Credentials & Secrets"
 			subtitle="Centralized management of SSH deploy keys, private container registries, and Podman secrets."
 		/>
-		<Button
-			variant="primary"
-			onclick={() => {
-				if (activeTab === 'github') {
-					githubAppName = '';
-					githubOrg = '';
-					isGithubModalOpen = true;
-				} else {
-					isModalOpen = true;
-				}
-			}}
-			class="gap-2 self-start sm:self-auto"
-		>
-			<Plus size={15} />
-			<span>{activeTab === 'github' ? 'Connect GitHub App' : 'Add Credential'}</span>
-		</Button>
+		<DropdownMenu>
+			<DropdownMenu.Trigger
+				class="inline-flex h-9 cursor-pointer items-center gap-2 self-start rounded-[var(--radius-sm)] border-0 bg-[var(--accent)] px-3.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-[var(--accent-hover)] sm:self-auto"
+			>
+				<Plus size={14} weight="bold" />
+				<span>Add Credential</span>
+				<CaretDown size={13} />
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="end" class="w-64">
+				<DropdownMenu.Item onclick={() => openCredentialModal('ssh')} icon={Key}>
+					<div class="flex flex-col">
+						<span class="text-xs font-medium text-[var(--text-primary)]">SSH Deploy Key</span>
+						<span class="text-[11px] text-[var(--text-tertiary)]">
+							Ed25519 key for private Git repos
+						</span>
+					</div>
+				</DropdownMenu.Item>
+				<DropdownMenu.Item onclick={() => openCredentialModal('registry')} icon={Package}>
+					<div class="flex flex-col">
+						<span class="text-xs font-medium text-[var(--text-primary)]">Container Registry</span>
+						<span class="text-[11px] text-[var(--text-tertiary)]">
+							GHCR, Docker Hub, Quay, or custom host
+						</span>
+					</div>
+				</DropdownMenu.Item>
+				<DropdownMenu.Item onclick={() => openCredentialModal('git')} icon={GitBranch}>
+					<div class="flex flex-col">
+						<span class="text-xs font-medium text-[var(--text-primary)]">Git Access Token</span>
+						<span class="text-[11px] text-[var(--text-tertiary)]">
+							HTTPS PAT for repository cloning
+						</span>
+					</div>
+				</DropdownMenu.Item>
+				<DropdownMenu.Item
+					onclick={() => {
+						githubAppName = '';
+						githubOrg = '';
+						isGithubModalOpen = true;
+					}}
+					icon={GithubLogo}
+				>
+					<div class="flex flex-col">
+						<span class="text-xs font-medium text-[var(--text-primary)]">GitHub App</span>
+						<span class="text-[11px] text-[var(--text-tertiary)]">
+							Auto-rotating tokens & push webhooks
+						</span>
+					</div>
+				</DropdownMenu.Item>
+				<DropdownMenu.Separator />
+				<DropdownMenu.Item onclick={() => openCredentialModal('secret')} icon={ShieldCheck}>
+					<div class="flex flex-col">
+						<span class="text-xs font-medium text-[var(--text-primary)]">Podman Secret</span>
+						<span class="text-[11px] text-[var(--text-tertiary)]">
+							Encrypted secret mounted in containers
+						</span>
+					</div>
+				</DropdownMenu.Item>
+			</DropdownMenu.Content>
+		</DropdownMenu>
 	</div>
 
 	<!-- Subnav Tabs -->
@@ -724,7 +784,7 @@
 <!-- Modal Dialog -->
 <AddCredentialModal
 	bind:open={isModalOpen}
-	initialTab={activeTab === 'registries' ? 'registry' : activeTab === 'git' ? 'git' : 'ssh'}
+	initialTab={modalMode}
 	onclose={() => (isModalOpen = false)}
 />
 

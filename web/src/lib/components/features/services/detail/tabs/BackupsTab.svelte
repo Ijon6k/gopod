@@ -10,6 +10,7 @@
 		ConfirmDialog,
 		Field,
 		Input,
+		CronScheduleInput,
 		Select,
 		LayerCard,
 		Table,
@@ -652,9 +653,12 @@
 				/>
 			</Field>
 
-			<Field label="Cron expression" description="5 fields (e.g. 0 2 * * *)">
-				<Input bind:value={schedCron} class="font-mono" disabled={isCreatingSchedule} />
-			</Field>
+			<CronScheduleInput
+				id="service-schedule-cron"
+				label="Backup schedule"
+				bind:value={schedCron}
+				disabled={isCreatingSchedule}
+			/>
 
 			<div class="grid grid-cols-2 gap-3">
 				<Field label="Retention (copies)">

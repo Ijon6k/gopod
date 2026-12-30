@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Server } from '$lib/types';
 	import { LayerCard, Badge, Button, useKumoToastManager } from 'kumo-svelte';
 	import { CodeEditor } from '$lib/components/ui';
@@ -34,12 +35,9 @@
 	let copiedCaddyfile = $state(false);
 
 	async function handleCopyCaddyfile() {
-		try {
-			await navigator.clipboard.writeText(caddyfileContent);
+		if (await copyToClipboard(caddyfileContent)) {
 			copiedCaddyfile = true;
 			setTimeout(() => (copiedCaddyfile = false), 2000);
-		} catch {
-			// fallback
 		}
 	}
 </script>

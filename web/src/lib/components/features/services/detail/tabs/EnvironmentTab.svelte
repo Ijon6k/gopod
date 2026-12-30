@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyToClipboard } from '$lib/utils/clipboard';
 	import type { Service, ServiceSecretMount, EnvVar } from '$lib/types';
 	import { Input, Select, Radio } from '$lib/components/ui';
 	import { CodeEditor } from '$lib/components/ui';
@@ -214,14 +215,11 @@
 
 	async function handleCopyAll() {
 		await revealValues();
-		try {
-			await navigator.clipboard.writeText(envText);
+		if (await copyToClipboard(envText)) {
 			copyFeedback = true;
 			setTimeout(() => {
 				copyFeedback = false;
 			}, 1800);
-		} catch (err) {
-			console.error('Failed to copy to clipboard:', err);
 		}
 	}
 

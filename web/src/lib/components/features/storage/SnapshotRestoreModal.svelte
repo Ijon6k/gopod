@@ -3,7 +3,7 @@
 	import { dataStore } from '$lib/data';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
-	import { Button, Field, Input } from '$lib/components/ui';
+	import { Button, Field, Input, PasswordInput } from '$lib/components/ui';
 	import { Warning, CircleNotch, Database, CloudCheck } from 'phosphor-svelte';
 
 	interface Props {
@@ -140,9 +140,9 @@
 						</Field>
 					</div>
 					<Field label="Password override (optional)">
-						<Input
-							type="password"
+						<PasswordInput
 							bind:value={dbPassword}
+							size="sm"
 							placeholder="Leave blank to use service env"
 							class="font-mono text-xs"
 						/>

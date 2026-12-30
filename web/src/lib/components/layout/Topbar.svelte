@@ -4,13 +4,12 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { projects, services } from '$lib/data';
-	import { ui } from '$lib/stores/ui.svelte';
 	import { DropdownMenu, useSidebar } from 'kumo-svelte';
 	import { Kbd } from '$lib/components/ui';
 	import CommandPaletteModal from './CommandPaletteModal.svelte';
 	import CreateServiceModal from '$lib/components/features/services/create/CreateServiceModal.svelte';
 	import { CreateProjectModal } from '$lib/components/features/projects';
-	import { MagnifyingGlass, Plus, CaretDown, Sun, Moon, List } from 'phosphor-svelte';
+	import { MagnifyingGlass, Plus, CaretDown, List } from 'phosphor-svelte';
 
 	let openCommandPalette = $state(false);
 	let isCreateProjectOpen = $state(false);
@@ -213,21 +212,6 @@
 			>
 				{isMac ? '⌘K' : 'Ctrl K'}
 			</Kbd>
-		</button>
-
-		<!-- Theme Toggle Button -->
-		<button
-			type="button"
-			onclick={() => ui.toggleTheme()}
-			title="Switch to {ui.theme === 'dark' ? 'Light' : 'Dark'} mode"
-			aria-label="Toggle color theme"
-			class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] sm:h-7.5 sm:w-7.5"
-		>
-			{#if ui.theme === 'dark'}
-				<Sun size={15} />
-			{:else}
-				<Moon size={15} />
-			{/if}
 		</button>
 	</div>
 </header>

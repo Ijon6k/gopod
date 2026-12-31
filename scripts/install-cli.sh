@@ -40,7 +40,7 @@ fi
 
 mkdir -p "$INSTALL_DIR"
 
-ASSET="gopod_${OS}_${ARCH}"
+ASSET="gopod-${OS}-${ARCH}"
 if [ "$VERSION" = "latest" ]; then
   URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
 else

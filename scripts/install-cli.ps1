@@ -8,7 +8,7 @@ if (-not (Test-Path $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
 
-$Asset = "gopod_windows_amd64.exe"
+$Asset = "gopod-windows-amd64.exe"
 if ($Version -eq "latest") {
     $Url = "https://github.com/$Repo/releases/latest/download/$Asset"
 } else {

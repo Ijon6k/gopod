@@ -847,7 +847,10 @@ WRAPPER_BODY
 # ─────────────────────────────────────────────────────────────────────────────
 
 ORIGINAL_ARGS=("$@")
-SCRIPT_DIR_SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
+SCRIPT_DIR_SELF=""
+if [ -n "${BASH_SOURCE[0]:-}" ]; then
+    SCRIPT_DIR_SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
+fi
 
 CURRENT_USER=$(id -un)
 USER_UID=$(id -u)

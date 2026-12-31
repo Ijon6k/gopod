@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -53,6 +54,10 @@ func TestCLIHelpConfigModeJSONAndExitCodes(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"projects": []map[string]any{{"id": "demo", "name": "Demo", "status": "healthy"}},
 			})
+		case "/api/actions/projects_create":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "demo", "name": "Demo", "description": "", "services": []any{},
+			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -76,8 +81,10 @@ func TestCLIHelpConfigModeJSONAndExitCodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat config: %v", err)
 	}
-	if perm := st.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("expected config mode 0600, got %#o", perm)
+	if runtime.GOOS != "windows" {
+		if perm := st.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("expected config mode 0600, got %#o", perm)
+		}
 	}
 
 	// 5. --json projects list outputs valid JSON.
@@ -92,5 +99,15 @@ func TestCLIHelpConfigModeJSONAndExitCodes(t *testing.T) {
 	}
 	if _, ok := parsed["projects"]; !ok {
 		t.Fatalf("missing projects key in JSON: %v", parsed)
+	}
+
+	// 6. A single-resource response with an empty nested list prints the resource, not "(none)".
+	out.Reset()
+	errOut.Reset()
+	if code := cli.Execute([]string{"projects", "create", "Demo"}, &out, &errOut); code != cli.ExitOK {
+		t.Fatalf("projects create exit=%d, err=%s", code, errOut.String())
+	}
+	if strings.Contains(out.String(), "(none)") || !strings.Contains(out.String(), "demo") {
+		t.Fatalf("expected project fields, got %q", out.String())
 	}
 }

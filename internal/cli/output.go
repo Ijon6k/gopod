@@ -30,10 +30,12 @@ func printHuman(w io.Writer, v any) {
 			fmt.Fprintln(w, strings.TrimRight(logs, "\n"))
 			return
 		}
-		for _, k := range listKeys {
-			if rows, ok := val[k].([]any); ok {
-				printRows(w, rows)
-				return
+		if len(val) == 1 {
+			for _, k := range listKeys {
+				if rows, ok := val[k].([]any); ok {
+					printRows(w, rows)
+					return
+				}
 			}
 		}
 		printKV(w, val)

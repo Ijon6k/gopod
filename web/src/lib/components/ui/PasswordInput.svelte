@@ -64,7 +64,6 @@
 				{disabled}
 				tabindex={-1}
 				aria-label={visible ? 'Hide password' : 'Show password'}
-				title={visible ? 'Hide password' : 'Show password'}
 				onclick={() => (visible = !visible)}
 			/>
 		</InputGroupAddon>

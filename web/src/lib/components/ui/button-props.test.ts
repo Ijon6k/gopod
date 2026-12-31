@@ -54,5 +54,8 @@ describe('Button wrapper & CopyButton title/onclick safety', () => {
 		const copySrc = readFileSync(resolve(import.meta.dir, './CopyButton.svelte'), 'utf8');
 		expect(copySrc).toContain("import Button from './Button.svelte'");
 		expect(copySrc).not.toContain("from 'kumo-svelte'");
+
+		const passwordSrc = readFileSync(resolve(import.meta.dir, './PasswordInput.svelte'), 'utf8');
+		expect(passwordSrc).not.toMatch(/<InputGroupButton[^>]*\btitle=/);
 	});
 });

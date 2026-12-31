@@ -22,6 +22,9 @@ var listKeys = []string{"projects", "services", "deployments", "domains", "snaps
 // tableColumns are preferred columns per row shape, in order.
 var tableColumns = []string{"id", "name", "key", "hostname", "projectId", "serviceId", "type", "status", "value", "secret", "image", "number", "trigger", "action", "actor", "volumeName", "size", "createdAt", "startedAt"}
 
+// listEnvelopeMeta are the non-row keys a list envelope may carry beside its rows.
+var listEnvelopeMeta = map[string]bool{"kind": true, "hasMore": true, "limit": true, "offset": true, "total": true, "source": true, "serviceId": true}
+
 // printHuman renders an action result as a table when it is list-shaped, otherwise key/value or JSON.
 func printHuman(w io.Writer, v any) {
 	switch val := v.(type) {
@@ -30,13 +33,9 @@ func printHuman(w io.Writer, v any) {
 			fmt.Fprintln(w, strings.TrimRight(logs, "\n"))
 			return
 		}
-		if len(val) == 1 {
-			for _, k := range listKeys {
-				if rows, ok := val[k].([]any); ok {
-					printRows(w, rows)
-					return
-				}
-			}
+		if rows, ok := listEnvelope(val); ok {
+			printRows(w, rows)
+			return
 		}
 		printKV(w, val)
 	case []any:
@@ -46,6 +45,26 @@ func printHuman(w io.Writer, v any) {
 	default:
 		printJSON(w, v)
 	}
+}
+
+func listEnvelope(m map[string]any) ([]any, bool) {
+	for _, k := range listKeys {
+		rows, ok := m[k].([]any)
+		if !ok {
+			continue
+		}
+		envelope := true
+		for key := range m {
+			if key != k && !listEnvelopeMeta[key] {
+				envelope = false
+				break
+			}
+		}
+		if envelope {
+			return rows, true
+		}
+	}
+	return nil, false
 }
 
 func printRows(w io.Writer, rows []any) {
@@ -105,7 +124,10 @@ func printKV(w io.Writer, m map[string]any) {
 	for _, k := range keys {
 		v := m[k]
 		switch v.(type) {
-		case map[string]any, []any:
+		case map[string]any:
+			b, _ := json.MarshalIndent(v, "", "  ")
+			fmt.Fprintf(tw, "%s\t%s\n", k, string(b))
+		case []any:
 			b, _ := json.Marshal(v)
 			fmt.Fprintf(tw, "%s\t%s\n", k, truncate(string(b), 100))
 		default:

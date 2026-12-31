@@ -308,6 +308,12 @@ func (s *Service) UpdateDomain(ctx context.Context, d Domain) (*Domain, error) {
 	if err != nil {
 		return nil, err
 	}
+	if existing != nil {
+		d.CreatedAt = existing.CreatedAt
+		if d.DNSStatus == "" {
+			d.DNSStatus = existing.DNSStatus
+		}
+	}
 	if strings.TrimSpace(d.BasicAuthPass) == "" {
 		d.BasicAuthPass = ""
 		if existing != nil {

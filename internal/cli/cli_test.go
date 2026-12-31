@@ -111,3 +111,102 @@ func TestCLIHelpConfigModeJSONAndExitCodes(t *testing.T) {
 		t.Fatalf("expected project fields, got %q", out.String())
 	}
 }
+
+func TestCLIDomainsUpdatePreservesExistingSettings(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "gopod", "config.json")
+	t.Setenv("GOPOD_CONFIG", cfgPath)
+
+	var payload map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/actions/domains_list":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"domains": []map[string]any{{
+					"id": "dom-1", "projectId": "proj-1", "serviceId": "svc-1",
+					"hostname": "old.example.com", "containerPort": 8081, "pathPrefix": "/api",
+					"tls": false, "httpsRedirect": false, "websocket": true,
+					"stripPathPrefix": true, "cors": true, "hsts": true,
+					"basicAuth": true, "basicAuthUser": "admin", "targetContainer": "web",
+				}},
+			})
+		case "/api/actions/domains_upsert":
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			_ = json.NewEncoder(w).Encode(payload)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GOPOD_URL", srv.URL)
+	t.Setenv("GOPOD_TOKEN", "gp_testtoken")
+
+	var out, errOut bytes.Buffer
+	code := cli.Execute([]string{"domains", "update", "dom-1", "--project", "proj-1", "--service", "svc-1", "--hostname", "new.example.com"}, &out, &errOut)
+	if code != cli.ExitOK {
+		t.Fatalf("domains update exit=%d err=%s", code, errOut.String())
+	}
+	want := map[string]any{
+		"hostname": "new.example.com", "containerPort": float64(8081), "pathPrefix": "/api",
+		"tls": false, "httpsRedirect": false, "websocket": true,
+		"stripPathPrefix": true, "cors": true, "hsts": true,
+		"basicAuth": true, "basicAuthUser": "admin", "targetContainer": "web",
+	}
+	for k, v := range want {
+		if payload[k] != v {
+			t.Errorf("payload[%q] = %#v, want %#v", k, payload[k], v)
+		}
+	}
+}
+
+func TestCLIHumanOutputListEnvelopesAndNestedMaps(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "gopod", "config.json")
+	t.Setenv("GOPOD_CONFIG", cfgPath)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/actions/runtime_inventory":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{{"name": "web-1", "status": "running"}}, "kind": "containers",
+			})
+		case "/api/actions/audit_query":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"entries": []map[string]any{{"id": "evt-1", "action": "login", "actor": "alex"}},
+				"hasMore": false, "limit": 50, "offset": 0, "total": 1, "source": "audit",
+			})
+		case "/api/actions/domains_revalidate_dns":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"domain": map[string]any{"id": "dom-1", "hostname": "app.example.com", "dnsStatus": "valid"},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("GOPOD_URL", srv.URL)
+	t.Setenv("GOPOD_TOKEN", "gp_testtoken")
+
+	cases := []struct {
+		args []string
+		want []string
+		deny []string
+	}{
+		{[]string{"runtime", "containers"}, []string{"NAME", "web-1", "running"}, []string{"items"}},
+		{[]string{"audit", "list"}, []string{"ID", "evt-1", "login", "alex"}, []string{"entries"}},
+		{[]string{"domains", "revalidate"}, []string{`"hostname": "app.example.com"`, `"dnsStatus": "valid"`}, []string{"..."}},
+	}
+	for _, tc := range cases {
+		var out, errOut bytes.Buffer
+		if code := cli.Execute(tc.args, &out, &errOut); code != cli.ExitOK {
+			t.Fatalf("%v exit=%d err=%s", tc.args, code, errOut.String())
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(out.String(), w) {
+				t.Errorf("%v output missing %q: %q", tc.args, w, out.String())
+			}
+		}
+		for _, d := range tc.deny {
+			if strings.Contains(out.String(), d) {
+				t.Errorf("%v output unexpectedly contains %q: %q", tc.args, d, out.String())
+			}
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -164,6 +165,37 @@ func TestUpdateDomainKeepsPasswordWhenEmpty(t *testing.T) {
 	}
 	if updated.PathPrefix != "/api" {
 		t.Fatalf("update must persist other fields, got pathPrefix %q", updated.PathPrefix)
+	}
+}
+
+func TestUpdateDomainPreservesCreatedAtAndDNSStatus(t *testing.T) {
+	repo := newFakeRepo()
+	svc := NewService(repo, nil)
+
+	created, err := svc.CreateDomain(context.Background(), newTestDomain())
+	if err != nil {
+		t.Fatalf("CreateDomain: %v", err)
+	}
+	orig := repo.stored(t, created.ID)
+	orig.CreatedAt = time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	orig.DNSStatus = "valid"
+	repo.domains[created.ID] = orig
+
+	payload := *created
+	payload.CreatedAt = time.Time{}
+	payload.DNSStatus = ""
+	payload.PathPrefix = "/api"
+
+	updated, err := svc.UpdateDomain(context.Background(), payload)
+	if err != nil {
+		t.Fatalf("UpdateDomain: %v", err)
+	}
+	if !updated.CreatedAt.Equal(orig.CreatedAt) {
+		t.Fatalf("response createdAt = %v, want %v", updated.CreatedAt, orig.CreatedAt)
+	}
+	stored := repo.stored(t, created.ID)
+	if !stored.CreatedAt.Equal(orig.CreatedAt) || stored.DNSStatus != "valid" {
+		t.Fatalf("stored createdAt=%v dnsStatus=%q, want %v and valid", stored.CreatedAt, stored.DNSStatus, orig.CreatedAt)
 	}
 }
 

@@ -13,9 +13,11 @@ const usageDomains = `Usage: gopod domains <subcommand> [args] [flags]
 
   list [--project id]
   add <hostname> --project id --service id [--port N] [--path /] [--no-tls] [--websocket]
-  update <domainId> --project id --service id --hostname h [--port N]
+  update <domainId> --project id --service id --hostname h [--port N] [--path /] [--container c] [--no-tls] [--websocket]
   delete <domainId>
   revalidate [domainId] [--reload]    Re-check DNS and optionally reload Caddy
+
+Omitted flags on update keep the domain's existing settings.
 
 Examples:
   gopod domains add app.example.com --project shop --service shop-web-1a2b3c --port 80
@@ -25,20 +27,24 @@ func runDomains(e *env, args []string) error {
 	var project, service, hostname, path, container string
 	var port int
 	var noTLS, websocket, reload bool
-	pos, err := subFlags("domains", args, func(fs *flag.FlagSet) {
-		fs.StringVar(&project, "project", "", "project id")
-		fs.StringVar(&service, "service", "", "service id")
-		fs.StringVar(&hostname, "hostname", "", "hostname")
-		fs.StringVar(&path, "path", "/", "path prefix")
-		fs.StringVar(&container, "container", "", "target container")
-		fs.IntVar(&port, "port", 80, "container port")
-		fs.BoolVar(&noTLS, "no-tls", false, "disable automatic HTTPS")
-		fs.BoolVar(&websocket, "websocket", false, "enable websocket forwarding")
-		fs.BoolVar(&reload, "reload", false, "reload Caddy")
+	var fs *flag.FlagSet
+	pos, err := subFlags("domains", args, func(f *flag.FlagSet) {
+		fs = f
+		f.StringVar(&project, "project", "", "project id")
+		f.StringVar(&service, "service", "", "service id")
+		f.StringVar(&hostname, "hostname", "", "hostname")
+		f.StringVar(&path, "path", "/", "path prefix")
+		f.StringVar(&container, "container", "", "target container")
+		f.IntVar(&port, "port", 80, "container port")
+		f.BoolVar(&noTLS, "no-tls", false, "disable automatic HTTPS")
+		f.BoolVar(&websocket, "websocket", false, "enable websocket forwarding")
+		f.BoolVar(&reload, "reload", false, "reload Caddy")
 	})
 	if err != nil {
 		return err
 	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	verb, rest := sub(pos)
 	build := func(id, host string) map[string]any {
 		return map[string]any{
@@ -65,7 +71,38 @@ func runDomains(e *env, args []string) error {
 		if project == "" || service == "" || hostname == "" {
 			return errors.New("--project, --service, and --hostname are required")
 		}
-		return e.action("domains_upsert", build(rest[0], hostname))
+		payload := build(rest[0], hostname)
+		existing, err := findDomain(e, project, rest[0])
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			if !set["port"] {
+				payload["containerPort"] = existing["containerPort"]
+			}
+			if !set["path"] {
+				payload["pathPrefix"] = existing["pathPrefix"]
+			}
+			if !set["no-tls"] {
+				payload["tls"] = existing["tls"]
+				payload["httpsRedirect"] = existing["httpsRedirect"]
+			}
+			if !set["websocket"] {
+				payload["websocket"] = existing["websocket"]
+			}
+			if !set["container"] {
+				payload["targetContainer"] = ""
+				if v, ok := existing["targetContainer"]; ok {
+					payload["targetContainer"] = v
+				}
+			}
+			for _, k := range []string{"stripPathPrefix", "cors", "hsts", "basicAuth", "basicAuthUser"} {
+				if v, ok := existing[k]; ok {
+					payload[k] = v
+				}
+			}
+		}
+		return e.action("domains_upsert", payload)
 	case "delete", "rm":
 		if err := requireArgs(rest, 1, "gopod domains delete <domainId>"); err != nil {
 			return err
@@ -80,6 +117,22 @@ func runDomains(e *env, args []string) error {
 	default:
 		return fmt.Errorf("unknown domains subcommand %q", verb)
 	}
+}
+
+func findDomain(e *env, project, id string) (map[string]any, error) {
+	res, err := e.client.Action("domains_list", map[string]any{"projectId": project})
+	if err != nil {
+		return nil, err
+	}
+	m, _ := res.(map[string]any)
+	rows, _ := m["domains"].([]any)
+	for _, r := range rows {
+		d, _ := r.(map[string]any)
+		if d["id"] == id {
+			return d, nil
+		}
+	}
+	return nil, nil
 }
 
 const usageBackups = `Usage: gopod backups <subcommand> [args]

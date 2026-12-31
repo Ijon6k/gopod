@@ -124,7 +124,7 @@ Install the standalone `gopod` CLI binary to manage remote GOPOD instances with 
 curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install-cli.sh | bash
 
 # Pin a specific version
-curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install-cli.sh | GOPOD_VERSION=v0.2.0 bash
+curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install-cli.sh | GOPOD_VERSION=v0.2.1 bash
 ```
 
 ```powershell

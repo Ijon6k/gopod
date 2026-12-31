@@ -175,7 +175,7 @@ func (s *Service) CheckForUpdates(ctx context.Context, channel string, force boo
 			res.LatestVersion = "edge"
 		}
 	} else if res.LatestTag != "" {
-		targetDigestTag = res.LatestTag
+		targetDigestTag = imageTagFor(res.LatestTag)
 	}
 
 	// 2. Query GHCR remote OCI manifest digest when containerized or checking GHCR image.

@@ -42,6 +42,23 @@ func TestValidateTargetTag(t *testing.T) {
 	}
 }
 
+func TestImageTagForReleaseTag(t *testing.T) {
+	cases := map[string]string{
+		"v0.2.1":      "0.2.1",
+		"0.2.1":       "0.2.1",
+		"v1.2.3-rc.1": "1.2.3-rc.1",
+		"latest":      "latest",
+		"edge":        "edge",
+		"sha-1a2b3c4": "sha-1a2b3c4",
+		"dev":         "dev",
+	}
+	for in, want := range cases {
+		if got := imageTagFor(in); got != want {
+			t.Fatalf("imageTagFor(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSSRFRedirectBlocked(t *testing.T) {
 	attacker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("evil"))
@@ -74,7 +91,7 @@ func TestCheckForUpdatesAndDigestDetection(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"token":"tok-test"}`))
 	})
-	ghMux.HandleFunc("/v2/ijon6k/gopod/manifests/v0.2.0", func(w http.ResponseWriter, r *http.Request) {
+	ghMux.HandleFunc("/v2/ijon6k/gopod/manifests/0.2.0", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Docker-Content-Digest", remoteDigest)
 		w.WriteHeader(http.StatusOK)
 	})

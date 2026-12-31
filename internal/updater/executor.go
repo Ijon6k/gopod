@@ -131,7 +131,7 @@ func (s *Service) StartUpdate(ctx context.Context, requestedTag, channel string,
 		return nil, errors.New(reason)
 	}
 
-	fullImage := GHCRImageBase + ":" + cleanTag
+	fullImage := GHCRImageBase + ":" + imageTagFor(cleanTag)
 	if s.audit != nil {
 		_ = s.audit.Record(ctx, "system.self_update", actorEmail, fullImage, "system", clientIP, "started")
 	}

@@ -42,6 +42,14 @@ func ValidateTargetTag(raw string) (string, error) {
 	return clean, nil
 }
 
+// imageTagFor maps a release tag to the matching GHCR tag; container builds strip the leading "v".
+func imageTagFor(tag string) string {
+	if strings.HasPrefix(tag, "v") && len(tag) > 1 && tag[1] >= '0' && tag[1] <= '9' {
+		return tag[1:]
+	}
+	return tag
+}
+
 // ValidateChannel normalizes the update channel to "latest" or "edge" (mapping legacy "dev" to "edge").
 func ValidateChannel(raw string) string {
 	ch := strings.ToLower(strings.TrimSpace(raw))

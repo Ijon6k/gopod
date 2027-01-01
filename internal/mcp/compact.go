@@ -36,6 +36,9 @@ var preservedTopKeys = map[string]bool{
 	"warnings":     true,
 	"workloads":    true,
 	"volumes":      true,
+	"composeFiles": true,
+	"repositories": true,
+	"branches":     true,
 	// GC preview artifact lists: keep empty slices visible so callers can
 	// distinguish "nothing to prune" from "field omitted".
 	"stoppedContainerNames": true,

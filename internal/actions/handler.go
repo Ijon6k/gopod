@@ -34,14 +34,18 @@ func callerFromRequest(r *http.Request) Caller {
 	user, _ := auth.UserFromContext(r.Context())
 	tok, _ := auth.APITokenFromContext(r.Context())
 	source := "api"
-	if strings.HasPrefix(strings.ToLower(r.UserAgent()), "gopod-cli") {
+	clientLabel := r.UserAgent()
+	if explicit := strings.TrimSpace(r.Header.Get("X-Gopod-Client")); explicit != "" {
+		clientLabel = explicit
+	}
+	if strings.HasPrefix(strings.ToLower(r.UserAgent()), "gopod-cli") || strings.TrimSpace(r.Header.Get("X-Gopod-Client")) != "" {
 		source = "cli"
 	}
 	return Caller{
 		User:   user,
 		Token:  tok,
 		IP:     auth.ClientIP(r),
-		Client: r.UserAgent(),
+		Client: clientLabel,
 		Source: source,
 	}
 }

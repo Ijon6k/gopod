@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/ijon6k/gopod/internal/requestmeta"
 )
 
 // Service coordinates audit logging business logic.
@@ -19,29 +21,114 @@ func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
-// Record records a new audit event.
+// Record records a compatibility audit event, enriched with request metadata.
 func (s *Service) Record(ctx context.Context, action, actor, target, category, ip, status string) error {
-	if actor == "" {
-		actor = "system"
-	}
-	if category == "" {
-		category = "runtime"
-	}
-	if status == "" {
-		status = "success"
-	}
+	return s.RecordEvent(ctx, Event{
+		Action:   action,
+		Actor:    actor,
+		Target:   target,
+		Category: category,
+		IP:       ip,
+		Outcome:  status,
+	})
+}
 
+// RecordEvent records a canonical structured audit event.
+func (s *Service) RecordEvent(ctx context.Context, ev Event) error {
+	meta := requestmeta.From(ctx)
+	if strings.TrimSpace(ev.Action) == "" {
+		return nil
+	}
+	if ev.Category == "" {
+		ev.Category = "runtime"
+	}
+	if ev.Outcome == "" {
+		ev.Outcome = "success"
+	}
+	if ev.Actor == "" {
+		switch {
+		case meta.Email != "":
+			ev.Actor = meta.Email
+		case meta.Name != "":
+			ev.Actor = meta.Name
+		case meta.TokenName != "":
+			ev.Actor = "token:" + meta.TokenName
+		default:
+			ev.Actor = "system"
+		}
+	}
+	actorType := meta.ActorType
+	if actorType == "" {
+		if ev.Actor == "system" {
+			actorType = "system"
+		} else if strings.HasPrefix(ev.Actor, "token:") {
+			actorType = "token"
+		} else {
+			actorType = "user"
+		}
+	}
+	source := meta.Source
+	if source == "" {
+		source = ev.Source
+	}
+	if source == "" {
+		source = "system"
+	}
+	ip := meta.IP
+	if ip == "" {
+		ip = ev.IP
+	}
+	targetLabel := ev.TargetLabel
+	if targetLabel == "" {
+		targetLabel = ev.Target
+	}
+	targetType := ev.TargetType
+	targetID := ev.TargetID
+	if targetID == "" && targetLabel != "" {
+		targetID = targetLabel
+	}
+	createdAt := time.Now().UTC()
 	log := AuditLog{
-		ID:        fmt.Sprintf("aud-%s", uuid.New().String()[:8]),
-		Action:    action,
-		Actor:     actor,
-		Target:    target,
-		Category:  category,
-		IP:        ip,
-		Status:    status,
-		CreatedAt: time.Now().UTC(),
+		ID:            "aud-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16],
+		Action:        ev.Action,
+		Category:      ev.Category,
+		Outcome:       ev.Outcome,
+		Status:        ev.Outcome,
+		Actor:         ev.Actor,
+		ActorUserID:   meta.UserID,
+		ActorEmail:    meta.Email,
+		ActorName:     meta.Name,
+		ActorRole:     meta.Role,
+		ActorType:     actorType,
+		AuthMethod:    meta.AuthMethod,
+		Source:        source,
+		TokenID:       meta.TokenID,
+		TokenName:     meta.TokenName,
+		TokenPrefix:   meta.TokenPrefix,
+		TokenPreset:   meta.TokenPreset,
+		ClientName:    meta.ClientName,
+		ClientVersion: meta.ClientVersion,
+		ClientLabel:   meta.ClientLabel,
+		IP:            ip,
+		UserAgent:     meta.UserAgent,
+		RequestID:     meta.RequestID,
+		ProjectID:     ev.ProjectID,
+		ServiceID:     ev.ServiceID,
+		TargetType:    targetType,
+		TargetID:      targetID,
+		TargetLabel:   targetLabel,
+		Target:        targetLabel,
+		Summary:       ev.Summary,
+		Detail:        ev.Detail,
+		Error:         ev.Error,
+		CreatedAt:     createdAt,
 	}
-
+	if len(log.Detail) > 8000 {
+		log.Detail = log.Detail[:8000]
+	}
+	if len(log.Summary) > 1000 {
+		log.Summary = log.Summary[:1000]
+	}
 	return s.repo.Create(ctx, log)
 }
 
@@ -51,7 +138,6 @@ func (s *Service) List(ctx context.Context, category string, limit int) ([]Audit
 }
 
 // ListFiltered returns audit logs matching filter plus the total match count.
-// Repositories without native filtering fall back to a bounded List scan.
 func (s *Service) ListFiltered(ctx context.Context, filter ListFilter) ([]AuditLog, int, error) {
 	if filter.Limit <= 0 {
 		filter.Limit = 50
@@ -65,38 +151,31 @@ func (s *Service) ListFiltered(ctx context.Context, filter ListFilter) ([]AuditL
 	if fr, ok := s.repo.(FilteredRepository); ok {
 		return fr.ListFiltered(ctx, filter)
 	}
-	// Fallback for custom repositories/mocks: scan a bounded superset.
-	scanLimit := filter.Limit + filter.Offset
-	if scanLimit > 500 {
-		scanLimit = 500
+	return nil, 0, fmt.Errorf("audit filtering not supported")
+}
+
+// ListCursor returns a keyset page plus an opaque next cursor.
+func (s *Service) ListCursor(ctx context.Context, filter CursorFilter) ([]AuditLog, string, bool, error) {
+	if filter.Limit <= 0 {
+		filter.Limit = 50
 	}
-	logs, err := s.repo.List(ctx, filter.Category, scanLimit)
+	if filter.Limit > 100 {
+		filter.Limit = 100
+	}
+	if cr, ok := s.repo.(CursorRepository); ok {
+		return cr.ListCursor(ctx, filter)
+	}
+	logs, err := s.repo.List(ctx, filter.Category, filter.Limit)
 	if err != nil {
-		return nil, 0, err
+		return nil, "", false, err
 	}
-	action := strings.ToLower(strings.TrimSpace(filter.Action))
-	actor := strings.ToLower(strings.TrimSpace(filter.Actor))
-	status := strings.ToLower(strings.TrimSpace(filter.Status))
-	filtered := make([]AuditLog, 0, len(logs))
-	for _, l := range logs {
-		if action != "" && strings.ToLower(l.Action) != action {
-			continue
-		}
-		if actor != "" && !strings.Contains(strings.ToLower(l.Actor), actor) {
-			continue
-		}
-		if status != "" && strings.ToLower(l.Status) != status {
-			continue
-		}
-		filtered = append(filtered, l)
+	return logs, "", false, nil
+}
+
+// GetByID returns a single audit event.
+func (s *Service) GetByID(ctx context.Context, id string) (*AuditLog, error) {
+	if cr, ok := s.repo.(CursorRepository); ok {
+		return cr.GetByID(ctx, id)
 	}
-	total := len(filtered)
-	if filter.Offset >= len(filtered) {
-		return []AuditLog{}, total, nil
-	}
-	end := filter.Offset + filter.Limit
-	if end > len(filtered) {
-		end = len(filtered)
-	}
-	return filtered[filter.Offset:end], total, nil
+	return nil, nil
 }

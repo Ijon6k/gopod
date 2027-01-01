@@ -285,7 +285,8 @@ func (m *Middleware) guard(allowQueryToken bool, next http.HandlerFunc) http.Han
 			}
 			m.authService.RecordAPITokenUsage(r.Context(), tok.ID, ClientIP(r), r.UserAgent(), "")
 			ctx := WithAPIToken(WithUser(r.Context(), tokUser), tok)
-			next(w, r.WithContext(ctx))
+			r = ApplyRequestMeta(r.WithContext(ctx), tokUser, tok)
+			next(w, r)
 			return
 		}
 
@@ -317,6 +318,7 @@ func (m *Middleware) guard(allowQueryToken bool, next http.HandlerFunc) http.Han
 			return
 		}
 
-		next(w, r.WithContext(WithUser(r.Context(), user)))
+		r = ApplyRequestMeta(r.WithContext(WithUser(r.Context(), user)), user, nil)
+		next(w, r)
 	}
 }

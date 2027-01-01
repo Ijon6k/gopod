@@ -264,9 +264,6 @@ func (s *WorkloadService) CreateService(ctx context.Context, svc Service) (*Serv
 	if err := s.repo.Create(ctx, svc); err != nil {
 		return nil, err
 	}
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.create", "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.create", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Service '%s' created (type=%s)", svc.Name, svc.Type), "127.0.0.1")
 	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "service.create",
@@ -375,9 +372,6 @@ func (s *WorkloadService) RevealEnvValues(ctx context.Context, id string, keys [
 	// Reading secrets is a security-relevant act: leave an audit trail (key
 	// count only, never values).
 	if len(out) > 0 {
-		if s.audit != nil {
-			_ = s.audit.Record(ctx, "service.env_reveal", "operator", svc.Name, "security", "127.0.0.1", "success")
-		}
 		activity.RecordActivity(ctx, "operator", "service.env_reveal", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 			fmt.Sprintf("Revealed %d environment value(s) for service '%s'", len(out), svc.Name), "127.0.0.1")
 	}
@@ -409,9 +403,6 @@ func (s *WorkloadService) WebhookTokenFor(ctx context.Context, id string) (strin
 			return "", err
 		}
 	}
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.webhook_reveal", "operator", svc.Name, "security", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.webhook_reveal", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Webhook token revealed for service '%s'", svc.Name), "127.0.0.1")
 	return token, nil
@@ -438,9 +429,6 @@ func (s *WorkloadService) RotateWebhookToken(ctx context.Context, id string) (st
 	if err := s.repo.SetWebhookToken(ctx, id, token); err != nil {
 		return "", err
 	}
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.webhook_rotate", "operator", svc.Name, "security", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.webhook_rotate", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Webhook token rotated for service '%s'", svc.Name), "127.0.0.1")
 	return token, nil
@@ -466,9 +454,6 @@ func (s *WorkloadService) RotateWebhookSecret(ctx context.Context, id string) (s
 	secret := "whsec_" + hex.EncodeToString(b)
 	if err := s.repo.SetWebhookSecret(ctx, id, secret); err != nil {
 		return "", err
-	}
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.webhook_secret_rotate", "operator", svc.Name, "security", "127.0.0.1", "success")
 	}
 	activity.RecordActivity(ctx, "operator", "service.webhook_secret_rotate", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Webhook signature secret rotated for service '%s'", svc.Name), "127.0.0.1")
@@ -659,9 +644,6 @@ func (s *WorkloadService) UpdateService(ctx context.Context, svc Service) error 
 		}
 	}
 
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.update", "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.update", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Service '%s' updated (type=%s)", svc.Name, svc.Type), "127.0.0.1")
 
@@ -740,9 +722,6 @@ func (s *WorkloadService) DeleteService(ctx context.Context, id string, deleteVo
 	}
 
 	err = s.repo.Delete(ctx, id)
-	if err == nil && s.audit != nil {
-		_ = s.audit.Record(ctx, "service.delete", "operator", id, "runtime", "127.0.0.1", "success")
-	}
 	if err == nil {
 		projectID, serviceName := "", id
 		if svc != nil {
@@ -786,9 +765,6 @@ func (s *WorkloadService) StartService(ctx context.Context, id string) (*Service
 		return nil, err
 	}
 
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.start", "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.start", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Service '%s' started (status=%s)", svc.Name, svc.Status), "127.0.0.1")
 	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.start",
@@ -823,9 +799,6 @@ func (s *WorkloadService) StopService(ctx context.Context, id string) (*Service,
 		return nil, err
 	}
 
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.stop", "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.stop", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Service '%s' stopped (status=%s)", svc.Name, svc.Status), "127.0.0.1")
 	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.stop",
@@ -859,9 +832,6 @@ func (s *WorkloadService) RestartService(ctx context.Context, id string) (*Servi
 		return nil, err
 	}
 
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.restart", "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.restart", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Service '%s' restarted (status=%s)", svc.Name, svc.Status), "127.0.0.1")
 	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.restart",

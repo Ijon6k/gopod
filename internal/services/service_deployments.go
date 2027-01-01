@@ -13,6 +13,7 @@ import (
 
 	"github.com/ijon6k/gopod/internal/activity"
 	"github.com/ijon6k/gopod/internal/deploylog"
+	"github.com/ijon6k/gopod/internal/requestmeta"
 	"github.com/ijon6k/gopod/pkg/crypto"
 )
 
@@ -521,6 +522,7 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 
 	saveCtx, saveCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer saveCancel()
+	saveCtx = requestmeta.With(saveCtx, requestmeta.From(ctx))
 	if err := s.repo.UpdateDeployment(saveCtx, depRecord); err != nil {
 		log.Printf("[Deploy] UpdateDeployment error: %v", err)
 	}
@@ -530,7 +532,6 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 		if depRecord.Trigger == "promote-quadlet" || svc.Type == "quadlet" {
 			action = "service.promote_quadlet"
 		}
-		_ = s.audit.Record(saveCtx, action, "operator", svc.Name, "deployment", "127.0.0.1", status)
 		activity.RecordActivity(saveCtx, "operator", action, "deployment", depRecord.ID, svc.ProjectID, svc.ID, status,
 			fmt.Sprintf("Deploy #%d finished for service '%s' (trigger=%s)", depRecord.Number, svc.Name, depRecord.Trigger), "127.0.0.1")
 		activity.EmitEngineEvent(saveCtx, engineLevelForStatus(status), "service", svc.ID, svc.ProjectID, "engine", "service.deploy_finish",
@@ -617,9 +618,6 @@ func (s *WorkloadService) CancelDeployment(ctx context.Context, depID string) (*
 		}
 		_ = s.repo.Update(ctx, *svc)
 
-		if s.audit != nil {
-			_ = s.audit.Record(ctx, "service.cancel_deployment", "operator", svc.Name, "deployment", "127.0.0.1", "cancelled")
-		}
 		activity.RecordActivity(ctx, "operator", "service.cancel_deployment", "deployment", dep.ID, dep.ProjectID, dep.ServiceID, "cancelled",
 			fmt.Sprintf("Deployment %s cancelled for service '%s'", dep.ID, svc.Name), "127.0.0.1")
 	}
@@ -686,9 +684,6 @@ func (s *WorkloadService) CancelServiceDeployment(ctx context.Context, serviceID
 	}
 	s.activeServiceDeps.Delete(serviceID)
 
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.cancel_deployment", "operator", svc.Name, "deployment", "127.0.0.1", "cancelled")
-	}
 	activity.RecordActivity(ctx, "operator", "service.cancel_deployment", "service", svc.ID, svc.ProjectID, svc.ID, "cancelled",
 		fmt.Sprintf("Active deployment cancelled for service '%s'", svc.Name), "127.0.0.1")
 

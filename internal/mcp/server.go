@@ -15,6 +15,7 @@ import (
 
 	"github.com/ijon6k/gopod/internal/actions"
 	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/internal/requestmeta"
 	"github.com/ijon6k/gopod/pkg/httputil"
 )
 
@@ -156,8 +157,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	h.authService.RecordAPITokenUsage(r.Context(), tok.ID, ip, clientLabel, toolCallName)
 
+	r = auth.ApplyRequestMeta(r, user, tok)
 	ctx := auth.WithAPIToken(auth.WithUser(r.Context(), user), tok)
 	ctx = context.WithValue(ctx, clientInfoContextKey{}, clientLabel)
+	ctx = requestmeta.WithClient(ctx, clientLabel)
 	h.stream.ServeHTTP(w, r.WithContext(ctx))
 }
 
@@ -168,6 +171,7 @@ func (h *Handler) buildServerForRequest(r *http.Request) *mcp.Server {
 		return nil
 	}
 	clientLabel, _ := r.Context().Value(clientInfoContextKey{}).(string)
+	baseMeta := requestmeta.From(r.Context())
 	caller := actions.Caller{
 		User:   user,
 		Token:  tok,
@@ -213,7 +217,9 @@ func (h *Handler) buildServerForRequest(r *http.Request) *mcp.Server {
 			callCaller := caller
 			callCaller.Client = callClient
 
-			result, err := h.registry.Execute(ctx, callCaller, action.Name, rawArgs)
+			toolCtx := requestmeta.With(ctx, baseMeta)
+			toolCtx = requestmeta.WithClient(toolCtx, callClient)
+			result, err := h.registry.Execute(toolCtx, callCaller, action.Name, rawArgs)
 			if err != nil {
 				if errors.Is(err, actions.ErrActionNotFound) {
 					return nil, err

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/ijon6k/gopod/internal/requestmeta"
 )
 
 // EngineEventsCap bounds the engine_events table (ring buffer).
@@ -30,7 +32,6 @@ const (
 // exclusively via atomic ops, so it is safe across concurrent emitters.
 var (
 	engineEventSeq atomic.Uint64
-	activityLogSeq atomic.Uint64
 )
 
 var (
@@ -136,17 +137,44 @@ func RecordActivity(ctx context.Context, actor, action, entity, entityID, projec
 	if strings.TrimSpace(action) == "" {
 		return
 	}
-	if actor == "" {
-		actor = "operator"
-	}
 	if status == "" {
 		status = "success"
 	}
-	if len(detail) > 4000 {
-		detail = detail[:4000]
+	if len(detail) > 8000 {
+		detail = detail[:8000]
 	}
-	// Same anti-collision rule as engine event ids.
-	id := "act-" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	meta := requestmeta.From(ctx)
+	authMethod := meta.AuthMethod
+	if authMethod == "" && meta.Source == "" {
+		authMethod = "system"
+	}
+	source := meta.Source
+	actorType := meta.ActorType
+	if source == "" {
+		source = "system"
+		actorType = "system"
+	}
+	displayActor := meta.Email
+	if displayActor == "" {
+		displayActor = meta.Name
+	}
+	if displayActor == "" {
+		displayActor = strings.TrimSpace(actor)
+	}
+	if displayActor == "" || displayActor == "operator" {
+		displayActor = "system"
+		if actorType == "" {
+			actorType = "system"
+		}
+	}
+	if actorType == "" {
+		actorType = "user"
+	}
+	ipAddr := meta.IP
+	if ipAddr == "" {
+		ipAddr = ip
+	}
+	id := "aud-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
 	now := time.Now().UTC()
 	if ctx == nil {
 		ctx = context.Background()
@@ -154,15 +182,15 @@ func RecordActivity(ctx context.Context, actor, action, entity, entityID, projec
 	qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	_, _ = db.ExecContext(qctx,
-		`INSERT INTO activity_log (id, ts, actor, action, entity, entity_id, project_id, service_id, status, detail, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, now, actor, action, entity, entityID, projectID, serviceID, status, detail, ip,
+		`INSERT INTO audit_events (
+			id, created_at, action, category, outcome, actor, actor_user_id, actor_email, actor_name,
+			actor_role, actor_type, auth_method, source, token_id, token_name, token_prefix, token_preset,
+			client_name, client_version, client_label, ip, user_agent, request_id, project_id, service_id,
+			target_type, target_id, target_label, summary, detail_json, error, legacy
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0)`,
+		id, now.UTC().Format(time.RFC3339Nano), action, "runtime", status, displayActor, meta.UserID, meta.Email, meta.Name,
+		meta.Role, actorType, authMethod, source, meta.TokenID, meta.TokenName, meta.TokenPrefix, meta.TokenPreset,
+		meta.ClientName, meta.ClientVersion, meta.ClientLabel, ipAddr, meta.UserAgent, meta.RequestID, projectID, serviceID,
+		entity, entityID, entity, detail, detail,
 	)
-	// activity_log previously grew without bound; cap and amortize like
-	// engine_events.
-	if activityLogSeq.Add(1)%activityLogPruneEvery == 0 {
-		_, _ = db.ExecContext(qctx,
-			`DELETE FROM activity_log WHERE rowid NOT IN (SELECT rowid FROM activity_log ORDER BY rowid DESC LIMIT ?)`,
-			ActivityLogCap,
-		)
-	}
 }

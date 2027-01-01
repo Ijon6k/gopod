@@ -13,7 +13,7 @@
 	let services = $state<Service[]>([]);
 
 	const mainTabs = [
-		{ id: 'activity', label: 'Activity' },
+		{ id: 'activity', label: 'Audit Trail' },
 		{ id: 'console', label: 'Console' }
 	];
 
@@ -36,7 +36,10 @@
 </svelte:head>
 
 <div class="flex w-full flex-col gap-6">
-	<PageHeader title="Audit Log" subtitle="Operator activity timeline and engine console stream." />
+	<PageHeader
+		title="Audit Log"
+		subtitle="Who changed what, from where, and with which credential."
+	/>
 
 	<Tabs tabs={mainTabs} bind:active={activeView} />
 

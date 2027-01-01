@@ -1,26 +1,58 @@
 export interface AuditLog {
 	id: string;
 	action: string;
-	category:
-		| 'deployment'
-		| 'runtime'
-		| 'settings'
-		| 'security'
-		| 'network'
-		| 'service'
-		| 'auth'
-		| 'system'
-		| string;
 	actor: string;
 	target: string;
-	status: 'success' | 'failed' | 'healthy' | 'running' | 'warning' | string;
+	category: string;
 	ip: string;
-	timeAgo: string;
-	timestamp?: string;
-	createdAt?: string;
-	userId?: string;
-	userName?: string;
+	status: string;
+	outcome: string;
+	actorUserId?: string;
+	actorEmail?: string;
+	actorName?: string;
+	actorRole?: string;
+	actorType?: string;
+	authMethod?: string;
+	source: string;
+	tokenId?: string;
+	tokenName?: string;
+	tokenPrefix?: string;
+	tokenPreset?: string;
+	clientName?: string;
+	clientVersion?: string;
+	clientLabel?: string;
+	userAgent?: string;
+	requestId?: string;
+	projectId?: string;
+	serviceId?: string;
+	targetType?: string;
 	targetId?: string;
-	targetName?: string;
-	details?: Record<string, any>;
+	targetLabel?: string;
+	summary?: string;
+	detail?: string;
+	error?: string;
+	legacy?: boolean;
+	createdAt: string;
+	timeAgo?: string;
+}
+
+export interface AuditCursorParams {
+	q?: string;
+	category?: string;
+	action?: string;
+	actor?: string;
+	source?: string;
+	status?: string;
+	projectId?: string;
+	serviceId?: string;
+	from?: string;
+	to?: string;
+	limit?: number;
+	cursor?: string;
+}
+
+export interface AuditCursorResponse {
+	items: AuditLog[];
+	nextCursor: string;
+	hasMore: boolean;
 }

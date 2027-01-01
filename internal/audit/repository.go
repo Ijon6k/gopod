@@ -21,8 +21,13 @@ type ListFilter struct {
 }
 
 // FilteredRepository is an optional repository capability for filtered,
-// paginated audit listing. Repositories that do not implement it fall back to
-// in-memory filtering of List results.
+// paginated audit listing.
 type FilteredRepository interface {
 	ListFiltered(ctx context.Context, filter ListFilter) ([]AuditLog, int, error)
+}
+
+// CursorRepository is an optional repository capability for keyset pagination.
+type CursorRepository interface {
+	ListCursor(ctx context.Context, filter CursorFilter) ([]AuditLog, string, bool, error)
+	GetByID(ctx context.Context, id string) (*AuditLog, error)
 }

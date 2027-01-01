@@ -114,9 +114,6 @@ func (s *WorkloadService) GroupIntoPod(ctx context.Context, id, podName string, 
 		}
 	}
 
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.group_pod", "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.group_pod", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Service '%s' grouped into pod '%s' (ports %v)", svc.Name, cleanPodName, podPorts), "127.0.0.1")
 	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "pod.group",
@@ -188,9 +185,6 @@ func (s *WorkloadService) UngroupFromPod(ctx context.Context, id string) (*Servi
 		_ = s.repo.Update(ctx, *svc)
 	}
 
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.ungroup_pod", "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.ungroup_pod", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Service '%s' ungrouped from pod to standalone", svc.Name), "127.0.0.1")
 	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "pod.ungroup",

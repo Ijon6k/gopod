@@ -189,6 +189,16 @@
 			<KumoSidebar.Menu>
 				<KumoSidebar.MenuItem>
 					<KumoSidebar.MenuButton
+						href="/templates"
+						active={isActive('/templates')}
+						icon={SquaresFour}
+						tooltip="Templates"
+					>
+						Templates
+					</KumoSidebar.MenuButton>
+				</KumoSidebar.MenuItem>
+				<KumoSidebar.MenuItem>
+					<KumoSidebar.MenuButton
 						href="/deployments"
 						active={isActive('/deployments')}
 						icon={GitBranch}

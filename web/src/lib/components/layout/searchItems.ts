@@ -22,7 +22,8 @@ import {
 	Plus,
 	SunDim,
 	ArrowClockwise,
-	Cpu
+	Cpu,
+	Stack
 } from 'phosphor-svelte';
 
 export interface PaletteItem {
@@ -53,6 +54,15 @@ export const navigationItems: PaletteItem[] = [
 		icon: Folder,
 		action: () => goto('/projects'),
 		keywords: ['projects', 'apps', 'workloads']
+	},
+	{
+		id: 'nav-templates',
+		title: 'Templates',
+		description: 'Curated Compose templates normalized for Podman',
+		category: 'Navigation',
+		icon: Stack,
+		action: () => goto('/templates'),
+		keywords: ['templates', 'catalog', 'compose', 'blueprints', 'store']
 	},
 	{
 		id: 'nav-deployments',

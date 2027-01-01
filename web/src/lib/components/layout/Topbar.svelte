@@ -45,6 +45,7 @@
 		'/runtime': ['Runtime'],
 		'/networking': ['Networking'],
 		'/deployments': ['Deployments'],
+		'/templates': ['Templates'],
 		'/monitoring': ['Monitoring'],
 		'/topology': ['Topology'],
 		'/credentials': ['Credentials'],

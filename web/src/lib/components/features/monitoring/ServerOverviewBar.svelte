@@ -20,6 +20,13 @@
 	let failedContainers = $derived(workloads.filter((c) => c.status === 'failed').length);
 
 	const memPercent = $derived(((server.memoryUsed / (server.memory || 1)) * 100).toFixed(0));
+	const swapPercent = $derived.by(() => {
+		const totalBytesGB = server.swapTotal ?? 0;
+		const usedMB = server.swapUsed ?? 0;
+		if (totalBytesGB <= 0) return 0;
+		const totalMB = totalBytesGB * 1024;
+		return Math.min(100, Math.max(0, (usedMB / totalMB) * 100));
+	});
 	const diskPercent = $derived(((server.storageUsed / (server.storage || 1)) * 100).toFixed(0));
 </script>
 
@@ -117,6 +124,26 @@
 					style="width: {memPercent}%;"
 				></div>
 			</div>
+
+			<!-- Swap usage: thinner secondary bar below RAM -->
+			{#if server.swapTotal != null && server.swapTotal > 0}
+				<div
+					class="flex flex-col gap-0.5"
+					title="Swap usage"
+					role="progressbar"
+					aria-label="Swap usage"
+					aria-valuemin="0"
+					aria-valuemax="100"
+					aria-valuenow={Math.round(swapPercent)}
+				>
+					<div class="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+						<div
+							class="h-full rounded-full bg-[var(--status-blue)] transition-[width] duration-300"
+							style="width: {swapPercent}%;"
+						></div>
+					</div>
+				</div>
+			{/if}
 
 			<div
 				class="flex items-center justify-between border-t border-[var(--border-subtle)] pt-1 text-[10.5px] text-[var(--text-tertiary)]"

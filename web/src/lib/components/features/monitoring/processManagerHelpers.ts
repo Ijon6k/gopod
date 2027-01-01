@@ -9,6 +9,7 @@ export interface ServiceNode {
 	totalCpu: number;
 	totalMem: number;
 	totalPids: number;
+	status: Service['status'];
 	matchesQuery?: boolean;
 }
 
@@ -18,6 +19,7 @@ export interface ProjectNode {
 	totalCpu: number;
 	totalMem: number;
 	totalContainers: number;
+	status: Service['status'];
 	matchesQuery?: boolean;
 }
 
@@ -45,6 +47,17 @@ export function isActive(c: Container): boolean {
 
 export function isStopped(c: Container): boolean {
 	return !isInfraContainer(c) && !isActive(c);
+}
+
+// Derive a live status from the containers that actually exist instead of
+// trusting persisted service/project records, which can outlive removed
+// duplicate stacks or stale deployments.
+export function deriveContainerGroupStatus(containers: Container[]): Service['status'] {
+	if (containers.length === 0) return 'stopped';
+	const activeCount = containers.filter(isActive).length;
+	if (activeCount === containers.length) return 'running';
+	if (activeCount > 0) return 'degraded';
+	return 'stopped';
 }
 
 export function buildProjectTree(
@@ -178,17 +191,17 @@ export function buildProjectTree(
 						totalCpu,
 						totalMem,
 						totalPids,
+						status: deriveContainerGroupStatus(containers),
 						matchesQuery
 					};
 				})
-				.filter((sNode) => {
-					if (filterStoppedOnly && sNode.containers.length === 0) return false;
-					return sNode.matchesQuery || sNode.containers.length > 0;
-				});
+				// A service with no live container is a stale record, not a workload.
+				.filter((sNode) => sNode.containers.length > 0 && sNode.matchesQuery);
 
 			const totalCpu = serviceNodes.reduce((acc, s) => acc + s.totalCpu, 0);
 			const totalMem = serviceNodes.reduce((acc, s) => acc + s.totalMem, 0);
 			const totalContainers = serviceNodes.reduce((acc, s) => acc + s.containers.length, 0);
+			const projectContainers = serviceNodes.flatMap((s) => s.containers);
 
 			const projectMatchesQuery =
 				!query || (project.name || '').toLowerCase().includes(query) || serviceNodes.length > 0;
@@ -199,13 +212,11 @@ export function buildProjectTree(
 				totalCpu,
 				totalMem,
 				totalContainers,
+				status: deriveContainerGroupStatus(projectContainers),
 				matchesQuery: projectMatchesQuery
 			};
 		})
-		.filter((pNode) => {
-			if (filterStoppedOnly && pNode.totalContainers === 0) return false;
-			return pNode.matchesQuery && (pNode.serviceNodes.length > 0 || !query);
-		});
+		.filter((pNode) => pNode.serviceNodes.length > 0 && pNode.matchesQuery);
 
 	result.sort((a, b) => {
 		const valA: any =

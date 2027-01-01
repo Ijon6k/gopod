@@ -15,15 +15,39 @@ func TestAuditListFilteredAndPagination(t *testing.T) {
 	}
 	defer database.Close()
 	schema := `
-	CREATE TABLE audit_logs (
+	CREATE TABLE audit_events (
 		id TEXT PRIMARY KEY,
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		action TEXT NOT NULL,
-		actor TEXT NOT NULL,
-		target TEXT NOT NULL,
-		category TEXT NOT NULL,
+		category TEXT NOT NULL DEFAULT 'runtime',
+		outcome TEXT NOT NULL DEFAULT 'success',
+		actor TEXT NOT NULL DEFAULT '',
+		actor_user_id TEXT DEFAULT '',
+		actor_email TEXT DEFAULT '',
+		actor_name TEXT DEFAULT '',
+		actor_role TEXT DEFAULT '',
+		actor_type TEXT DEFAULT 'user',
+		auth_method TEXT DEFAULT '',
+		source TEXT DEFAULT 'web',
+		token_id TEXT DEFAULT '',
+		token_name TEXT DEFAULT '',
+		token_prefix TEXT DEFAULT '',
+		token_preset TEXT DEFAULT '',
+		client_name TEXT DEFAULT '',
+		client_version TEXT DEFAULT '',
+		client_label TEXT DEFAULT '',
 		ip TEXT DEFAULT '',
-		status TEXT DEFAULT 'success',
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		user_agent TEXT DEFAULT '',
+		request_id TEXT DEFAULT '',
+		project_id TEXT DEFAULT '',
+		service_id TEXT DEFAULT '',
+		target_type TEXT DEFAULT '',
+		target_id TEXT DEFAULT '',
+		target_label TEXT DEFAULT '',
+		summary TEXT DEFAULT '',
+		detail_json TEXT DEFAULT '',
+		error TEXT DEFAULT '',
+		legacy INTEGER NOT NULL DEFAULT 0
 	);`
 	if _, err := database.Exec(schema); err != nil {
 		t.Fatalf("schema: %v", err)

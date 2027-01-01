@@ -104,9 +104,8 @@ func (s *WorkloadService) ControlQuadlet(ctx context.Context, id, action string)
 	if err != nil {
 		return &detail, err
 	}
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.quadlet."+action, "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
+	activity.RecordActivity(ctx, "operator", "service.quadlet."+action, "service", svc.ID, svc.ProjectID, svc.ID, "success",
+		fmt.Sprintf("Quadlet action %s for service '%s'", action, svc.Name), "127.0.0.1")
 	return &detail, nil
 }
 
@@ -260,9 +259,6 @@ func (s *WorkloadService) DemoteQuadlet(ctx context.Context, id string) (*Servic
 		}
 	}
 
-	if s.audit != nil {
-		_ = s.audit.Record(ctx, "service.demote", "operator", svc.Name, "runtime", "127.0.0.1", "success")
-	}
 	activity.RecordActivity(ctx, "operator", "service.demote", "service", svc.ID, svc.ProjectID, svc.ID, "success",
 		fmt.Sprintf("Service '%s' demoted from quadlet (type=%s)", svc.Name, svc.Type), "127.0.0.1")
 

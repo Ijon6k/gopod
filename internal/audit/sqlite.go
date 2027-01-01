@@ -20,7 +20,7 @@ func NewSQLiteRepository(db *sql.DB) *SQLiteRepository {
 	return &SQLiteRepository{db: db}
 }
 
-const auditSelectColumns = "id, action, actor, category, ip, outcome, created_at, outcome, actor_user_id, actor_email, actor_name, actor_role, actor_type, auth_method, source, token_id, token_name, token_prefix, token_preset, client_name, client_version, client_label, user_agent, request_id, project_id, service_id, target_type, target_id, target_label, summary, detail_json, error, legacy"
+const auditSelectColumns = "id, action, actor, category, ip, outcome, created_at, actor_user_id, actor_email, actor_name, actor_role, actor_type, auth_method, source, token_id, token_name, token_prefix, token_preset, client_name, client_version, client_label, user_agent, request_id, project_id, service_id, target_type, target_id, target_label, summary, detail_json, error, legacy"
 
 func scanAuditLog(scanner interface{ Scan(dest ...any) error }) (AuditLog, error) {
 	var l AuditLog
@@ -28,7 +28,7 @@ func scanAuditLog(scanner interface{ Scan(dest ...any) error }) (AuditLog, error
 	var legacy int
 	err := scanner.Scan(
 		&l.ID, &l.Action, &l.Actor, &l.Category, &l.IP, &l.Outcome, &createdAtRaw,
-		&l.Outcome, &l.ActorUserID, &l.ActorEmail, &l.ActorName, &l.ActorRole, &l.ActorType,
+		&l.ActorUserID, &l.ActorEmail, &l.ActorName, &l.ActorRole, &l.ActorType,
 		&l.AuthMethod, &l.Source, &l.TokenID, &l.TokenName, &l.TokenPrefix, &l.TokenPreset,
 		&l.ClientName, &l.ClientVersion, &l.ClientLabel, &l.UserAgent, &l.RequestID,
 		&l.ProjectID, &l.ServiceID, &l.TargetType, &l.TargetID, &l.TargetLabel,
@@ -226,15 +226,18 @@ func (r *SQLiteRepository) ListCursor(ctx context.Context, f CursorFilter) ([]Au
 	conds := where
 	if strings.TrimSpace(f.Cursor) != "" {
 		ts, id, ok := decodeAuditCursor(f.Cursor)
-		if ok {
-			cond := "(datetime(created_at) < datetime(?) OR (datetime(created_at) = datetime(?) AND id < ?))"
-			if conds == "" {
-				conds = " WHERE " + cond
-			} else {
-				conds += " AND " + cond
-			}
-			args = append(args, ts, ts, id)
+		if !ok {
+			// Invalid cursors end the stream instead of silently restarting it
+			// from the first page, which would make infinite scroll loop.
+			return []AuditLog{}, "", false, nil
 		}
+		cond := "(datetime(created_at) < datetime(?) OR (datetime(created_at) = datetime(?) AND id < ?))"
+		if conds == "" {
+			conds = " WHERE " + cond
+		} else {
+			conds += " AND " + cond
+		}
+		args = append(args, ts, ts, id)
 	}
 	query := "SELECT " + auditSelectColumns + " FROM audit_events" + conds + " ORDER BY datetime(created_at) DESC, id DESC LIMIT ?" //nolint:gosec // static column list, parameterized filters
 	qargs := append(append([]any{}, args...), f.Limit+1)

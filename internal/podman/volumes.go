@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -275,23 +274,8 @@ func (c *Client) PruneVolumes(ctx context.Context) error {
 
 // DeleteVolume removes a volume, optionally forcing removal.
 func (c *Client) DeleteVolume(ctx context.Context, name string, force bool) error {
-	if c.httpClient != nil {
-		reqURL := fmt.Sprintf("http://d/%s/libpod/volumes/%s?force=%t", c.libpodVersion(), url.PathEscape(name), force)
-		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
-		if err != nil {
-			return err
-		}
-		resp, cancel, err := c.do(ctx, writeTimeout, req)
-		if err != nil {
-			return fmt.Errorf("podman delete volume failed: %w", err)
-		}
-		defer cancel()
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
-			return nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("podman delete volume failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if handled, err := c.deleteLibpodObject(ctx, "volumes", name, force, "podman delete volume failed"); handled {
+		return err
 	}
 	args := []string{"volume", "rm"}
 	if force {

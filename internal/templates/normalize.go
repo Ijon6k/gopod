@@ -14,7 +14,6 @@ var dockerSocketSources = map[string]bool{
 	"/run/docker.sock":            true,
 	"/var/run/podman/podman.sock": true,
 	"/run/podman/podman.sock":     true,
-	"/run/podman/podman.sock.ro":  true,
 }
 
 // Normalize renders {{VAR}} placeholders, parses the compose file, applies

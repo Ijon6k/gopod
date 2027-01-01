@@ -533,26 +533,8 @@ func (c *Client) RestartContainer(ctx context.Context, id string) error {
 
 // DeleteContainer removes a container, optionally forcing removal.
 func (c *Client) DeleteContainer(ctx context.Context, id string, force bool) error {
-	if c.httpClient != nil {
-		reqURL := fmt.Sprintf("http://d/%s/libpod/containers/%s?force=%t", c.libpodVersion(), url.PathEscape(id), force)
-		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
-		if err != nil {
-			return err
-		}
-		resp, cancel, err := c.do(ctx, writeTimeout, req)
-		if err != nil {
-			return fmt.Errorf("podman delete failed: %w", err)
-		}
-		defer cancel()
-		defer resp.Body.Close()
-		// 404 is expected when a preflight cleanup or a pod cascade already
-		// removed the container; teardown stays idempotent (same tolerance as
-		// DeletePod and DeleteVolume).
-		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
-			return nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("podman delete failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if handled, err := c.deleteLibpodObject(ctx, "containers", id, force, "podman delete failed"); handled {
+		return err
 	}
 
 	args := []string{"rm"}

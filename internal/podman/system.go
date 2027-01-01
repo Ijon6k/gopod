@@ -93,6 +93,9 @@ func (c *Client) GetSystemInfo(ctx context.Context) (*SystemInfo, error) {
 		return nil, err
 	}
 	if info != nil {
+		if pct, ok := hostCPUPercent(); ok {
+			info.CPUUsage = pct
+		}
 		cp := *info
 		c.sysInfoCache = &cp
 		c.sysInfoCachedAt = time.Now()

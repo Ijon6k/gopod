@@ -249,22 +249,8 @@ func (c *Client) CreateVolume(ctx context.Context, name string, labels map[strin
 // to both the libpod API request and the CLI fallback — matching the "named
 // volumes are never removed unless provably orphaned" GC policy of gopod.
 func (c *Client) PruneVolumes(ctx context.Context) error {
-	if c.httpClient != nil {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, pruneFiltersURL("http://d/"+c.libpodVersion()+"/libpod/volumes/prune"), nil)
-		if err != nil {
-			return err
-		}
-		resp, cancel, err := c.do(ctx, pruneTimeout, req)
-		if err != nil {
-			return fmt.Errorf("podman volume prune failed: %w", err)
-		}
-		defer cancel()
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
-			return nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("podman volume prune failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if handled, err := c.pruneLibpodResource(ctx, pruneFiltersURL("http://d/"+c.libpodVersion()+"/libpod/volumes/prune"), "podman volume prune"); handled {
+		return err
 	}
 	// CLI fallback targets the configured gopod socket, not the ambient one.
 	cmd := exec.CommandContext(ctx, "podman", "volume", "prune", "-f", "--filter", "label="+OwnershipLabel)

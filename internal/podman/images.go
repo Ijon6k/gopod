@@ -199,26 +199,12 @@ func (c *Client) GetDanglingImages(ctx context.Context) (*DanglingImageStat, err
 
 // PruneImages cleans up unused container images.
 func (c *Client) PruneImages(ctx context.Context, all bool) error {
-	if c.httpClient != nil {
-		url := fmt.Sprintf("http://d/%s/libpod/images/prune", c.libpodVersion())
-		if all {
-			url += "?all=true"
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
-		if err != nil {
-			return err
-		}
-		resp, cancel, err := c.do(ctx, pruneTimeout, req)
-		if err != nil {
-			return fmt.Errorf("podman image prune failed: %w", err)
-		}
-		defer cancel()
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
-			return nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("podman image prune failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	endpoint := fmt.Sprintf("http://d/%s/libpod/images/prune", c.libpodVersion())
+	if all {
+		endpoint += "?all=true"
+	}
+	if handled, err := c.pruneLibpodResource(ctx, endpoint, "podman image prune"); handled {
+		return err
 	}
 	args := []string{"image", "prune", "-f"}
 	if all {

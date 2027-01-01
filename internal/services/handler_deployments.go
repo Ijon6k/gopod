@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -223,43 +224,31 @@ func (h *Handler) handleListDeployments(w http.ResponseWriter, r *http.Request) 
 	httputil.WriteJSON(w, http.StatusOK, deployments)
 }
 
+func (h *Handler) handleLifecycle(run func(context.Context, string) (*Service, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !h.ensureServicePermission(w, r, id, auth.PermissionDeployServices) {
+			return
+		}
+		svc, err := run(r.Context(), id)
+		if err != nil {
+			httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		httputil.WriteJSON(w, http.StatusOK, RedactService(*svc))
+	}
+}
+
 func (h *Handler) handleStart(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !h.ensureServicePermission(w, r, id, auth.PermissionDeployServices) {
-		return
-	}
-	svc, err := h.service.StartService(r.Context(), id)
-	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, RedactService(*svc))
+	h.handleLifecycle(h.service.StartService)(w, r)
 }
 
 func (h *Handler) handleStop(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !h.ensureServicePermission(w, r, id, auth.PermissionDeployServices) {
-		return
-	}
-	svc, err := h.service.StopService(r.Context(), id)
-	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, RedactService(*svc))
+	h.handleLifecycle(h.service.StopService)(w, r)
 }
 
 func (h *Handler) handleRestart(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !h.ensureServicePermission(w, r, id, auth.PermissionDeployServices) {
-		return
-	}
-	svc, err := h.service.RestartService(r.Context(), id)
-	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, RedactService(*svc))
+	h.handleLifecycle(h.service.RestartService)(w, r)
 }
 
 func (h *Handler) handleGetJournal(w http.ResponseWriter, r *http.Request) {

@@ -45,12 +45,10 @@ func hydrateUserPermissions(u *User, rawPerms sql.NullString) {
 	}
 }
 
-func (r *SQLiteRepository) GetUserByEmail(ctx context.Context, email string) (*User, error) {
+func scanUser(row *sql.Row) (*User, error) {
 	var u User
 	var rawPerms sql.NullString
-	err := r.db.QueryRowContext(ctx,
-		"SELECT id, email, password_hash, name, role, COALESCE(permissions_json, '{}'), created_at FROM users WHERE email = ?", email).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &rawPerms, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &rawPerms, &u.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -61,20 +59,14 @@ func (r *SQLiteRepository) GetUserByEmail(ctx context.Context, email string) (*U
 	return &u, nil
 }
 
+func (r *SQLiteRepository) GetUserByEmail(ctx context.Context, email string) (*User, error) {
+	return scanUser(r.db.QueryRowContext(ctx,
+		"SELECT id, email, password_hash, name, role, COALESCE(permissions_json, '{}'), created_at FROM users WHERE email = ?", email))
+}
+
 func (r *SQLiteRepository) GetUserByID(ctx context.Context, id string) (*User, error) {
-	var u User
-	var rawPerms sql.NullString
-	err := r.db.QueryRowContext(ctx,
-		"SELECT id, email, password_hash, name, role, COALESCE(permissions_json, '{}'), created_at FROM users WHERE id = ?", id).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &rawPerms, &u.CreatedAt)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	hydrateUserPermissions(&u, rawPerms)
-	return &u, nil
+	return scanUser(r.db.QueryRowContext(ctx,
+		"SELECT id, email, password_hash, name, role, COALESCE(permissions_json, '{}'), created_at FROM users WHERE id = ?", id))
 }
 
 func (r *SQLiteRepository) UpdatePassword(ctx context.Context, userID, passwordHash string) error {

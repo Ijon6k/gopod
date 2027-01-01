@@ -752,25 +752,10 @@ func (c *Client) InspectContainerState(ctx context.Context, idOrName string) (*C
 }
 
 func (c *Client) postContainerAction(ctx context.Context, id, action string) error {
-	if c.httpClient != nil {
-		reqURL := fmt.Sprintf("http://d/%s/libpod/containers/%s/%s", c.libpodVersion(), url.PathEscape(id), action)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, nil)
-		if err != nil {
-			return err
-		}
-		resp, cancel, err := c.do(ctx, writeTimeout, req)
-		if err != nil {
-			return fmt.Errorf("podman action %s failed: %w", action, err)
-		}
-		defer cancel()
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotModified {
-			return nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("podman %s failed (HTTP %d): %s", action, resp.StatusCode, strings.TrimSpace(string(body)))
+	if handled, err := c.postLibpodAction(ctx, "containers", id, action, "podman "+action,
+		http.StatusOK, http.StatusNoContent, http.StatusNotModified); handled {
+		return err
 	}
-
 	cmd := exec.CommandContext(ctx, "podman", action, "--", id)
 	c.SetupCmdEnv(cmd)
 	return cmd.Run()
@@ -781,24 +766,9 @@ func (c *Client) postContainerAction(ctx context.Context, id, action string) err
 // fallback: stopped containers on the host that carry no io.gopod labels may
 // belong to tooling other than gopod and are never touched.
 func (c *Client) PruneContainers(ctx context.Context) error {
-	if c.httpClient != nil {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, pruneFiltersURL("http://d/"+c.libpodVersion()+"/libpod/containers/prune"), nil)
-		if err != nil {
-			return err
-		}
-		resp, cancel, err := c.do(ctx, pruneTimeout, req)
-		if err != nil {
-			return fmt.Errorf("podman container prune failed: %w", err)
-		}
-		defer cancel()
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
-			return nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("podman container prune failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if handled, err := c.pruneLibpodResource(ctx, pruneFiltersURL("http://d/"+c.libpodVersion()+"/libpod/containers/prune"), "podman container prune"); handled {
+		return err
 	}
-
 	cmd := exec.CommandContext(ctx, "podman", "container", "prune", "-f", "--filter", "label="+OwnershipLabel)
 	c.SetupCmdEnv(cmd)
 	return cmd.Run()

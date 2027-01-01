@@ -8,13 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/godbus/dbus/v5"
 
 	"github.com/ijon6k/gopod/internal/podman"
+	"github.com/ijon6k/gopod/internal/systemd"
 )
 
 func resolveBuildMetadata() (version, commit, buildDate string) {
@@ -85,13 +85,7 @@ func selfContainerCandidates() []string {
 }
 
 func systemdBusPath() string {
-	if p := strings.TrimSpace(os.Getenv("GOPOD_USER_BUS")); p != "" {
-		return p
-	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); xdg != "" {
-		return filepath.Join(xdg, "bus")
-	}
-	return filepath.Join("/run/user", strconv.Itoa(os.Getuid()), "bus")
+	return systemd.UserBusPath()
 }
 
 func probeUserDbus() bool {

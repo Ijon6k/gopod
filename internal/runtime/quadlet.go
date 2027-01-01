@@ -14,6 +14,7 @@ import (
 
 	"github.com/ijon6k/gopod/internal/podman"
 	"github.com/ijon6k/gopod/internal/quadlet"
+	"github.com/ijon6k/gopod/internal/systemd"
 )
 
 // quadletIdentPattern accepts the base of a systemd unit name: alphanumeric
@@ -40,13 +41,7 @@ func systemdServiceUnitName(fileOrName, base string) string {
 }
 
 func runtimeUserBusPath() string {
-	if p := strings.TrimSpace(os.Getenv("GOPOD_USER_BUS")); p != "" {
-		return p
-	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); xdg != "" {
-		return filepath.Join(xdg, "bus")
-	}
-	return fmt.Sprintf("/run/user/%d/bus", os.Getuid())
+	return systemd.UserBusPath()
 }
 
 func runtimeBusReachable() bool {

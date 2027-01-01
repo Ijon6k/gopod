@@ -408,9 +408,7 @@ func (s *WorkloadService) WebhookTokenFor(ctx context.Context, id string) (strin
 	return token, nil
 }
 
-// RotateWebhookToken generates and persists a fresh webhook token, returning
-// it once. Old tokens stop working immediately.
-func (s *WorkloadService) RotateWebhookToken(ctx context.Context, id string) (string, error) {
+func (s *WorkloadService) rotateWebhookValue(ctx context.Context, id, prefix string, size int, setter func(context.Context, string, string) error, action, item string) (string, error) {
 	if s.repo == nil {
 		return "", errors.New("repository not initialized")
 	}
@@ -421,43 +419,33 @@ func (s *WorkloadService) RotateWebhookToken(ctx context.Context, id string) (st
 	if svc == nil {
 		return "", errors.New("service not found")
 	}
-	b := make([]byte, 16)
+	b := make([]byte, size)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	token := "wh_" + hex.EncodeToString(b)
-	if err := s.repo.SetWebhookToken(ctx, id, token); err != nil {
+	value := prefix + hex.EncodeToString(b)
+	if err := setter(ctx, id, value); err != nil {
 		return "", err
 	}
-	activity.RecordActivity(ctx, "operator", "service.webhook_rotate", "service", svc.ID, svc.ProjectID, svc.ID, "success",
-		fmt.Sprintf("Webhook token rotated for service '%s'", svc.Name), "127.0.0.1")
-	return token, nil
+	activity.RecordActivity(ctx, "operator", action, "service", svc.ID, svc.ProjectID, svc.ID, "success",
+		fmt.Sprintf("%s for service '%s'", item, svc.Name), "127.0.0.1")
+	return value, nil
+}
+
+// RotateWebhookToken generates and persists a fresh webhook token, returning
+// it once. Old tokens stop working immediately.
+func (s *WorkloadService) RotateWebhookToken(ctx context.Context, id string) (string, error) {
+	return s.rotateWebhookValue(ctx, id, "wh_", 16, func(ctx context.Context, id, value string) error {
+		return s.repo.SetWebhookToken(ctx, id, value)
+	}, "service.webhook_rotate", "Webhook token rotated")
 }
 
 // RotateWebhookSecret generates and persists a fresh provider signature secret,
 // returning it once. The value is encrypted at rest.
 func (s *WorkloadService) RotateWebhookSecret(ctx context.Context, id string) (string, error) {
-	if s.repo == nil {
-		return "", errors.New("repository not initialized")
-	}
-	svc, err := s.repo.Get(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	if svc == nil {
-		return "", errors.New("service not found")
-	}
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	secret := "whsec_" + hex.EncodeToString(b)
-	if err := s.repo.SetWebhookSecret(ctx, id, secret); err != nil {
-		return "", err
-	}
-	activity.RecordActivity(ctx, "operator", "service.webhook_secret_rotate", "service", svc.ID, svc.ProjectID, svc.ID, "success",
-		fmt.Sprintf("Webhook signature secret rotated for service '%s'", svc.Name), "127.0.0.1")
-	return secret, nil
+	return s.rotateWebhookValue(ctx, id, "whsec_", 32, func(ctx context.Context, id, value string) error {
+		return s.repo.SetWebhookSecret(ctx, id, value)
+	}, "service.webhook_secret_rotate", "Webhook signature secret rotated")
 }
 
 // UpdateService modifies service configuration and syncs declarative units.
@@ -736,8 +724,18 @@ func (s *WorkloadService) DeleteService(ctx context.Context, id string, deleteVo
 	return err
 }
 
-// StartService powers on the workload containers or units for a service.
-func (s *WorkloadService) StartService(ctx context.Context, id string) (*Service, error) {
+type serviceLifecycleOp struct {
+	verb           string
+	pastVerb       string
+	action         string
+	engineAction   string
+	fallbackStatus string
+	markFailed     bool
+}
+
+// runServiceLifecycle applies start/stop/restart uniformly so status updates,
+// audit records, and engine events cannot drift between lifecycle actions.
+func (s *WorkloadService) runServiceLifecycle(ctx context.Context, id string, op serviceLifecycleOp, call func(context.Context, Service) error) (*Service, error) {
 	svc, err := s.GetService(ctx, id)
 	if err != nil {
 		return nil, err
@@ -747,96 +745,52 @@ func (s *WorkloadService) StartService(ctx context.Context, id string) (*Service
 	}
 
 	if s.deployer != nil {
-		if err := s.deployer.StartService(ctx, *svc); err != nil {
-			svc.Status = "failed"
-			_ = s.repo.Update(ctx, *svc)
-			activity.RecordActivity(ctx, "operator", "service.start", "service", svc.ID, svc.ProjectID, svc.ID, "failed",
-				fmt.Sprintf("Service '%s' start failed: %v", svc.Name, err), "127.0.0.1")
-			activity.EmitEngineEvent(ctx, "error", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.start",
-				fmt.Sprintf("Service '%s' start failed: %v", svc.Name, err), map[string]any{"service": svc.Name})
+		if err := call(ctx, *svc); err != nil {
+			if op.markFailed {
+				svc.Status = "failed"
+				_ = s.repo.Update(ctx, *svc)
+			}
+			activity.RecordActivity(ctx, "operator", op.action, "service", svc.ID, svc.ProjectID, svc.ID, "failed",
+				fmt.Sprintf("Service '%s' %s failed: %v", svc.Name, op.verb, err), "127.0.0.1")
+			activity.EmitEngineEvent(ctx, "error", "service", svc.ID, svc.ProjectID, "operator", op.engineAction,
+				fmt.Sprintf("Service '%s' %s failed: %v", svc.Name, op.verb, err), map[string]any{"service": svc.Name})
 			return nil, err
 		}
 		svc.Status = s.deployer.GetRuntimeStatus(ctx, *svc)
 	} else {
-		svc.Status = "running"
+		svc.Status = op.fallbackStatus
 	}
 
 	if err := s.repo.Update(ctx, *svc); err != nil {
 		return nil, err
 	}
 
-	activity.RecordActivity(ctx, "operator", "service.start", "service", svc.ID, svc.ProjectID, svc.ID, "success",
-		fmt.Sprintf("Service '%s' started (status=%s)", svc.Name, svc.Status), "127.0.0.1")
-	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.start",
-		fmt.Sprintf("Service '%s' started (status=%s)", svc.Name, svc.Status), map[string]any{"service": svc.Name, "status": svc.Status})
+	activity.RecordActivity(ctx, "operator", op.action, "service", svc.ID, svc.ProjectID, svc.ID, "success",
+		fmt.Sprintf("Service '%s' %s (status=%s)", svc.Name, op.pastVerb, svc.Status), "127.0.0.1")
+	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", op.engineAction,
+		fmt.Sprintf("Service '%s' %s (status=%s)", svc.Name, op.pastVerb, svc.Status), map[string]any{"service": svc.Name, "status": svc.Status})
 	return svc, nil
+}
+
+// StartService powers on the workload containers or units for a service.
+func (s *WorkloadService) StartService(ctx context.Context, id string) (*Service, error) {
+	return s.runServiceLifecycle(ctx, id, serviceLifecycleOp{
+		verb: "start", pastVerb: "started", action: "service.start", engineAction: "lifecycle.start", fallbackStatus: "running", markFailed: true,
+	}, func(ctx context.Context, svc Service) error { return s.deployer.StartService(ctx, svc) })
 }
 
 // StopService halts the workload containers or units for a service.
 func (s *WorkloadService) StopService(ctx context.Context, id string) (*Service, error) {
-	svc, err := s.GetService(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if svc == nil {
-		return nil, errors.New("service not found")
-	}
-
-	if s.deployer != nil {
-		if err := s.deployer.StopService(ctx, *svc); err != nil {
-			activity.RecordActivity(ctx, "operator", "service.stop", "service", svc.ID, svc.ProjectID, svc.ID, "failed",
-				fmt.Sprintf("Service '%s' stop failed: %v", svc.Name, err), "127.0.0.1")
-			activity.EmitEngineEvent(ctx, "error", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.stop",
-				fmt.Sprintf("Service '%s' stop failed: %v", svc.Name, err), map[string]any{"service": svc.Name})
-			return nil, err
-		}
-		svc.Status = s.deployer.GetRuntimeStatus(ctx, *svc)
-	} else {
-		svc.Status = "stopped"
-	}
-
-	if err := s.repo.Update(ctx, *svc); err != nil {
-		return nil, err
-	}
-
-	activity.RecordActivity(ctx, "operator", "service.stop", "service", svc.ID, svc.ProjectID, svc.ID, "success",
-		fmt.Sprintf("Service '%s' stopped (status=%s)", svc.Name, svc.Status), "127.0.0.1")
-	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.stop",
-		fmt.Sprintf("Service '%s' stopped (status=%s)", svc.Name, svc.Status), map[string]any{"service": svc.Name, "status": svc.Status})
-	return svc, nil
+	return s.runServiceLifecycle(ctx, id, serviceLifecycleOp{
+		verb: "stop", pastVerb: "stopped", action: "service.stop", engineAction: "lifecycle.stop", fallbackStatus: "stopped",
+	}, func(ctx context.Context, svc Service) error { return s.deployer.StopService(ctx, svc) })
 }
 
 // RestartService restarts the workload containers or units for a service.
 func (s *WorkloadService) RestartService(ctx context.Context, id string) (*Service, error) {
-	svc, err := s.GetService(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if svc == nil {
-		return nil, errors.New("service not found")
-	}
-
-	if s.deployer != nil {
-		if err := s.deployer.RestartService(ctx, *svc); err != nil {
-			activity.RecordActivity(ctx, "operator", "service.restart", "service", svc.ID, svc.ProjectID, svc.ID, "failed",
-				fmt.Sprintf("Service '%s' restart failed: %v", svc.Name, err), "127.0.0.1")
-			activity.EmitEngineEvent(ctx, "error", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.restart",
-				fmt.Sprintf("Service '%s' restart failed: %v", svc.Name, err), map[string]any{"service": svc.Name})
-			return nil, err
-		}
-		svc.Status = s.deployer.GetRuntimeStatus(ctx, *svc)
-	} else {
-		svc.Status = "running"
-	}
-	if err := s.repo.Update(ctx, *svc); err != nil {
-		return nil, err
-	}
-
-	activity.RecordActivity(ctx, "operator", "service.restart", "service", svc.ID, svc.ProjectID, svc.ID, "success",
-		fmt.Sprintf("Service '%s' restarted (status=%s)", svc.Name, svc.Status), "127.0.0.1")
-	activity.EmitEngineEvent(ctx, "info", "service", svc.ID, svc.ProjectID, "operator", "lifecycle.restart",
-		fmt.Sprintf("Service '%s' restarted (status=%s)", svc.Name, svc.Status), map[string]any{"service": svc.Name, "status": svc.Status})
-	return svc, nil
+	return s.runServiceLifecycle(ctx, id, serviceLifecycleOp{
+		verb: "restart", pastVerb: "restarted", action: "service.restart", engineAction: "lifecycle.restart", fallbackStatus: "running",
+	}, func(ctx context.Context, svc Service) error { return s.deployer.RestartService(ctx, svc) })
 }
 
 // GetServiceJournal retrieves systemd journal logs for a service workload.

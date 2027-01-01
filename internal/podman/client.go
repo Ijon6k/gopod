@@ -83,6 +83,7 @@ type Client struct {
 
 // NewClient creates a new Podman client discovering available sockets.
 func NewClient(customSocket string) *Client {
+	primeHostCPUSampler()
 	socket := detectSocket(customSocket)
 	var httpClient *http.Client
 

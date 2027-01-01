@@ -1,6 +1,9 @@
 package podman
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestValidateRunVolumeSpec(t *testing.T) {
 	valid := []string{
@@ -84,6 +87,21 @@ func TestValidateVolumeSource(t *testing.T) {
 	} {
 		if err := ValidateVolumeSource(blocked); err == nil {
 			t.Errorf("control-plane path %q unexpectedly accepted", blocked)
+		}
+	}
+}
+
+func TestValidateVolumeSourceSocketErrorExplainsProxyAlternative(t *testing.T) {
+	for _, socket := range []string{"/run/user/1000/podman/podman.sock", "/var/run/docker.sock", "/tmp/probe.podman.sock"} {
+		err := ValidateVolumeSource(socket)
+		if err == nil {
+			t.Fatalf("socket %q unexpectedly accepted", socket)
+		}
+		msg := err.Error()
+		for _, want := range []string{"container runtime socket", "host container engine", "read-only socket proxy"} {
+			if !strings.Contains(msg, want) {
+				t.Fatalf("socket error %q should contain %q", msg, want)
+			}
 		}
 	}
 }

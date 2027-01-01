@@ -537,15 +537,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		if containers, err := d.podmanClient.GetContainers(ctx); err == nil {
 			var unstarted []string
 			for _, c := range containers {
-				isMember := false
-				if c.Labels != nil && (c.Labels["com.docker.compose.project"] == projectName ||
-					c.Labels["io.podman.compose.project"] == projectName ||
-					c.Labels["io.gopod.service"] == s.ID) {
-					isMember = true
-				} else if len(c.Names) > 0 && (strings.HasPrefix(strings.TrimPrefix(c.Names[0], "/"), projectName+"_") || strings.HasPrefix(strings.TrimPrefix(c.Names[0], "/"), projectName+"-")) {
-					isMember = true
-				}
-				if isMember {
+				if isComposeStackMember(c, projectName, s.ID) {
 					status := strings.ToLower(c.Status)
 					state := strings.ToLower(c.State)
 					if !strings.HasPrefix(status, "up") && status != "running" && status != "healthy" && state != "running" {
@@ -584,38 +576,13 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 
 	logLine("[OK] Compose stack deployed successfully and containers are active.")
 
-	// Post-rollout: Ensure all member containers are connected to gopod-net
-	if d.podmanClient != nil {
-		if existing, err := d.podmanClient.GetContainers(ctx); err == nil {
-			for _, c := range existing {
-				isMember := false
-				if c.Labels != nil && (c.Labels["com.docker.compose.project"] == projectName ||
-					c.Labels["io.podman.compose.project"] == projectName ||
-					c.Labels["io.gopod.service"] == s.ID) {
-					isMember = true
-				} else if len(c.Names) > 0 && (strings.HasPrefix(strings.TrimPrefix(c.Names[0], "/"), projectName+"_") || strings.HasPrefix(strings.TrimPrefix(c.Names[0], "/"), projectName+"-")) {
-					isMember = true
-				}
-				if isMember {
-					connectArgs := []string{"network", "connect"}
-					alias := ""
-					if c.Labels != nil {
-						if val := c.Labels["com.docker.compose.service"]; val != "" {
-							alias = val
-						} else if val := c.Labels["io.podman.compose.service"]; val != "" {
-							alias = val
-						}
-					}
-					if alias != "" {
-						connectArgs = append(connectArgs, "--alias", alias)
-					}
-					connectArgs = append(connectArgs, "gopod-net", c.ID)
-					cmd := exec.CommandContext(ctx, "podman", connectArgs...)
-					d.setupCmdEnv(cmd)
-					_ = cmd.Run()
-				}
-			}
-		}
+	// Post-rollout: ensure every running member is attached to gopod-net with
+	// unique canonical aliases so Caddy routing never depends on short aliases
+	// such as "web", "admin", or "app" that collide across stacks.
+	if err := d.attachComposeStackToGopodNet(ctx, s, projectName, content, logLine); err != nil {
+		errMsg := fmt.Sprintf("Failed to prepare Compose containers on %s: %v", composeIngressNetwork, err)
+		logLine(fmt.Sprintf("[ERROR] %s", errMsg))
+		return partialResult(), errors.New(errMsg)
 	}
 
 	ver := "compose"

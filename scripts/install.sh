@@ -856,7 +856,7 @@ CURRENT_USER=$(id -un)
 USER_UID=$(id -u)
 USER_HOME=$(eval echo "~${CURRENT_USER}")
 
-RUN_MODE="quadlet-pod"        # Default: systemd quadlet inside a pod. Alternatives: quadlet-standalone / container.
+RUN_MODE="quadlet-standalone" # Default: independent rootless systemd user units. Alternatives: quadlet-pod / container.
 CADDY_ADMIN_MODE="unix"       # Recommended default: filesystem socket, no TCP. Override with CADDY_ADMIN_URL env.
 RELEASE_CHANNEL="latest"      # Default: latest. Optional: dev / beta.
 CUSTOM_TAG=""                 # Specific tag or sha (overrides channel).
@@ -890,16 +890,17 @@ Usage:
   curl -fsSL https://raw.githubusercontent.com/ijon6k/gopod/main/scripts/install.sh | bash -s -- [OPTIONS]
 
 Deployment Mode:
-  --mode=container      Install as standard Podman Compose container service
-  --mode=quadlet-pod    Install as native systemd user units, gopod & caddy inside one pod (Default, Recommended).
-                        Uses a unix-scope Caddy Admin socket (no TCP admin port).
-  --mode=quadlet        Alias of --mode=quadlet-pod (legacy shorthand)
   --mode=quadlet-standalone
-                        Same as quadlet-pod but without the pod wrapper: two
-                        independent systemd user units. Still reachable via the
-                        shared unix-scope Admin socket volume.
+                        Install as independent rootless systemd user units for
+                        gopod and caddy (Default, Recommended). No pod wrapper;
+                        connects through the shared unix-scope Admin socket.
+  --mode=quadlet-pod    Install as native systemd user units with gopod & caddy
+                        inside one pod. Optional alternative; uses a unix-scope
+                        Caddy Admin socket (no TCP admin port).
+  --mode=container      Install as standard Podman Compose container service
+  --mode=quadlet        Alias of --mode=quadlet-pod (legacy shorthand)
   --container           Shortcut for --mode=container
-  --quadlet             Shortcut for --mode=quadlet-pod
+  --quadlet             Shortcut for --mode=quadlet-pod (legacy)
 
 Security & User Context:
   --rootless            Enforce rootless execution (Default on host OS)
@@ -1303,19 +1304,19 @@ if [ "$INTERACTIVE" = true ] && [ "$NON_INTERACTIVE" = false ]; then
 
         # 2. Deployment Architecture
         echo -e "\n${BOLD}[2/4] Select Deployment Architecture:${NC}"
-        echo -e "  ${BOLD}1)${NC} ${GREEN}Quadlet Pod (systemd user pod)${NC} [Default, Recommended] — gopod + caddy share pod; unix-scope admin socket"
-        echo -e "  ${BOLD}2)${NC} ${GREEN}Quadlet Standalone (systemd user units)${NC} — no pod wrapper; still uses shared admin socket volume"
+        echo -e "  ${BOLD}1)${NC} ${GREEN}Quadlet Standalone (systemd user units)${NC} [Default, Recommended] — no pod wrapper; shared unix-scope admin socket volume"
+        echo -e "  ${BOLD}2)${NC} ${GREEN}Quadlet Pod (systemd user pod)${NC} — gopod + caddy share pod; unix-scope admin socket"
         echo -e "  ${BOLD}3)${NC} ${BLUE}Container (Podman Compose)${NC} — two bridge networks, caddy bridges tenants & control plane"
         read -r -u 3 -p "Select mode [1/2/3] (default: 1): " CHOICE_MODE
         case "$CHOICE_MODE" in
-            2|standalone|s)
-                RUN_MODE="quadlet-standalone"
+            2|pod|quadlet-pod)
+                RUN_MODE="quadlet-pod"
                 ;;
             3|container|c|compose)
                 RUN_MODE="container"
                 ;;
             *)
-                RUN_MODE="quadlet-pod"
+                RUN_MODE="quadlet-standalone"
                 ;;
         esac
 
@@ -1382,7 +1383,7 @@ echo "          GOPOD — Modern Rootless Podman PaaS                 "
 echo "=============================================================="
 echo -e "${NC}"
 echo -e " Target Image : ${CYAN}${GOPOD_IMAGE}${NC} (${DISPLAY_TAG})"
-echo -e " Deploy Mode  : ${BOLD}${RUN_MODE}${NC} $([ "$RUN_MODE" = "quadlet-pod" ] && echo "(Default - Recommended)" || ([ "$RUN_MODE" = "quadlet-standalone" ] && echo "(Independent systemd units)" || echo "(Container/Compose stack)"))"
+echo -e " Deploy Mode  : ${BOLD}${RUN_MODE}${NC} $([ "$RUN_MODE" = "quadlet-standalone" ] && echo "(Default - Recommended, independent systemd units)" || ([ "$RUN_MODE" = "quadlet-pod" ] && echo "(Systemd pod)" || echo "(Container/Compose stack)"))"
 echo -e " Dashboard UI : ${BOLD}http://localhost:${GOPOD_PORT}${NC}"
 echo -e " Ingress Ports: HTTP :${CADDY_HTTP_PORT} | HTTPS :${CADDY_HTTPS_PORT} (custom domains)"
 echo -e " Storage Path : ${DIM}${DATA_DIR}${NC}"

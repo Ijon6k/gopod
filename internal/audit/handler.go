@@ -1,12 +1,12 @@
 package audit
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/pkg/httputil"
 )
 
 // Handler handles HTTP requests for audit logs.
@@ -122,7 +122,7 @@ func (h *Handler) handleAuditLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		// Caller-provided project/service filter outside scope yields no rows.
 		if filter.ProjectID != "" && !scope.openProjects[filter.ProjectID] && !scope.scopedProjects[filter.ProjectID] {
-			writeJSON(w, http.StatusOK, map[string]any{"items": []AuditLog{}, "nextCursor": "", "hasMore": false})
+			httputil.WriteJSON(w, http.StatusOK, map[string]any{"items": []AuditLog{}, "nextCursor": "", "hasMore": false})
 			return
 		}
 	}
@@ -134,7 +134,7 @@ func (h *Handler) handleAuditLogs(w http.ResponseWriter, r *http.Request) {
 	if logs == nil {
 		logs = []AuditLog{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":      logs,
 		"nextCursor": nextCursor,
 		"hasMore":    hasMore,
@@ -156,11 +156,5 @@ func (h *Handler) handleAuditDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Audit event not found", http.StatusNotFound)
 		return
 	}
-	writeJSON(w, http.StatusOK, log)
-}
-
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+	httputil.WriteJSON(w, http.StatusOK, log)
 }

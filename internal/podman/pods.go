@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os/exec"
 	"strings"
 )
@@ -271,25 +270,10 @@ func (c *Client) RestartPod(ctx context.Context, idOrName string) error {
 }
 
 func (c *Client) postPodAction(ctx context.Context, idOrName, action string) error {
-	if c.httpClient != nil {
-		reqURL := fmt.Sprintf("http://d/%s/libpod/pods/%s/%s", c.libpodVersion(), url.PathEscape(idOrName), action)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, nil)
-		if err != nil {
-			return err
-		}
-		resp, cancel, err := c.do(ctx, writeTimeout, req)
-		if err != nil {
-			return fmt.Errorf("podman pod %s failed: %w", action, err)
-		}
-		defer cancel()
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
-			return nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("podman pod %s returned %d: %s", action, resp.StatusCode, strings.TrimSpace(string(body)))
+	if handled, err := c.postLibpodAction(ctx, "pods", idOrName, action, "podman pod "+action,
+		http.StatusOK, http.StatusNoContent); handled {
+		return err
 	}
-
 	cmd := exec.CommandContext(ctx, "podman", "pod", action, "--", idOrName)
 	c.SetupCmdEnv(cmd)
 	out, err := cmd.CombinedOutput()

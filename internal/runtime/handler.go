@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -304,40 +305,28 @@ func (h *Handler) handleContainers(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, containers)
 }
 
-func (h *Handler) handleContainerStart(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleContainerLifecycle(w http.ResponseWriter, r *http.Request, action string, run func(context.Context, string) error) {
 	id := r.PathValue("id")
 	if !h.ensureContainerMutationAccess(w, r, id, false) {
 		return
 	}
-	if err := h.service.StartContainer(r.Context(), id); err != nil {
+	if err := run(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Container started"})
+	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Container " + action})
+}
+
+func (h *Handler) handleContainerStart(w http.ResponseWriter, r *http.Request) {
+	h.handleContainerLifecycle(w, r, "started", h.service.StartContainer)
 }
 
 func (h *Handler) handleContainerStop(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !h.ensureContainerMutationAccess(w, r, id, false) {
-		return
-	}
-	if err := h.service.StopContainer(r.Context(), id); err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Container stopped"})
+	h.handleContainerLifecycle(w, r, "stopped", h.service.StopContainer)
 }
 
 func (h *Handler) handleContainerRestart(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !h.ensureContainerMutationAccess(w, r, id, false) {
-		return
-	}
-	if err := h.service.RestartContainer(r.Context(), id); err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Container restarted"})
+	h.handleContainerLifecycle(w, r, "restarted", h.service.RestartContainer)
 }
 
 func (h *Handler) handleContainerDelete(w http.ResponseWriter, r *http.Request) {
@@ -447,40 +436,28 @@ func (h *Handler) handleCreatePod(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusCreated, map[string]string{"id": id, "name": req.Name})
 }
 
-func (h *Handler) handlePodStart(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handlePodLifecycle(w http.ResponseWriter, r *http.Request, action string, run func(context.Context, string) error) {
 	id := r.PathValue("id")
 	if !h.ensurePodMutationAccess(w, r, id) {
 		return
 	}
-	if err := h.service.StartPod(r.Context(), id); err != nil {
+	if err := run(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "started", "id": id})
+	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": action, "id": id})
+}
+
+func (h *Handler) handlePodStart(w http.ResponseWriter, r *http.Request) {
+	h.handlePodLifecycle(w, r, "started", h.service.StartPod)
 }
 
 func (h *Handler) handlePodStop(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !h.ensurePodMutationAccess(w, r, id) {
-		return
-	}
-	if err := h.service.StopPod(r.Context(), id); err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "stopped", "id": id})
+	h.handlePodLifecycle(w, r, "stopped", h.service.StopPod)
 }
 
 func (h *Handler) handlePodRestart(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !h.ensurePodMutationAccess(w, r, id) {
-		return
-	}
-	if err := h.service.RestartPod(r.Context(), id); err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "restarted", "id": id})
+	h.handlePodLifecycle(w, r, "restarted", h.service.RestartPod)
 }
 
 func (h *Handler) handlePodDelete(w http.ResponseWriter, r *http.Request) {
@@ -636,31 +613,24 @@ func (h *Handler) handleListQuadlets(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, quadlets)
 }
 
-func (h *Handler) handleQuadletStart(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	if err := h.service.StartQuadlet(r.Context(), name); err != nil {
+func (h *Handler) handleQuadletLifecycle(w http.ResponseWriter, r *http.Request, action string, run func(context.Context, string) error) {
+	if err := run(r.Context(), r.PathValue("name")); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Quadlet started successfully"})
+	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Quadlet " + action + " successfully"})
+}
+
+func (h *Handler) handleQuadletStart(w http.ResponseWriter, r *http.Request) {
+	h.handleQuadletLifecycle(w, r, "started", h.service.StartQuadlet)
 }
 
 func (h *Handler) handleQuadletStop(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	if err := h.service.StopQuadlet(r.Context(), name); err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Quadlet stopped successfully"})
+	h.handleQuadletLifecycle(w, r, "stopped", h.service.StopQuadlet)
 }
 
 func (h *Handler) handleQuadletRestart(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	if err := h.service.RestartQuadlet(r.Context(), name); err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Quadlet restarted successfully"})
+	h.handleQuadletLifecycle(w, r, "restarted", h.service.RestartQuadlet)
 }
 
 func (h *Handler) handleQuadletReload(w http.ResponseWriter, r *http.Request) {

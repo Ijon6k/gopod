@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/pkg/httputil"
 )
 
 // Handler exposes template catalog and normalization endpoints.
@@ -38,7 +39,7 @@ func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := map[string]any{"templates": items, "categories": append([]string{"All"}, Categories...)}
-	writeJSON(w, http.StatusOK, resp)
+	httputil.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +52,7 @@ func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to load template", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, t)
+	httputil.WriteJSON(w, http.StatusOK, t)
 }
 
 type previewRequest struct {
@@ -98,7 +99,7 @@ func (h *Handler) handlePreview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	httputil.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) handleSave(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +115,7 @@ func (h *Handler) handleSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusCreated, saved)
+	httputil.WriteJSON(w, http.StatusCreated, saved)
 }
 
 func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +135,7 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, saved)
+	httputil.WriteJSON(w, http.StatusOK, saved)
 }
 
 func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +148,7 @@ func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
 func decodeLimited(r *http.Request, dst any) error {
@@ -163,10 +164,4 @@ func decodeLimited(r *http.Request, dst any) error {
 		return errors.New("invalid JSON body")
 	}
 	return nil
-}
-
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
 }

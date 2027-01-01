@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -420,13 +421,12 @@ func (h *Handler) handleRevealWebhook(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleRotateWebhook issues a fresh webhook token; older tokens stop working.
-func (h *Handler) handleRotateWebhook(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleRotateWebhookValue(w http.ResponseWriter, r *http.Request, rotate func(context.Context, string) (string, error), responseKey, hasKey string) {
 	id := r.PathValue("id")
 	if !h.ensureServicePermission(w, r, id, auth.PermissionRevealSecrets) {
 		return
 	}
-	token, err := h.service.RotateWebhookToken(r.Context(), id)
+	value, err := rotate(r.Context(), id)
 	if err != nil {
 		status := http.StatusBadRequest
 		if strings.Contains(err.Error(), "not found") {
@@ -436,30 +436,19 @@ func (h *Handler) handleRotateWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"webhookToken": token,
-		"hasWebhook":   true,
+		responseKey: value,
+		hasKey:      true,
 	})
+}
+
+// handleRotateWebhook issues a fresh webhook token; older tokens stop working.
+func (h *Handler) handleRotateWebhook(w http.ResponseWriter, r *http.Request) {
+	h.handleRotateWebhookValue(w, r, h.service.RotateWebhookToken, "webhookToken", "hasWebhook")
 }
 
 // handleRotateWebhookSecret issues a fresh signature secret and returns it once.
 func (h *Handler) handleRotateWebhookSecret(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if !h.ensureServicePermission(w, r, id, auth.PermissionRevealSecrets) {
-		return
-	}
-	secret, err := h.service.RotateWebhookSecret(r.Context(), id)
-	if err != nil {
-		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "not found") {
-			status = http.StatusNotFound
-		}
-		httputil.WriteError(w, status, err.Error())
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"webhookSecret":    secret,
-		"hasWebhookSecret": true,
-	})
+	h.handleRotateWebhookValue(w, r, h.service.RotateWebhookSecret, "webhookSecret", "hasWebhookSecret")
 }
 
 func (h *Handler) handleGetLinger(w http.ResponseWriter, r *http.Request) {

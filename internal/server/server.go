@@ -33,6 +33,7 @@ import (
 	"github.com/ijon6k/gopod/internal/runtime"
 	"github.com/ijon6k/gopod/internal/services"
 	"github.com/ijon6k/gopod/internal/storage"
+	"github.com/ijon6k/gopod/internal/templates"
 	"github.com/ijon6k/gopod/internal/updater"
 	"github.com/ijon6k/gopod/pkg/crypto"
 	"github.com/ijon6k/gopod/pkg/httputil"
@@ -301,6 +302,8 @@ func NewServer(cfg Config) (*Server, error) {
 	auditRepo := audit.NewSQLiteRepository(sqlDB)
 	auditService := audit.NewService(auditRepo)
 	auditHandler := audit.NewHandler(auditService, authMiddleware)
+	templatesStore := templates.NewStore(sqlDB)
+	templatesHandler := templates.NewHandler(templatesStore, authMiddleware, podmanClient.SocketPath)
 
 	activity.Init(sqlDB)
 	if !keyOnDisk {
@@ -378,6 +381,7 @@ func NewServer(cfg Config) (*Server, error) {
 	githubAppHandler.RegisterRoutes(mux)
 	storageHandler.RegisterRoutes(mux)
 	auditHandler.RegisterRoutes(mux)
+	templatesHandler.RegisterRoutes(mux)
 	activityHandler.RegisterRoutes(mux)
 	notifHandler.RegisterRoutes(mux)
 	updaterService := updater.NewService(podmanClient, dataDir, auditService, notifService)

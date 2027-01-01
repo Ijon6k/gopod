@@ -29,6 +29,7 @@ export { githubAppsApi } from './githubapp/api';
 export { domainsApi } from './domains/api';
 export { storageApi as volumesApi } from './storage/api';
 export { auditApi } from './audit/api';
+export { templatesApi } from './templates/api';
 export { activityApi } from './activity/api';
 export { engineEventsApi } from './engine/api';
 export { trafficApi } from './traffic/api';
@@ -43,6 +44,7 @@ import { credentialsApi } from './credentials/api';
 import { domainsApi } from './domains/api';
 import { storageApi } from './storage/api';
 import { auditApi } from './audit/api';
+import { templatesApi } from './templates/api';
 import { activityApi } from './activity/api';
 import { engineEventsApi } from './engine/api';
 import { trafficApi } from './traffic/api';
@@ -60,6 +62,7 @@ export const api = {
 	domains: domainsApi,
 	volumes: storageApi,
 	audit: auditApi,
+	templates: templatesApi,
 	activity: activityApi,
 	engineEvents: engineEventsApi,
 	traffic: trafficApi,

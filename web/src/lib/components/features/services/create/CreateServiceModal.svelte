@@ -282,6 +282,24 @@ WantedBy=default.target`;
 			{/if}
 
 			<WorkloadTypeSelector selected={selectedType} onselect={(t) => (selectedType = t)} />
+			<div
+				class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-dashed border-[var(--border)] px-3 py-2"
+			>
+				<span class="text-xs text-[var(--text-tertiary)]">
+					Start from a Compose template instead?
+				</span>
+				<Button
+					variant="secondary"
+					size="sm"
+					onclick={() => {
+						open = false;
+						onclose?.();
+						goto(selectedProjectId ? `/templates?project=${selectedProjectId}` : '/templates');
+					}}
+				>
+					Browse templates
+				</Button>
+			</div>
 
 			<!-- Details card -->
 			<div

@@ -180,7 +180,7 @@ type Registry struct {
 	byName  map[string]Action
 }
 
-// NewRegistry builds and registers all 41 structured GOPOD actions.
+// NewRegistry builds and registers all 44 structured GOPOD actions.
 func NewRegistry(deps Deps) *Registry {
 	r := &Registry{
 		deps:   deps,

@@ -28,6 +28,10 @@ func TestContainerExecTargetGuards(t *testing.T) {
 	if err := validateContainerExecTarget("app-1", labeled); err != nil {
 		t.Fatalf("expected GOPOD-labeled workload container to pass, got %v", err)
 	}
+	composeLabeled := map[string]string{"com.docker.compose.project": "compose-demo", "com.docker.compose.service": "api"}
+	if err := validateContainerExecTarget("demo-api", composeLabeled); err != nil {
+		t.Fatalf("expected Compose-labeled workload container to pass, got %v", err)
+	}
 }
 
 func TestValidateExecArgvBounds(t *testing.T) {
@@ -80,6 +84,10 @@ func TestResolveExecContainerOwnershipAndAmbiguity(t *testing.T) {
 	single := []podman.ContainerItem{{ID: "s1", Names: []string{"/solo"}, Labels: map[string]string{"io.gopod.service": "svc-solo"}}}
 	if name, id, err := resolveExecContainer("svc-solo", "", single); err != nil || name != "solo" || id != "s1" {
 		t.Fatalf("expected single container resolution, got %q %q %v", name, id, err)
+	}
+	compose := []podman.ContainerItem{{ID: "c1", Names: []string{"/demo-api"}, Labels: map[string]string{"com.docker.compose.project": "compose-demo", "com.docker.compose.service": "api"}}}
+	if name, id, err := resolveExecContainer("compose-demo", "", compose); err != nil || name != "demo-api" || id != "c1" {
+		t.Fatalf("expected compose container resolution, got %q %q %v", name, id, err)
 	}
 }
 

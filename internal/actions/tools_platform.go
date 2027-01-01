@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ijon6k/gopod/internal/audit"
 	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/internal/credentials"
 	"github.com/ijon6k/gopod/internal/ingress"
 	"github.com/ijon6k/gopod/internal/services"
 	"github.com/ijon6k/gopod/internal/storage"
@@ -91,6 +93,7 @@ func buildPlatformActions(deps Deps) []Action {
 				if d.PathPrefix == "" {
 					d.PathPrefix = "/"
 				}
+				var saved *ingress.Domain
 				if strings.TrimSpace(d.ID) != "" {
 					existing, err := deps.Ingress.GetDomain(ctx, d.ID)
 					if err != nil || existing == nil {
@@ -99,9 +102,25 @@ func buildPlatformActions(deps Deps) []Action {
 					if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
 						return nil, err
 					}
-					return deps.Ingress.UpdateDomain(ctx, d)
+					saved, err = deps.Ingress.UpdateDomain(ctx, d)
+					if err != nil {
+						return nil, err
+					}
+				} else {
+					var err error
+					saved, err = deps.Ingress.CreateDomain(ctx, d)
+					if err != nil {
+						return nil, err
+					}
 				}
-				return deps.Ingress.CreateDomain(ctx, d)
+				// Resolve DNS immediately so Cloudflare/valid records do not stay
+				// stuck in "pending" until an explicit revalidate call.
+				rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				if reval, rerr := deps.Ingress.RevalidateDomain(rctx, saved.ID); rerr == nil && reval != nil {
+					return reval, nil
+				}
+				return saved, nil
 			},
 		},
 		{
@@ -895,6 +914,240 @@ func buildPlatformActions(deps Deps) []Action {
 					}
 				}
 				return out, nil
+			},
+		},
+		{
+			Name:        "credentials_manage",
+			Category:    "credentials",
+			Description: "Create, rotate, or delete SSH keys, Git tokens, container registries, or Podman secrets. Responses are metadata-only and never include secret values.",
+			InputSchema: objSchema(map[string]any{
+				"action":      enumProp("Credential action", "create", "rotate", "delete"),
+				"kind":        enumProp("Credential kind", "sshKey", "gitToken", "registry", "secret"),
+				"id":          strProp("Credential ID (required for rotate/delete)"),
+				"name":        strProp("Credential name"),
+				"publicKey":   strProp("SSH public key (optional; pair with privateKey)"),
+				"privateKey":  strProp("SSH private key PEM (optional; if omitted a keypair is generated)"),
+				"provider":    strProp("Git provider: github, gitlab, gitea, or custom"),
+				"username":    strProp("Git/registry username"),
+				"url":         strProp("Registry URL"),
+				"token":       strProp("Git access token or registry token"),
+				"secretValue": strProp("Podman secret value"),
+				"driver":      strProp("Podman secret driver (default file)"),
+			}, "action", "kind"),
+			Permission:    auth.PermissionManageBackups,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: false,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: project-scoped tokens cannot manage global credentials", ErrForbidden)
+				}
+				if deps.Credentials == nil {
+					return nil, errors.New("credentials service unavailable")
+				}
+				var in struct {
+					Action      string `json:"action"`
+					Kind        string `json:"kind"`
+					ID          string `json:"id"`
+					Name        string `json:"name"`
+					PublicKey   string `json:"publicKey"`
+					PrivateKey  string `json:"privateKey"`
+					Provider    string `json:"provider"`
+					Username    string `json:"username"`
+					URL         string `json:"url"`
+					Token       string `json:"token"`
+					SecretValue string `json:"secretValue"`
+					Driver      string `json:"driver"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				action := strings.ToLower(strings.TrimSpace(in.Action))
+				kind := strings.TrimSpace(in.Kind)
+				switch kind {
+				case "sshKey", "gitToken", "registry", "secret":
+				default:
+					return nil, fmt.Errorf("%w: kind must be sshKey, gitToken, registry, or secret", ErrBadInput)
+				}
+				create := func(name string) (map[string]any, error) {
+					name = strings.TrimSpace(name)
+					switch kind {
+					case "sshKey":
+						if name == "" {
+							return nil, fmt.Errorf("%w: name is required", ErrBadInput)
+						}
+						if (strings.TrimSpace(in.PublicKey) == "") != (strings.TrimSpace(in.PrivateKey) == "") {
+							return nil, fmt.Errorf("%w: publicKey and privateKey must be provided together", ErrBadInput)
+						}
+						var key credentials.SSHKey
+						if strings.TrimSpace(in.PublicKey) != "" {
+							key = credentials.SSHKey{Name: name, PublicKey: in.PublicKey, PrivateKey: in.PrivateKey}
+						} else {
+							generated, err := deps.Credentials.GenerateSSHKeyPair(ctx, name)
+							if err != nil {
+								return nil, err
+							}
+							key = *generated
+						}
+						saved, err := deps.Credentials.CreateSSHKey(ctx, key)
+						if err != nil {
+							return nil, err
+						}
+						return credentialSSHKeyMeta(*saved, true), nil
+					case "gitToken":
+						saved, err := deps.Credentials.CreateGitToken(ctx, credentials.GitToken{
+							Name: name, Provider: in.Provider, Username: in.Username, Token: in.Token,
+						})
+						if err != nil {
+							return nil, err
+						}
+						return credentialGitTokenMeta(*saved), nil
+					case "registry":
+						saved, err := deps.Credentials.CreateRegistry(ctx, credentials.ContainerRegistry{
+							Name: name, URL: in.URL, Username: in.Username, Token: in.Token,
+						})
+						if err != nil {
+							return nil, err
+						}
+						return credentialRegistryMeta(*saved), nil
+					default:
+						saved, err := deps.Credentials.CreateSecret(ctx, credentials.Secret{
+							Name: name, Value: in.SecretValue, Driver: in.Driver,
+						})
+						if err != nil {
+							return nil, err
+						}
+						return credentialSecretMeta(*saved), nil
+					}
+				}
+				deleteByID := func(id string) error {
+					switch kind {
+					case "sshKey":
+						return deps.Credentials.DeleteSSHKey(ctx, id)
+					case "gitToken":
+						return deps.Credentials.DeleteGitToken(ctx, id)
+					case "registry":
+						return deps.Credentials.DeleteRegistry(ctx, id)
+					default:
+						return deps.Credentials.DeleteSecret(ctx, id)
+					}
+				}
+				findName := func(id string) (string, bool) {
+					switch kind {
+					case "sshKey":
+						keys, err := deps.Credentials.ListSSHKeys(ctx)
+						if err == nil {
+							for _, k := range keys {
+								if k.ID == id {
+									return k.Name, true
+								}
+							}
+						}
+					case "gitToken":
+						tokens, err := deps.Credentials.ListGitTokens(ctx)
+						if err == nil {
+							for _, t := range tokens {
+								if t.ID == id {
+									return t.Name, true
+								}
+							}
+						}
+					case "registry":
+						regs, err := deps.Credentials.ListRegistries(ctx)
+						if err == nil {
+							for _, r := range regs {
+								if r.ID == id {
+									return r.Name, true
+								}
+							}
+						}
+					case "secret":
+						secs, err := deps.Credentials.ListSecrets(ctx)
+						if err == nil {
+							for _, s := range secs {
+								if s.ID == id {
+									return s.Name, true
+								}
+							}
+						}
+					}
+					return "", false
+				}
+				switch action {
+				case "create":
+					return create(in.Name)
+				case "delete":
+					id := strings.TrimSpace(in.ID)
+					if id == "" {
+						return nil, fmt.Errorf("%w: id is required", ErrBadInput)
+					}
+					if err := deleteByID(id); err != nil {
+						return nil, err
+					}
+					return map[string]any{"deleted": true, "kind": kind, "id": id}, nil
+				case "rotate":
+					id := strings.TrimSpace(in.ID)
+					if id == "" {
+						return nil, fmt.Errorf("%w: id is required", ErrBadInput)
+					}
+					oldName, ok := findName(id)
+					if !ok {
+						return nil, errors.New("credential not found")
+					}
+					name := strings.TrimSpace(in.Name)
+					if name == "" {
+						name = oldName
+					}
+					// Preserve existing credential metadata when rotating with only a new secret.
+					switch kind {
+					case "gitToken":
+						if old, err := deps.Credentials.GetGitToken(ctx, id); err == nil && old != nil {
+							if in.Provider == "" {
+								in.Provider = old.Provider
+							}
+							if in.Username == "" {
+								in.Username = old.Username
+							}
+						}
+					case "registry":
+						if old, err := deps.Credentials.GetRegistry(ctx, id); err == nil && old != nil {
+							if in.URL == "" {
+								in.URL = old.URL
+							}
+							if in.Username == "" {
+								in.Username = old.Username
+							}
+						}
+					case "secret":
+						if secs, err := deps.Credentials.ListSecrets(ctx); err == nil {
+							for _, sec := range secs {
+								if sec.ID == id && in.Driver == "" {
+									in.Driver = sec.Driver
+								}
+							}
+						}
+					}
+					// Podman secret names must be unique in the daemon store, so
+					// rotate in place removes the old secret before creating the new.
+					if kind == "secret" && name == oldName {
+						if err := deleteByID(id); err != nil {
+							return nil, err
+						}
+						return create(name)
+					}
+					created, err := create(name)
+					if err != nil {
+						return nil, err
+					}
+					if err := deleteByID(id); err != nil {
+						if newID, _ := created["id"].(string); newID != "" {
+							_ = deleteByID(newID)
+						}
+						return nil, err
+					}
+					return created, nil
+				default:
+					return nil, fmt.Errorf("%w: action must be create, rotate, or delete", ErrBadInput)
+				}
 			},
 		},
 		{

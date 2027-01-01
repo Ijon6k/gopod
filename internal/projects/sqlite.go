@@ -57,6 +57,14 @@ func (r *SQLiteRepository) Create(ctx context.Context, p Project) error {
 	return err
 }
 
+func (r *SQLiteRepository) Update(ctx context.Context, p Project) error {
+	_, err := r.db.ExecContext(ctx,
+		"UPDATE projects SET name = ?, description = ? WHERE id = ?",
+		p.Name, p.Description, p.ID,
+	)
+	return err
+}
+
 func (r *SQLiteRepository) Delete(ctx context.Context, id string) error {
 	_, err := r.db.ExecContext(ctx, "DELETE FROM projects WHERE id = ?", id)
 	return err

@@ -54,9 +54,12 @@ func ValidateVolumeSource(source string) error {
 		return errors.New("volume mount must not bind the host root directory")
 	}
 	base := strings.ToLower(filepath.Base(clean))
+	// Runtime sockets are allowed so power users can mount podman.sock/docker.sock
+	// or point at a local proxy. The UI surfaces a warning that mounting a socket
+	// grants control over the host container engine.
 	for _, name := range reservedVolumeBases {
 		if base == name || strings.HasSuffix(base, "."+name) {
-			return fmt.Errorf("volume mount to %q is not allowed: it exposes the container runtime socket and could grant the workload control over the host container engine; use a read-only socket proxy or scoped API gateway instead of mounting the socket directly", src)
+			return nil
 		}
 	}
 	for _, prefix := range reservedVolumePrefixes {

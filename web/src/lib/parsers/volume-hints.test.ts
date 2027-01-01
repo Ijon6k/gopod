@@ -24,18 +24,21 @@ describe('volume-hints', () => {
 		}
 	});
 
-	test('flags restricted host directories and runtime sockets', () => {
-		for (const p of [
-			'/',
-			'/etc/nginx',
-			'/proc',
-			'/sys',
-			'/root/.ssh',
-			'~/.ssh',
-			'/var/run/docker.sock',
-			'../escape'
-		]) {
+	test('flags restricted host directories', () => {
+		for (const p of ['/', '/etc/nginx', '/proc', '/sys', '/root/.ssh', '~/.ssh', '../escape']) {
 			expect(classifyVolumeSource(p).kind).toBe('restricted');
+		}
+	});
+
+	test('classifies runtime sockets as allowed with warning tip', () => {
+		for (const p of [
+			'/var/run/docker.sock',
+			'/run/user/1000/podman/podman.sock',
+			'/run/containerd/containerd.sock'
+		]) {
+			const result = classifyVolumeSource(p);
+			expect(result.kind).toBe('socket');
+			expect(result.reason).toContain('socket proxy');
 		}
 	});
 
@@ -55,7 +58,8 @@ services:
 `;
 		const summary = inspectComposeVolumeHints(yaml);
 		expect(summary.hostBindPaths).toEqual(['/mnt/media', '/srv/photos']);
-		expect(summary.restrictedPaths).toEqual(['/var/run/docker.sock']);
+		expect(summary.restrictedPaths).toEqual([]);
+		expect(summary.socketPaths).toEqual(['/var/run/docker.sock']);
 	});
 
 	test('inspectVolumeRowHints summarizes row inputs cleanly', () => {
@@ -65,5 +69,6 @@ services:
 		]);
 		expect(summary.hostBindPaths).toEqual(['/opt/my-app/data']);
 		expect(summary.restrictedPaths).toEqual([]);
+		expect(summary.socketPaths).toEqual([]);
 	});
 });

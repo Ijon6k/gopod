@@ -232,6 +232,38 @@ func (s *Service) CreateProject(ctx context.Context, input CreateProjectInput) (
 	return &project, nil
 }
 
+// UpdateProject updates a project's name and description.
+func (s *Service) UpdateProject(ctx context.Context, id, name, description string) (*Project, error) {
+	if s.repo == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, errors.New("project id is required")
+	}
+	if id == "system" {
+		return nil, errors.New("cannot update system project")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, errors.New("project name is required")
+	}
+	existing, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, errors.New("project not found")
+	}
+	existing.Name = name
+	existing.Description = description
+	if err := s.repo.Update(ctx, *existing); err != nil {
+		return nil, err
+	}
+	s.enrichProject(ctx, existing)
+	return existing, nil
+}
+
 // DeleteProject deletes a project by ID, preventing deletion if services exist.
 func (s *Service) DeleteProject(ctx context.Context, id string) error {
 	if id == "system" {

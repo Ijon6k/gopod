@@ -40,4 +40,16 @@ func TestResolveServiceLogContainer(t *testing.T) {
 	if got, _, err := resolveServiceLogContainer("solo-svc", "", single); err != nil || got != "solo-svc" {
 		t.Fatalf("single member auto-select failed: got %q err=%v", got, err)
 	}
+
+	// Compose services label containers by compose project/service rather than io.gopod.service.
+	compose := []podman.ContainerItem{
+		{ID: "comp1111", Names: []string{"/demo-api"}, Labels: map[string]string{"com.docker.compose.project": "compose-demo", "com.docker.compose.service": "api"}},
+		{ID: "comp2222", Names: []string{"/demo-web"}, Labels: map[string]string{"com.docker.compose.project": "compose-demo", "com.docker.compose.service": "web"}},
+	}
+	if got, _, err := resolveServiceLogContainer("compose-demo", "demo-api", compose); err != nil || got != "demo-api" {
+		t.Fatalf("compose member resolution failed: got %q err=%v", got, err)
+	}
+	if _, members, err := resolveServiceLogContainer("compose-demo", "", compose); !errors.Is(err, ErrBadInput) || len(members) != 2 {
+		t.Fatalf("compose multi-member should list both members, got members=%v err=%v", members, err)
+	}
 }

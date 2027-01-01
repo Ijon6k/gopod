@@ -76,9 +76,13 @@ services:
 		}
 	})
 
-	t.Run("rejects restricted host paths and docker socket", func(t *testing.T) {
+	t.Run("accepts runtime sockets and rejects restricted host paths", func(t *testing.T) {
+		ws := t.TempDir()
+		socketYAML := "services:\n  app:\n    image: alpine\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n"
+		if err := prepareComposeVolumes(ws, socketYAML, nil); err != nil {
+			t.Fatalf("expected runtime socket mount to be accepted, got: %v", err)
+		}
 		for _, spec := range []string{
-			"/var/run/docker.sock:/var/run/docker.sock",
 			"/etc/shadow:/etc/shadow:ro",
 			"/:/host",
 		} {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -469,10 +470,15 @@ func (c *Client) RunContainer(ctx context.Context, opts RunContainerOptions) (st
 		if vol != "" {
 			// Engine-level choke point: every deployment route (image,
 			// quadlet, compose reachability, restart paths) funnels volume
-			// specs through here, so reserved host paths are refused exactly
-			// once regardless of where the request originated.
+			// specs through here. Syntax errors are rejected; risky host
+			// paths are logged as warnings and still passed to the engine.
 			if err := ValidateRunVolumeSpec(vol); err != nil {
 				return "", err
+			}
+			if parts := strings.SplitN(vol, ":", 2); len(parts) == 2 {
+				if warn := VolumeSourceWarning(parts[0]); warn != "" {
+					log.Printf("[WARN] Volume mount %q: %s", parts[0], warn)
+				}
 			}
 			args = append(args, "-v", vol)
 		}

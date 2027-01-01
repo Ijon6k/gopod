@@ -239,17 +239,6 @@
 			);
 			return;
 		}
-		const liveHints = inspectComposeVolumeHints(composeYaml);
-		if (liveHints.restrictedPaths.length > 0) {
-			toast.add(
-				errorToastOptions(
-					'Restricted volume mount',
-					`Remove restricted host path (${liveHints.restrictedPaths[0]}) before saving.`
-				)
-			);
-			return;
-		}
-
 		saveStatus = 'saving';
 		if (service.type === 'kubernetes') {
 			service.k8sYaml = composeYaml;

@@ -119,7 +119,10 @@ func validateOrPrepareComposeVolumes(composeDir, composeYAML string, createDirs 
 
 		if !isRelativeWorkspaceSource(entry.Source, entry.Type) {
 			if err := podman.ValidateVolumeSource(entry.Source); err != nil {
-				return fmt.Errorf("restricted volume mount: %w", err)
+				return fmt.Errorf("invalid volume mount: %w", err)
+			}
+			if warn := podman.VolumeSourceWarning(entry.Source); warn != "" && logLine != nil {
+				logLine(fmt.Sprintf("[WARN] Volume mount %q: %s", entry.Source, warn))
 			}
 			continue
 		}
@@ -138,7 +141,10 @@ func validateOrPrepareComposeVolumes(composeDir, composeYAML string, createDirs 
 		// because relative paths proven inside absBase are legitimately hosted under
 		// GOPOD's compose workspace directory.
 		if err := podman.ValidateVolumeSource(cleanRel); err != nil {
-			return fmt.Errorf("restricted volume mount: %w", err)
+			return fmt.Errorf("invalid volume mount: %w", err)
+		}
+		if warn := podman.VolumeSourceWarning(cleanRel); warn != "" && logLine != nil {
+			logLine(fmt.Sprintf("[WARN] Volume mount %q: %s", entry.Source, warn))
 		}
 		if relCheck == "." || !createDirs {
 			continue

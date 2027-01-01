@@ -21,15 +21,7 @@ func TestValidateRunVolumeSpec(t *testing.T) {
 		"/run/containerd/containerd.sock:/x",
 		"/some/dir/containerd-containerd.sock:/x",
 		"/tmp/probe.podman.sock:/x",
-	}
-	for _, in := range valid {
-		if err := ValidateRunVolumeSpec(in); err != nil {
-			t.Errorf("ValidateRunVolumeSpec(%q) unexpectedly rejected: %v", in, err)
-		}
-	}
-
-	invalid := []string{
-		// Reserved virtual filesystems.
+		// Host system paths are allowed with a warning (no rejection).
 		"/proc:/host/proc",
 		"/proc/kcore:/x",
 		"/sys:/host/sys",
@@ -39,19 +31,25 @@ func TestValidateRunVolumeSpec(t *testing.T) {
 		"/boot:/host/boot",
 		"/run/host:/x",
 		"/var/run:/x",
-		// Root bind.
 		"/:/host",
+		"/etc:/app/etc",
+		"/etc/shadow:/app/shadow:ro",
+		"/root:/app/root",
+		"~/.ssh:/app/ssh",
+	}
+	for _, in := range valid {
+		if err := ValidateRunVolumeSpec(in); err != nil {
+			t.Errorf("ValidateRunVolumeSpec(%q) unexpectedly rejected: %v", in, err)
+		}
+	}
+
+	invalid := []string{
 		// Malformed.
 		"",
 		"   ",
 		"/only-source",
 		// Newline injection.
 		"/tmp/nul\n/var/run:/x",
-		// /etc and /root protection.
-		"/etc:/app/etc",
-		"/etc/shadow:/app/shadow:ro",
-		"/root:/app/root",
-		"~/.ssh:/app/ssh",
 		// Colon injection in source.
 		"/srv/app:evil:/app/data",
 	}
@@ -63,20 +61,17 @@ func TestValidateRunVolumeSpec(t *testing.T) {
 }
 
 func TestValidateVolumeSource(t *testing.T) {
-	// Prefix bypass attempts must be caught (e.g. /procX is a different path
-	// and stays allowed; /runX too).
 	if err := ValidateVolumeSource("/procinfo/data"); err != nil {
 		t.Errorf("adjacent-name path /procinfo unexpectedly rejected: %v", err)
 	}
 	if err := ValidateVolumeSource("/rundeck/jobs"); err != nil {
 		t.Errorf("adjacent-name path /rundeck unexpectedly rejected: %v", err)
 	}
-	// Exception allowed case (a regular user directory beside /run).
 	if err := ValidateVolumeSource("/var/www/html"); err != nil {
 		t.Errorf("ordinary path /var/www/html unexpectedly rejected: %v", err)
 	}
-	// Control-plane data & Quadlet paths must be rejected.
-	for _, blocked := range []string{
+	// Control-plane paths are allowed with a non-blocking warning.
+	for _, warned := range []string{
 		"/app/data",
 		"/app/data/gopod.db",
 		"/home/user/.local/share/gopod",
@@ -84,8 +79,11 @@ func TestValidateVolumeSource(t *testing.T) {
 		"/home/user/.config/containers/systemd",
 		"/home/user/.config/gopod/caddy",
 	} {
-		if err := ValidateVolumeSource(blocked); err == nil {
-			t.Errorf("control-plane path %q unexpectedly accepted", blocked)
+		if err := ValidateVolumeSource(warned); err != nil {
+			t.Errorf("control-plane path %q unexpectedly rejected: %v", warned, err)
+		}
+		if VolumeSourceWarning(warned) == "" {
+			t.Errorf("control-plane path %q should produce a warning", warned)
 		}
 	}
 }
@@ -94,6 +92,19 @@ func TestValidateVolumeSourceAllowsRuntimeSockets(t *testing.T) {
 	for _, socket := range []string{"/run/user/1000/podman/podman.sock", "/var/run/docker.sock", "/tmp/probe.podman.sock"} {
 		if err := ValidateVolumeSource(socket); err != nil {
 			t.Fatalf("runtime socket %q should be allowed, got: %v", socket, err)
+		}
+	}
+}
+
+func TestVolumeSourceWarningForSystemPaths(t *testing.T) {
+	for _, path := range []string{"/etc/shadow", "/proc/kcore", "/run/user/1000/podman/podman.sock", "/", "~/secret"} {
+		if warn := VolumeSourceWarning(path); warn == "" {
+			t.Errorf("expected warning for %q", path)
+		}
+	}
+	for _, path := range []string{"mydata", "./uploads", "/srv/apps/data"} {
+		if warn := VolumeSourceWarning(path); warn != "" {
+			t.Errorf("unexpected warning for %q: %s", path, warn)
 		}
 	}
 }

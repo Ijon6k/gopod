@@ -8,11 +8,10 @@ import (
 	"strings"
 )
 
-// reservedVolumePrefixes are absolute host paths that must never be bound
-// into a tenant workload: kernel and device-control virtual filesystems,
-// verified boot artifacts, and the host container runtime sockets. /proc,
-// /sys and /dev mounts break namespace confinement; runtime sockets hand
-// the container the same engine privileges the user's Podman driver has.
+// reservedVolumePrefixes are absolute host paths that trigger a non-blocking
+// warning for tenant workloads: kernel and device-control virtual filesystems,
+// verified boot artifacts, and the host runtime/config directories. Operators
+// decide whether to bind them; GOPOD only warns and logs the decision.
 var reservedVolumePrefixes = []string{
 	"/proc", "/sys", "/dev", "/boot", "/run", "/var/run", "/etc", "/root",
 }
@@ -24,10 +23,10 @@ var reservedVolumeBases = []string{
 	"containerd-containerd.sock", "buildkit-containerd-sock",
 }
 
-// ValidateVolumeSource enforces the shared host-path policy for every bind
-// mount that reaches the engine through this client. Named volumes (and
-// relative project paths such as ./data) remain accepted; risky host paths
-// are refused with a rationale operators can quote verbatim in audit logs.
+// ValidateVolumeSource validates only the syntactic shape of a bind mount
+// source. Host-path policy (system directories, runtime sockets, control-plane
+// data) is surfaced as a warning by VolumeSourceWarning so operators can run
+// trusted workloads without GOPOD refusing their mounts.
 func ValidateVolumeSource(source string) error {
 	if strings.ContainsAny(source, "\x00\n\r:") {
 		return errors.New("volume source contains invalid characters or colons")
@@ -36,39 +35,45 @@ func ValidateVolumeSource(source string) error {
 	if src == "" {
 		return errors.New("volume source is empty")
 	}
-	if strings.HasPrefix(src, "~") {
-		return fmt.Errorf("volume mount to %q is not allowed: home directory reference is not supported", src)
-	}
-	// Named volumes are safe: podman scopes them to the engine and never
-	// exposes a host path. Any value with path separators or dot/tilde
-	// traversal is evaluated as a filesystem path.
+	// Named volumes contain no path separators and are managed by the engine.
 	if !strings.Contains(src, "/") && !strings.Contains(src, `\`) && src != "." && src != ".." {
 		return nil
 	}
-	clean := filepath.Clean(src)
-	if clean == "/" {
-		return errors.New("volume mount must not bind the host root directory")
+	return nil
+}
+
+// VolumeSourceWarning returns a human-readable, non-blocking warning for host
+// paths that are risky to bind (system directories, host root, home directory
+// references, runtime sockets, or GOPOD control-plane storage). It returns an
+// empty string for ordinary paths and named volumes.
+func VolumeSourceWarning(source string) string {
+	src := strings.TrimSpace(source)
+	if src == "" || strings.ContainsAny(src, "\x00\n\r:") {
+		return ""
 	}
+	if !strings.Contains(src, "/") && !strings.Contains(src, `\`) && src != "." && src != ".." {
+		return ""
+	}
+	if strings.HasPrefix(src, "~") {
+		return fmt.Sprintf("home directory reference %q may not resolve as expected inside the container", src)
+	}
+	clean := filepath.Clean(src)
 	abs, _ := filepath.Abs(clean)
-	if abs == "/" {
-		return errors.New("volume mount must not bind the host root directory")
+	if clean == "/" || abs == "/" {
+		return fmt.Sprintf("mounting host root %q exposes the entire host filesystem", src)
 	}
 	base := strings.ToLower(filepath.Base(clean))
-	// Runtime sockets are allowed so power users can mount podman.sock/docker.sock
-	// or point at a local proxy. The UI surfaces a warning that mounting a socket
-	// grants control over the host container engine.
 	for _, name := range reservedVolumeBases {
 		if base == name || strings.HasSuffix(base, "."+name) {
-			return nil
+			return fmt.Sprintf("runtime socket %q grants control over the host container engine", src)
 		}
 	}
 	for _, prefix := range reservedVolumePrefixes {
 		if clean == prefix || strings.HasPrefix(clean, prefix+"/") ||
 			(abs != "" && (abs == prefix || strings.HasPrefix(abs, prefix+"/"))) {
-			return fmt.Errorf("volume mount to %q is not allowed: it exposes a reserved host path", src)
+			return fmt.Sprintf("host system path %q may expose host runtime or configuration files", src)
 		}
 	}
-	// Protect control-plane data, database, master key, and Quadlet unit paths.
 	controlPlaneExact := []string{"/app/data"}
 	for _, envName := range []string{"GOPOD_DATA_DIR", "HOST_DATA_DIR", "QUADLET_DIR"} {
 		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
@@ -84,7 +89,7 @@ func ValidateVolumeSource(source string) error {
 		}
 		if clean == cp || strings.HasPrefix(clean, cp+"/") ||
 			(abs != "" && (abs == cp || strings.HasPrefix(abs, cp+"/"))) {
-			return fmt.Errorf("volume mount to %q is not allowed: it exposes GOPOD control-plane storage", src)
+			return fmt.Sprintf("host path %q exposes GOPOD control-plane storage", src)
 		}
 	}
 	for _, sub := range []string{"/.local/share/gopod", "/.config/containers/systemd", "/.config/gopod"} {
@@ -93,11 +98,11 @@ func ValidateVolumeSource(source string) error {
 				continue
 			}
 			if strings.HasSuffix(candidate, sub) || strings.Contains(candidate, sub+"/") {
-				return fmt.Errorf("volume mount to %q is not allowed: it exposes GOPOD control-plane directory", src)
+				return fmt.Sprintf("host path %q exposes a GOPOD control-plane directory", src)
 			}
 		}
 	}
-	return nil
+	return ""
 }
 
 // ValidateRunVolumeSpec validates a raw podman volume spec of the form

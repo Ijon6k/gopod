@@ -76,7 +76,7 @@ services:
 		}
 	})
 
-	t.Run("accepts runtime sockets and rejects restricted host paths", func(t *testing.T) {
+	t.Run("accepts runtime sockets and warns on restricted host paths", func(t *testing.T) {
 		ws := t.TempDir()
 		socketYAML := "services:\n  app:\n    image: alpine\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n"
 		if err := prepareComposeVolumes(ws, socketYAML, nil); err != nil {
@@ -85,11 +85,16 @@ services:
 		for _, spec := range []string{
 			"/etc/shadow:/etc/shadow:ro",
 			"/:/host",
+			"/run/user/1000/custom:/custom",
 		} {
 			ws := t.TempDir()
 			composeYAML := "services:\n  app:\n    image: alpine\n    volumes:\n      - " + spec + "\n"
-			if err := prepareComposeVolumes(ws, composeYAML, nil); err == nil {
-				t.Fatalf("expected restricted mount %q to be rejected", spec)
+			var logs []string
+			if err := prepareComposeVolumes(ws, composeYAML, func(s string) { logs = append(logs, s) }); err != nil {
+				t.Fatalf("expected host mount %q to be accepted with warning, got: %v", spec, err)
+			}
+			if len(logs) == 0 || !strings.Contains(strings.Join(logs, "\n"), "[WARN]") {
+				t.Fatalf("expected warning log for mount %q, got: %v", spec, logs)
 			}
 		}
 	})
@@ -143,8 +148,12 @@ services:
 			t.Fatalf("expected traversal outside compose workspace to be rejected")
 		}
 		badAbs := "services:\n  db:\n    image: postgres:16\n    volumes:\n      - " + filepath.Join(dataDir, "gopod.db") + ":/evil.db:ro\n"
-		if err := validateOrPrepareComposeVolumes(ws, badAbs, false, nil); err == nil {
-			t.Fatalf("expected direct control-plane data dir mount to be rejected")
+		var logs []string
+		if err := validateOrPrepareComposeVolumes(ws, badAbs, false, func(s string) { logs = append(logs, s) }); err != nil {
+			t.Fatalf("expected direct control-plane data dir mount to be accepted with warning, got: %v", err)
+		}
+		if len(logs) == 0 || !strings.Contains(strings.Join(logs, "\n"), "[WARN]") {
+			t.Fatalf("expected warning log for control-plane mount, got: %v", logs)
 		}
 	})
 }

@@ -12,6 +12,11 @@ func TestValidateVolumeMount(t *testing.T) {
 		{"/srv/uploads", "/app/uploads"},
 		{"./local", "/app/local"},
 		{"/run/user/1000/podman/podman.sock", "/run/podman/podman.sock"},
+		{"/proc", "/host/proc"},
+		{"/", "/host"},
+		{"/etc", "/app/etc"},
+		{"/root", "/app/root"},
+		{"~/.ssh", "/app/ssh"},
 	}
 	for _, pair := range valid {
 		if err := ValidateVolumeMount(pair[0], pair[1]); err != nil {
@@ -22,12 +27,7 @@ func TestValidateVolumeMount(t *testing.T) {
 	invalid := [][2]string{
 		{"", "/app/x"},
 		{"/srv/x", ""},
-		{"/proc", "/host/proc"},
-		{"/", "/host"},
 		{"/srv/x\n", "/app/x"},
-		{"/etc", "/app/etc"},
-		{"/root", "/app/root"},
-		{"~/.ssh", "/app/ssh"},
 		{"/srv/data:extra", "/app/data"},
 		{"/srv/data", "/app/data:extra"},
 		{"/srv/data", "relative/target"},
@@ -40,10 +40,13 @@ func TestValidateVolumeMount(t *testing.T) {
 }
 
 func TestVolumePolicyDelegation(t *testing.T) {
-	// Keep the services wrapper and the engine choke point in lockstep: a
-	// source rejected by one must be rejected by the other too.
-	if err := ValidateVolumeMount("/run/monitor.sock", "/tmp/monitor.sock"); err == nil {
-		t.Fatal("services wrapper accepted a reserved runtime path mount")
+	// Keep the services wrapper and the engine choke point in lockstep: risky
+	// host paths are accepted with a warning instead of being rejected.
+	if err := ValidateVolumeMount("/run/monitor.sock", "/tmp/monitor.sock"); err != nil {
+		t.Fatalf("services wrapper rejected a runtime path mount: %v", err)
+	}
+	if podman.VolumeSourceWarning("/run/monitor.sock") == "" {
+		t.Fatal("expected a warning for a reserved runtime path mount")
 	}
 	if err := ValidateVolumeMount("/run/user/1000/podman/podman.sock", "/tmp/podman.sock"); err != nil {
 		t.Fatalf("services wrapper rejected a runtime socket mount: %v", err)

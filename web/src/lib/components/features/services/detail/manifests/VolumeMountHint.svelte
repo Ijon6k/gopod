@@ -21,13 +21,14 @@
 	<div class="flex flex-col gap-2">
 		{#if hasRestricted}
 			<div
-				class="flex flex-col gap-2 rounded-md border border-[var(--status-red)]/50 bg-[var(--status-red-muted)]/30 px-3 py-2 text-xs text-[var(--text-primary)]"
+				class="flex flex-col gap-2 rounded-md border border-[var(--status-amber)]/50 bg-[var(--status-amber-muted)]/35 px-3 py-2 text-xs text-[var(--text-primary)]"
 			>
 				<div class="flex items-center justify-between gap-2">
 					<div class="flex min-w-0 items-center gap-2">
-						<Warning size={14} class="shrink-0 text-[var(--status-red)]" />
-						<span class="truncate font-medium">
-							Restricted host mount ({hints.restrictedPaths[0]}). System paths are blocked.
+						<Warning size={14} class="shrink-0 text-[var(--status-amber)]" />
+						<span class="min-w-0 text-xs">
+							Host path {hints.restrictedPaths[0]} is a system or sensitive path. Mounting it is allowed
+							for trusted workloads; Podman may refuse it if the host path is unavailable or restricted.
 						</span>
 					</div>
 					{@render detailsToggle()}
@@ -124,8 +125,9 @@
 			exist on the host—Podman will not auto-create them.
 		</p>
 		<p class="m-0">
-			<strong class="font-medium text-[var(--text-primary)]">Restricted paths:</strong>
-			System directories (/, /etc, /proc, /sys, /dev, /root) are blocked for host security.
+			<strong class="font-medium text-[var(--text-primary)]">System paths:</strong>
+			Paths such as /, /etc, /proc, /sys, /dev, /boot, /run, /var/run, and /root are allowed for trusted
+			workloads, but expose sensitive host resources. Review before deploying.
 		</p>
 		<p class="m-0">
 			<strong class="font-medium text-[var(--text-primary)]">Runtime sockets:</strong>

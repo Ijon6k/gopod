@@ -71,7 +71,7 @@ export function classifyVolumeSource(rawSource: string): VolumeSourceClassificat
 			return {
 				source: src,
 				kind: 'restricted',
-				reason: `System path (${prefix}) is restricted for host security.`
+				reason: `System path (${prefix}) is allowed for trusted workloads; review before deploying.`
 			};
 		}
 	}

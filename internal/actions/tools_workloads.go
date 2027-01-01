@@ -229,10 +229,12 @@ func buildWorkloadActions(deps Deps) []Action {
 			},
 		},
 		{
-			Name:          "services_get",
-			Category:      "services",
-			Description:   "Get a single service configuration and live status (secrets redacted).",
-			InputSchema:   objSchema(map[string]any{"serviceId": strProp("Service ID")}, "serviceId"),
+			Name:        "services_get",
+			Category:    "services",
+			Description: "Get a single service configuration and live status (secrets redacted).",
+			InputSchema: objSchema(map[string]any{
+				"serviceId": strProp("Service ID"),
+			}, "serviceId"),
 			Permission:    auth.PermissionViewMonitoring,
 			RiskLevel:     RiskRead,
 			ProjectScoped: true,
@@ -253,7 +255,11 @@ func buildWorkloadActions(deps Deps) []Action {
 				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
 					return nil, err
 				}
-				return services.RedactService(*svc), nil
+				out := services.RedactService(*svc)
+				if out.HasWebhook && svc.WebhookToken != "" {
+					out.WebhookURL = "/api/deploy/webhook/" + svc.WebhookToken
+				}
+				return out, nil
 			},
 		},
 		{
@@ -378,9 +384,17 @@ func buildWorkloadActions(deps Deps) []Action {
 				}
 				updated, _ := deps.Services.GetService(ctx, sid)
 				if updated != nil {
-					return services.RedactService(*updated), nil
+					out := services.RedactService(*updated)
+					if out.HasWebhook && updated.WebhookToken != "" {
+						out.WebhookURL = "/api/deploy/webhook/" + updated.WebhookToken
+					}
+					return out, nil
 				}
-				return services.RedactService(*existing), nil
+				out := services.RedactService(*existing)
+				if out.HasWebhook && existing.WebhookToken != "" {
+					out.WebhookURL = "/api/deploy/webhook/" + existing.WebhookToken
+				}
+				return out, nil
 			},
 		},
 		{
@@ -425,6 +439,7 @@ func buildWorkloadActions(deps Deps) []Action {
 				"deploymentId": strProp("Target deployment ID (for rollback or cancel)"),
 				"image":        strProp("Optional image override for rollback"),
 				"commit":       strProp("Optional commit override for rollback"),
+				"ref":          strProp("Optional git ref/branch/commit for deploy"),
 			}, "serviceId", "action"),
 			Permission:    auth.PermissionDeployServices,
 			RiskLevel:     RiskWrite,
@@ -436,6 +451,7 @@ func buildWorkloadActions(deps Deps) []Action {
 					DeploymentID string `json:"deploymentId"`
 					Image        string `json:"image"`
 					Commit       string `json:"commit"`
+					Ref          string `json:"ref"`
 				}
 				if err := decodeArgs(raw, &in); err != nil {
 					return nil, err
@@ -467,7 +483,13 @@ func buildWorkloadActions(deps Deps) []Action {
 					}
 					return services.RedactService(*s), nil
 				case "deploy":
-					dep, err := deps.Services.StartDeploy(ctx, existing.ID, caller.Source)
+					var dep *workload.Deployment
+					var err error
+					if ref := strings.TrimSpace(in.Ref); ref != "" {
+						dep, err = deps.Services.StartDeploy(ctx, existing.ID, caller.Source, ref)
+					} else {
+						dep, err = deps.Services.StartDeploy(ctx, existing.ID, caller.Source)
+					}
 					if err != nil {
 						return nil, err
 					}
@@ -633,16 +655,20 @@ func buildWorkloadActions(deps Deps) []Action {
 
 		// ── Environment & Secrets (3) ──────────────────────────────────────────
 		{
-			Name:          "env_list",
-			Category:      "environment",
-			Description:   "List environment variable keys for a service. Secret values are masked (write-only by default).",
-			InputSchema:   objSchema(map[string]any{"serviceId": strProp("Service ID")}, "serviceId"),
+			Name:        "env_list",
+			Category:    "environment",
+			Description: "List environment variable keys for a service. Secret values are masked (write-only by default). Use format=file to retrieve the full .env text with comments and ordering preserved.",
+			InputSchema: objSchema(map[string]any{
+				"serviceId": strProp("Service ID"),
+				"format":    enumProp("Output format", "keyvalue", "file"),
+			}, "serviceId"),
 			Permission:    auth.PermissionViewMonitoring,
 			RiskLevel:     RiskRead,
 			ProjectScoped: true,
 			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
 				var in struct {
 					ServiceID string `json:"serviceId"`
+					Format    string `json:"format"`
 				}
 				if err := decodeArgs(raw, &in); err != nil {
 					return nil, err
@@ -654,6 +680,23 @@ func buildWorkloadActions(deps Deps) []Action {
 				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
 					return nil, err
 				}
+				if strings.EqualFold(strings.TrimSpace(in.Format), "file") {
+					rawFile := svc.EnvRaw
+					if rawFile == "" {
+						var b strings.Builder
+						for _, ev := range svc.EnvVars {
+							b.WriteString(ev.Key + "=" + ev.Value + "\n")
+						}
+						rawFile = b.String()
+					}
+					secretKeys := map[string]bool{}
+					for _, ev := range svc.EnvVars {
+						if ev.Secret {
+							secretKeys[ev.Key] = true
+						}
+					}
+					return map[string]any{"serviceId": svc.ID, "format": "file", "content": maskEnvFile(rawFile, secretKeys)}, nil
+				}
 				redacted := services.RedactEnvVars(svc.EnvVars)
 				return map[string]any{"serviceId": svc.ID, "envVars": redacted}, nil
 			},
@@ -663,7 +706,9 @@ func buildWorkloadActions(deps Deps) []Action {
 			Category:    "environment",
 			Description: "Upsert or remove environment variables on a service.",
 			InputSchema: objSchema(map[string]any{
-				"serviceId": strProp("Service ID"),
+				"serviceId":  strProp("Service ID"),
+				"rawContent": strProp("Full .env file text preserving comments/order (runtime extracts KEY=VALUE only)"),
+				"dryRun":     boolProp("Preview added/changed/removed keys without saving"),
 				"upsert": map[string]any{
 					"type":        "array",
 					"description": "Environment variables to add or update",
@@ -688,9 +733,11 @@ func buildWorkloadActions(deps Deps) []Action {
 			ProjectScoped: true,
 			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
 				var in struct {
-					ServiceID string            `json:"serviceId"`
-					Upsert    []workload.EnvVar `json:"upsert"`
-					Remove    []string          `json:"remove"`
+					ServiceID  string            `json:"serviceId"`
+					RawContent *string           `json:"rawContent"`
+					DryRun     bool              `json:"dryRun"`
+					Upsert     []workload.EnvVar `json:"upsert"`
+					Remove     []string          `json:"remove"`
 				}
 				if err := decodeArgs(raw, &in); err != nil {
 					return nil, err
@@ -702,37 +749,57 @@ func buildWorkloadActions(deps Deps) []Action {
 				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
 					return nil, err
 				}
-				removeSet := make(map[string]bool, len(in.Remove))
-				for _, k := range in.Remove {
-					removeSet[strings.TrimSpace(k)] = true
-				}
-				idx := make(map[string]int, len(svc.EnvVars))
-				merged := make([]workload.EnvVar, 0, len(svc.EnvVars)+len(in.Upsert))
-				for _, ev := range svc.EnvVars {
-					if removeSet[ev.Key] {
-						continue
+				oldVars := append([]workload.EnvVar(nil), svc.EnvVars...)
+				var merged []workload.EnvVar
+				newRaw := svc.EnvRaw
+				if in.RawContent != nil {
+					parsed, perr := parseEnvFile(*in.RawContent)
+					if perr != nil {
+						return nil, perr
 					}
-					idx[ev.Key] = len(merged)
-					merged = append(merged, ev)
-				}
-				for _, ev := range in.Upsert {
-					k := strings.TrimSpace(ev.Key)
-					if k == "" {
-						continue
+					merged = mergeEnvVarsWithSecretFlags(parsed, oldVars)
+					newRaw = *in.RawContent
+				} else {
+					removeSet := make(map[string]bool, len(in.Remove))
+					for _, k := range in.Remove {
+						removeSet[strings.TrimSpace(k)] = true
 					}
-					ev.Key = k
-					if pos, ok := idx[k]; ok {
-						merged[pos] = ev
-					} else {
-						idx[k] = len(merged)
+					idx := make(map[string]int, len(oldVars))
+					merged = make([]workload.EnvVar, 0, len(oldVars)+len(in.Upsert))
+					for _, ev := range oldVars {
+						if removeSet[ev.Key] {
+							continue
+						}
+						idx[ev.Key] = len(merged)
 						merged = append(merged, ev)
 					}
+					for _, ev := range in.Upsert {
+						k := strings.TrimSpace(ev.Key)
+						if k == "" {
+							continue
+						}
+						ev.Key = k
+						if pos, ok := idx[k]; ok {
+							merged[pos] = ev
+						} else {
+							idx[k] = len(merged)
+							merged = append(merged, ev)
+						}
+					}
+					if newRaw != "" {
+						newRaw = applyItemsToRawEnv(newRaw, in.Upsert, in.Remove)
+					}
+				}
+				diff := diffEnvVars(oldVars, merged)
+				if in.DryRun {
+					return map[string]any{"serviceId": svc.ID, "dryRun": true, "diff": diff}, nil
 				}
 				svc.EnvVars = merged
+				svc.EnvRaw = newRaw
 				if err := deps.Services.UpdateService(ctx, *svc); err != nil {
 					return nil, err
 				}
-				return map[string]any{"serviceId": svc.ID, "envVars": services.RedactEnvVars(svc.EnvVars)}, nil
+				return map[string]any{"serviceId": svc.ID, "envVars": services.RedactEnvVars(svc.EnvVars), "diff": diff}, nil
 			},
 		},
 		{

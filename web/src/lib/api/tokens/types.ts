@@ -18,10 +18,27 @@ export interface APIToken {
 	lastClient?: string;
 	lastTool?: string;
 	callCount: number;
+	enabledTools?: number;
+	totalTools?: number;
 	revokedAt?: string;
 	createdAt: string;
 	isExpired: boolean;
 	isRevoked: boolean;
+}
+
+export interface ToolCounts {
+	enabled: number;
+	total: number;
+}
+
+export interface ToolCountsResponse {
+	total: number;
+	presets: {
+		observer: ToolCounts;
+		operator: ToolCounts;
+		sysadmin: ToolCounts;
+		sysadminWithSecretReveal: ToolCounts;
+	};
 }
 
 export interface CreateAPITokenPayload {
@@ -52,6 +69,7 @@ export const TOKEN_PRESET_PERMISSIONS: Record<Exclude<TokenPreset, 'custom'>, Us
 		canDeployServices: false,
 		canDeleteServices: false,
 		canRevealSecrets: false,
+		canExecContainers: false,
 		canManageDomains: false,
 		canManageBackups: false,
 		canAccessRuntime: true,
@@ -66,6 +84,7 @@ export const TOKEN_PRESET_PERMISSIONS: Record<Exclude<TokenPreset, 'custom'>, Us
 		canDeployServices: true,
 		canDeleteServices: false,
 		canRevealSecrets: false,
+		canExecContainers: false,
 		canManageDomains: true,
 		canManageBackups: true,
 		canAccessRuntime: true,
@@ -80,6 +99,7 @@ export const TOKEN_PRESET_PERMISSIONS: Record<Exclude<TokenPreset, 'custom'>, Us
 		canDeployServices: true,
 		canDeleteServices: true,
 		canRevealSecrets: false, // Always OFF by default — requires explicit opt-in
+		canExecContainers: false, // Always OFF by default — requires explicit opt-in
 		canManageDomains: true,
 		canManageBackups: true,
 		canAccessRuntime: true,
@@ -148,6 +168,12 @@ export const TOKEN_PERMISSION_OPTIONS: PermissionOption[] = [
 		key: 'canRevealSecrets',
 		label: 'Reveal Secret Values',
 		hint: 'Decrypt and return secret environment variables (disabled by default)',
+		sensitive: true
+	},
+	{
+		key: 'canExecContainers',
+		label: 'Execute in Containers',
+		hint: 'Run non-interactive commands inside GOPOD-managed workload containers with bounded output and audit logging (disabled by default)',
 		sensitive: true
 	}
 ];

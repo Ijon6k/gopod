@@ -25,7 +25,8 @@ Authorization: Bearer gp_...
 ```
 
 - **Dynamic Tool Filtering**: `tools/list` only returns tools permitted by the active token. An `Observer` token never sees mutating or destructive tools, and `env_reveal` is hidden unless `canRevealSecrets` is checked.
-- **No Arbitrary Shell Tool**: there is no `exec_bash` or arbitrary host shell tool.
+- **No Arbitrary Shell Tool**: there is no `exec_bash` or arbitrary host shell tool. Controlled container command execution is available only through `container_exec`, gated by the opt-in `canExecContainers` permission (OFF by default for every preset, admin accounts, and sysadmin tokens).
+- **Container Exec Security Model**: `container_exec` accepts an `argv` array (never a shell string), runs non-interactively with a 15–30 second timeout, enforces project scope, rejects control-plane (`gopod`, `gopod-caddy`, `gopod-infra`, `gopod-server`) and unlabeled containers, caps stdout/stderr at 24 KB per stream, redacts secret values from the command/output, and records a full audit entry with container, exit code, redacted command, and caller IP.
 - **Client Tracking**: `clientInfo.name` and `clientInfo.version` from the MCP `initialize` handshake are stored on the token so you can see which IDE or AI assistant is connected.
 - **Rate Limiting**: per-token request throttling protects the control plane.
 
@@ -82,16 +83,22 @@ Authorization: Bearer gp_...
 - Plain HTTP is permitted for `localhost` and trusted private LAN testing.
 - For any remote VPS or untrusted network, always front GOPOD with **HTTPS** (Caddy automatic TLS, Cloudflare Tunnel, or Tailscale) so `Authorization: Bearer gp_...` headers are encrypted in transit.
 
-### Available MCP Tools (38 Total)
+### Available MCP Tools (41 Total)
 
-Sysadmin tokens expose **37** tools by default (`env_reveal` stays hidden unless `canRevealSecrets` is explicitly enabled):
+Tool counts are computed dynamically from the action registry and exposed by `GET /api/auth/tool-counts` (session-auth only) for the settings UI. Sysadmin tokens expose **39** tools by default: `env_reveal` stays hidden unless `canRevealSecrets` is explicitly enabled, and `container_exec` stays hidden unless `canExecContainers` is explicitly enabled in Custom permissions. Observer preset exposes 16 read-only tools; Operator preset exposes 28 tools.
 
 - **Projects (4)**: `projects_list`, `projects_get`, `projects_create`, `projects_delete`
-- **Services & Deployments (9)**: `services_list`, `services_get`, `services_create`, `services_update`, `services_delete`, `services_lifecycle`, `deployments_list`, `deployment_logs`, `service_logs`
+- **Services & Deployments (10)**: `services_list`, `services_get`, `services_create`, `services_update`, `services_delete`, `services_lifecycle`, `deployments_list`, `deployment_logs`, `service_logs`, `service_diagnose`
+  - `services_get` / `services_update` include webhook status and `webhookUrl` metadata plus the `autoDeploy` toggle.
+  - `services_lifecycle(action="deploy")` accepts an optional `ref` branch/tag/commit override for Git-backed services.
+  - `service_diagnose` is read-only and returns status, latest deployment error and log tail, brief container logs, domain/DNS status, and `gopod-net` connectivity.
 - **Environment & Secrets (3)**: `env_list`, `env_set`, `env_reveal` (requires `canRevealSecrets`)
+  - `env_list(format="file")` returns the full `.env` content with comments, blank lines, and ordering preserved while masking secret values as `••••••`.
+  - `env_set(rawContent, dryRun)` stores raw `.env` text (runtime still extracts `KEY=VALUE` pairs, validates malformed lines, and marks secret-looking keys). `dryRun: true` returns the added/changed/removed key diff without saving. Deploys validate Compose `${VAR:?...}` requirements before rollout.
 - **Quadlet & Pods (4)**: `quadlet_preview_validate`, `quadlet_lifecycle`, `quadlet_unit_edit`, `pod_membership`
 - **Domains & Ingress (5)**: `domains_list`, `domains_upsert`, `domains_delete`, `domains_revalidate_dns`, `caddy_config`
-- **Runtime & Monitoring (3)**: `runtime_inventory`, `runtime_action`, `monitoring_summary`
+- **Runtime & Monitoring (4)**: `runtime_inventory`, `runtime_action`, `monitoring_summary`, `container_exec` (requires explicit `canExecContainers`)
+- **Notifications (1)**: `notifications_manage` (`list` channels or `test` a channel; requires `canManageBackups`, blocked for project-scoped tokens)
 - **Backups, DR & Storage (7)**: `backups_manage`, `backup_verify`, `backup_destinations`, `backup_schedules`, `db_backup_restore`, `storage_gc`, `system_health`
 - **Repository Source (1)**: `repo_read` (read-only GitHub App file/tree/repos/branches access)
 - **Credentials & Audit (2)**: `credentials_list`, `audit_query` (supports action/actor/status/time filters and offset pagination)

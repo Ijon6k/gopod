@@ -1,0 +1,1 @@
+ALTER TABLE services ADD COLUMN env_raw TEXT NOT NULL DEFAULT '';

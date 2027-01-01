@@ -5,6 +5,7 @@ export interface UserPermissions {
 	canDeployServices: boolean;
 	canDeleteServices: boolean;
 	canRevealSecrets: boolean;
+	canExecContainers: boolean;
 	canManageDomains: boolean;
 	canManageBackups: boolean;
 	canAccessRuntime: boolean;

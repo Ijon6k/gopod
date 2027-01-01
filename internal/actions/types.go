@@ -14,6 +14,7 @@ import (
 	"github.com/ijon6k/gopod/internal/credentials"
 	"github.com/ijon6k/gopod/internal/githubapp"
 	"github.com/ijon6k/gopod/internal/ingress"
+	"github.com/ijon6k/gopod/internal/notifications"
 	"github.com/ijon6k/gopod/internal/projects"
 	"github.com/ijon6k/gopod/internal/runtime"
 	"github.com/ijon6k/gopod/internal/services"
@@ -157,18 +158,19 @@ type Action struct {
 
 // Deps supplies domain services reused by the action registry.
 type Deps struct {
-	Projects    *projects.Service
-	Services    *services.WorkloadService
-	Ingress     *ingress.Service
-	Runtime     *runtime.Service
-	Storage     *storage.Service
-	Credentials *credentials.Service
-	GitHubApps  *githubapp.Service
-	Audit       *audit.Service
-	Activity    *activity.Store
-	Auth        *auth.Service
-	Access      *auth.AccessChecker
-	Version     string
+	Projects      *projects.Service
+	Services      *services.WorkloadService
+	Ingress       *ingress.Service
+	Runtime       *runtime.Service
+	Storage       *storage.Service
+	Credentials   *credentials.Service
+	GitHubApps    *githubapp.Service
+	Notifications *notifications.Service
+	Audit         *audit.Service
+	Activity      *activity.Store
+	Auth          *auth.Service
+	Access        *auth.AccessChecker
+	Version       string
 }
 
 // Registry owns the single catalog of GOPOD actions.
@@ -178,7 +180,7 @@ type Registry struct {
 	byName  map[string]Action
 }
 
-// NewRegistry builds and registers all 31 structured GOPOD actions.
+// NewRegistry builds and registers all 41 structured GOPOD actions.
 func NewRegistry(deps Deps) *Registry {
 	r := &Registry{
 		deps:   deps,
@@ -190,12 +192,34 @@ func NewRegistry(deps Deps) *Registry {
 	for _, a := range buildPlatformActions(deps) {
 		r.register(a)
 	}
+	for _, a := range buildOpsActions(deps) {
+		r.register(a)
+	}
 	return r
 }
 
 func (r *Registry) register(a Action) {
 	r.actions = append(r.actions, a)
 	r.byName[a.Name] = a
+}
+
+// TotalCount returns the number of registered actions.
+func (r *Registry) TotalCount() int { return len(r.actions) }
+
+// EnabledCount returns how many actions are allowed by permissions p.
+func (r *Registry) EnabledCount(p auth.UserPermissions) int {
+	n := 0
+	for _, a := range r.actions {
+		if p.Has(a.Permission) {
+			n++
+		}
+	}
+	return n
+}
+
+// CountsForPermissions returns enabled and total action counts.
+func (r *Registry) CountsForPermissions(p auth.UserPermissions) (enabled, total int) {
+	return r.EnabledCount(p), r.TotalCount()
 }
 
 // All returns every registered action in stable order.

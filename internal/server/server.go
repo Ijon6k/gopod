@@ -361,18 +361,22 @@ func NewServer(cfg Config) (http.Handler, error) {
 
 	// ── Unified Action Registry & Streamable HTTP MCP Server ──
 	actionRegistry := actions.NewRegistry(actions.Deps{
-		Projects:    projectService,
-		Services:    workloadService,
-		Ingress:     ingressService,
-		Runtime:     runtimeService,
-		Storage:     storageService,
-		Credentials: credentialsService,
-		GitHubApps:  githubAppService,
-		Audit:       auditService,
-		Activity:    activityStore,
-		Auth:        authService,
-		Access:      accessChecker,
-		Version:     updater.Version,
+		Projects:      projectService,
+		Services:      workloadService,
+		Ingress:       ingressService,
+		Runtime:       runtimeService,
+		Storage:       storageService,
+		Credentials:   credentialsService,
+		GitHubApps:    githubAppService,
+		Notifications: notifService,
+		Audit:         auditService,
+		Activity:      activityStore,
+		Auth:          authService,
+		Access:        accessChecker,
+		Version:       updater.Version,
+	})
+	authService.SetToolCounter(func(p auth.UserPermissions) (int, int) {
+		return actionRegistry.CountsForPermissions(p)
 	})
 	actionsHandler := actions.NewHandler(actionRegistry, authMiddleware)
 	actionsHandler.RegisterRoutes(mux)

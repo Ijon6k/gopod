@@ -3,6 +3,7 @@ import type {
 	APIToken,
 	CreateAPITokenPayload,
 	CreateAPITokenResponse,
+	ToolCountsResponse,
 	UpdateAPITokenPayload
 } from './types';
 
@@ -10,6 +11,11 @@ export const tokensApi = {
 	async list(): Promise<APIToken[]> {
 		const res = await apiClient.get<{ tokens: APIToken[] }>('/auth/tokens');
 		return res.data.tokens ?? [];
+	},
+
+	async toolCounts(): Promise<ToolCountsResponse> {
+		const res = await apiClient.get<ToolCountsResponse>('/auth/tool-counts');
+		return res.data;
 	},
 
 	async create(payload: CreateAPITokenPayload): Promise<CreateAPITokenResponse> {

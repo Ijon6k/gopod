@@ -73,12 +73,15 @@ type Service struct {
 	Command       string                 `json:"command,omitempty"`
 	Entrypoint    string                 `json:"entrypoint,omitempty"`
 	EnvVars       []EnvVar               `json:"envVars"`
+	EnvRaw        string                 `json:"-"`
 	Advanced      *ServiceAdvancedConfig `json:"advanced,omitempty"`
 	CreatedAt     time.Time              `json:"createdAt"`
 	// HasWebhook reports whether a webhook token exists for this service.
 	// The token itself is never serialized (json:"-") and is only handed out
 	// by the explicit reveal/rotate endpoints.
 	HasWebhook bool `json:"hasWebhook,omitempty"`
+	// WebhookURL is populated only by services_get for operational automation.
+	WebhookURL string `json:"webhookUrl,omitempty"`
 	// HasWebhookSecret reports whether a provider signature secret is stored.
 	HasWebhookSecret bool `json:"hasWebhookSecret,omitempty"`
 	// WebhookSecretError is set when a stored signature secret cannot be

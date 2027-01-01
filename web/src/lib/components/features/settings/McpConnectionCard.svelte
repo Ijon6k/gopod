@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { Warning, PlugsConnected } from 'phosphor-svelte';
+	import { tokensApi, type ToolCountsResponse } from '$lib/api/tokens';
 	import { Badge, Banner, CopyButton, SectionCard } from '$lib/components/ui';
 
 	interface Props {
@@ -9,6 +11,16 @@
 	let { origin }: Props = $props();
 
 	let mcpClientTab = $state<'claude' | 'cursor' | 'antigravity'>('claude');
+	let toolCounts = $state<ToolCountsResponse | null>(null);
+
+	onMount(() => {
+		tokensApi
+			.toolCounts()
+			.then((counts) => (toolCounts = counts))
+			.catch(() => {
+				// Counts are cosmetic; keep the card usable if the endpoint is unavailable.
+			});
+	});
 
 	const mcpEndpoint = $derived(`${origin}/api/mcp`);
 	const isInsecureRemoteHttp = $derived.by(() => {
@@ -70,23 +82,32 @@
 		);
 	});
 
-	const presetSummary = [
-		{
-			preset: 'Observer',
-			count: '15 read-only tools',
-			desc: 'List projects, services, deployments, domains, runtime inventory, redacted logs, metrics, credentials metadata, and audit logs.'
-		},
-		{
-			preset: 'Operator',
-			count: '26 tools',
-			desc: 'Observer plus deploy/start/stop/restart/rollback, env updates, quadlet/pod lifecycle, domain routing, runtime control, backups, and GC. No project/service delete or secret reveal.'
-		},
-		{
-			preset: 'Sysadmin',
-			count: '30 tools (31 with Secret Reveal)',
-			desc: 'Full management including project/service creation and deletion. Secret reveal stays OFF by default until checked explicitly.'
-		}
-	];
+	const presetSummary = $derived.by(() => {
+		const obs = toolCounts?.presets.observer;
+		const op = toolCounts?.presets.operator;
+		const sys = toolCounts?.presets.sysadmin;
+		const reveal = toolCounts?.presets.sysadminWithSecretReveal;
+		const reloading = 'Loading tools…';
+		return [
+			{
+				preset: 'Observer',
+				count: obs ? `${obs.enabled} read-only tools` : reloading,
+				desc: 'List projects, services, deployments, domains, runtime inventory, redacted logs, metrics, credentials metadata, audit logs, and service diagnostics.'
+			},
+			{
+				preset: 'Operator',
+				count: op ? `${op.enabled} tools` : reloading,
+				desc: 'Observer plus deploy/start/stop/restart/rollback, env updates, quadlet/pod lifecycle, domain routing, runtime control, backups, notification tests, and GC. No project/service delete, secret reveal, or container exec.'
+			},
+			{
+				preset: 'Sysadmin',
+				count: sys
+					? `${sys.enabled} tools${reveal && reveal.enabled > sys.enabled ? ` (${reveal.enabled} with Secret Reveal)` : ''}`
+					: reloading,
+				desc: `Full management including project/service creation and deletion. Secret reveal and container exec stay OFF by default until enabled explicitly in Custom permissions.`
+			}
+		];
+	});
 </script>
 
 <SectionCard

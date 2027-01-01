@@ -22,6 +22,7 @@
 		CircleNotch
 	} from 'phosphor-svelte';
 	import { formatBytes } from '$lib/utils/format';
+	import { isActive, isStopped, managedContainers } from './processManagerHelpers';
 	import {
 		clampReclaimable,
 		clampStorageSize,
@@ -112,8 +113,9 @@
 		}
 	}
 
-	let runningContainers = $derived(containers.filter((c) => c.status === 'running').length);
-	let stoppedContainers = $derived(containers.filter((c) => c.status !== 'running').length);
+	let workloads = $derived(managedContainers(containers));
+	let runningContainers = $derived(workloads.filter(isActive).length);
+	let stoppedContainers = $derived(workloads.filter(isStopped).length);
 
 	let imageUsage = $derived(dfData.find((d) => d.type?.toLowerCase().includes('image')));
 	let volumeUsage = $derived(dfData.find((d) => d.type?.toLowerCase().includes('volume')));
@@ -393,7 +395,7 @@
 		/>
 
 		<!-- Visualization Body -->
-		<div class="p-6">
+		<div class="p-4 sm:p-6">
 			{#if chartMode === 'donut'}
 				<StorageDonutView
 					{storageCategories}

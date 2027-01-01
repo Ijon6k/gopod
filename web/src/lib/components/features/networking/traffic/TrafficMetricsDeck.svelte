@@ -15,7 +15,7 @@
 	let { total, successRate, s2xx, s3xx, s4xx, s5xx, avgDuration, timeRange }: Props = $props();
 </script>
 
-<div class="grid grid-cols-2 gap-4 md:grid-cols-4">
+<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
 	<!-- Total Requests -->
 	<LayerCard class="flex flex-col gap-1.5 p-4">
 		<div class="flex items-center justify-between">
@@ -48,9 +48,11 @@
 
 	<!-- Client & Server Errors -->
 	<LayerCard class="flex flex-col gap-1.5 p-4">
-		<div class="flex items-center justify-between">
-			<span class="text-xs font-medium text-[var(--text-tertiary)]">Client and server errors</span>
-			<div class="flex items-center gap-1">
+		<div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+			<span class="min-w-0 text-xs font-medium text-[var(--text-tertiary)]">
+				Client and server errors
+			</span>
+			<div class="flex flex-wrap items-center gap-1">
 				<Badge variant="warning" class="font-mono text-[10px]">
 					{s4xx} (4xx)
 				</Badge>
@@ -73,8 +75,10 @@
 
 	<!-- Average Latency -->
 	<LayerCard class="flex flex-col gap-1.5 p-4">
-		<div class="flex items-center justify-between">
-			<span class="text-xs font-medium text-[var(--text-tertiary)]">Average response latency</span>
+		<div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+			<span class="min-w-0 text-xs font-medium text-[var(--text-tertiary)]">
+				Average response latency
+			</span>
 			<Badge variant="neutral" class="font-mono text-[11px]">rtt</Badge>
 		</div>
 		<div class="flex items-baseline gap-1.5">

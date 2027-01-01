@@ -353,8 +353,8 @@
 
 		<!-- Row 2: Search & Level Filter on left, Display Toggles on right -->
 		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-				<div class="w-full max-w-[260px] min-w-[160px] sm:w-60">
+			<div class="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-1">
+				<div class="w-full min-w-0 sm:w-60 sm:max-w-[260px]">
 					<SearchInput bind:value={searchQuery} placeholder="Filter output…" />
 				</div>
 
@@ -378,7 +378,7 @@
 			</div>
 
 			<!-- Display Options -->
-			<div class="flex shrink-0 items-center gap-1.5">
+			<div class="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
 				{#if logSource === 'container'}
 					<button
 						type="button"

@@ -36,9 +36,9 @@
 </script>
 
 <LayerCard class={cn('px-5 py-4', className)}>
-	<div class="flex flex-wrap items-center gap-x-8 gap-y-4">
+	<div class="flex min-w-0 flex-wrap items-center gap-x-8 gap-y-4">
 		<!-- Identity cluster: what machine, what engine, how it runs -->
-		<div class="min-w-[230px] flex-1">
+		<div class="min-w-0 flex-1 basis-full sm:basis-[230px]">
 			<div class="flex items-center gap-2.5">
 				<h2 class="m-0 text-base font-semibold text-[var(--text-primary)]">{server.hostname}</h2>
 				<StatusBadge status={server.status} size="sm" />
@@ -60,7 +60,9 @@
 
 		<!-- Vitals: instrument rows — hero value, thin load-toned track. Every
 		     number here flows from the 2s live stream, nothing sampled once. -->
-		<div class="grid min-w-[360px] flex-[2] grid-cols-3 gap-x-6 gap-y-3 max-sm:grid-cols-1">
+		<div
+			class="grid min-w-0 flex-[2] basis-full grid-cols-1 gap-x-6 gap-y-3 sm:basis-[360px] sm:grid-cols-3"
+		>
 			<Meter
 				label="CPU"
 				value={server.cpuUsage}

@@ -23,7 +23,7 @@
 		ArrowsOutSimple,
 		ArrowsInSimple
 	} from 'phosphor-svelte';
-	import { isStopped, buildProjectTree } from './processManagerHelpers';
+	import { isStopped, managedContainers, buildProjectTree } from './processManagerHelpers';
 	import ProcessContainerRow from './ProcessContainerRow.svelte';
 
 	interface Props {
@@ -61,8 +61,9 @@
 		}
 	}
 
+	let workloads = $derived(managedContainers(dataStore.containers));
 	let systemContainers = $derived(
-		dataStore.containers.filter(
+		workloads.filter(
 			(c) =>
 				c.projectId === 'system' ||
 				c.name.includes('gopod') ||
@@ -71,7 +72,7 @@
 		)
 	);
 
-	let allContainers = $derived(viewMode === 'system' ? systemContainers : dataStore.containers);
+	let allContainers = $derived(viewMode === 'system' ? systemContainers : workloads);
 	let stoppedContainers = $derived(allContainers.filter(isStopped));
 
 	let filteredContainers = $derived.by(() => {
@@ -163,7 +164,7 @@
 						title="Flat container process list"
 					>
 						<List size={13} />
-						<span>Flat ({dataStore.containers.length})</span>
+						<span>Flat ({workloads.length})</span>
 					</button>
 				</div>
 

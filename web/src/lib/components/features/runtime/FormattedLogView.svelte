@@ -95,37 +95,41 @@
 		<div class="flex flex-col {wrapLines ? '' : 'min-w-max'}">
 			{#each entries as log (log.id)}
 				<div
-					class="group flex items-baseline gap-2.5 rounded-[var(--radius-sm)] px-2 py-[3px] transition-colors {rowAccentClass(
+					class="group flex flex-col gap-1 rounded-[var(--radius-sm)] px-2 py-[3px] transition-colors md:flex-row md:items-baseline md:gap-2.5 {rowAccentClass(
 						log.level
 					)}"
 				>
-					{#if log.time}
-						<span
-							class="w-[82px] shrink-0 font-mono text-[11px] whitespace-nowrap text-[var(--text-tertiary)] tabular-nums select-none"
-						>
-							{log.time}
-						</span>
-					{/if}
+					<!-- On narrow screens metadata sits above the message so wrapped log
+					     text keeps the full row width instead of collapsing to one char. -->
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1 md:contents">
+						{#if log.time}
+							<span
+								class="w-[82px] shrink-0 font-mono text-[11px] whitespace-nowrap text-[var(--text-tertiary)] tabular-nums select-none"
+							>
+								{log.time}
+							</span>
+						{/if}
 
-					{#if showContainer}
-						<span
-							class="max-w-[130px] shrink-0 truncate text-[11px] font-medium text-[var(--accent-text)] select-none"
-							title={log.container}
-						>
-							[{log.container}]
-						</span>
-					{/if}
+						{#if showContainer}
+							<span
+								class="max-w-[130px] shrink-0 truncate text-[11px] font-medium text-[var(--accent-text)] select-none"
+								title={log.container}
+							>
+								[{log.container}]
+							</span>
+						{/if}
 
-					<span
-						class="inline-flex min-w-[44px] shrink-0 items-center justify-center rounded border px-1 py-0 text-[10px] font-semibold uppercase select-none {levelBadgeClass(
-							log.level
-						)}"
-					>
-						{log.level}
-					</span>
+						<span
+							class="inline-flex min-w-[44px] shrink-0 items-center justify-center rounded border px-1 py-0 text-[10px] font-semibold uppercase select-none {levelBadgeClass(
+								log.level
+							)}"
+						>
+							{log.level}
+						</span>
+					</div>
 
 					<div
-						class="min-w-0 flex-1 {wrapLines
+						class="w-full min-w-0 flex-1 {wrapLines
 							? 'break-words whitespace-pre-wrap'
 							: 'whitespace-pre'}"
 					>

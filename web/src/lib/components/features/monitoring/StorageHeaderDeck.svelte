@@ -30,9 +30,9 @@
 </script>
 
 <div
-	class="flex flex-col justify-between gap-4 border-b border-[var(--border)] p-5 sm:flex-row sm:items-center"
+	class="flex min-w-0 flex-col justify-between gap-4 border-b border-[var(--border)] p-4 sm:flex-row sm:flex-wrap sm:items-center sm:p-5"
 >
-	<div class="flex flex-col gap-1">
+	<div class="flex min-w-0 flex-col gap-1">
 		<div class="flex flex-wrap items-center gap-2.5">
 			<h3 class="text-sm font-semibold text-[var(--text-primary)]">Storage allocation</h3>
 			<span
@@ -41,14 +41,15 @@
 				{totalReclaimableDisplay} reclaimable
 			</span>
 		</div>
-		<p class="text-xs text-[var(--text-tertiary)]">
+		<p class="min-w-0 text-xs break-words text-[var(--text-tertiary)]">
 			<strong class="font-mono text-[var(--text-secondary)]">{totalPodmanDisplay}</strong>
 			allocated in
-			<code class="font-mono text-[11px]">~/.local/share/containers/storage</code> (driver: overlay).
+			<code class="font-mono text-[11px] break-all">~/.local/share/containers/storage</code> (driver:
+			overlay).
 		</p>
 	</div>
 
-	<div class="flex flex-wrap items-center gap-2">
+	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		<!-- Donut / Bar Visualization Switcher -->
 		<div
 			class="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-0.5"

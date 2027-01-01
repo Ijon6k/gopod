@@ -51,6 +51,44 @@ func resolveGitRepoAndBranch(s Service) (string, string, error) {
 	return repoUrl, branch, nil
 }
 
+// readGitCommitMetadata reads HEAD hash/message from an existing checkout.
+func readGitCommitMetadata(dir string) (commitHash, commitMsg string) {
+	if strings.TrimSpace(dir) == "" {
+		return "", ""
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return "", ""
+	}
+	if out, err := exec.Command("git", "-C", dir, "rev-parse", "--short", "HEAD").Output(); err == nil {
+		commitHash = strings.TrimSpace(string(out))
+	}
+	if out, err := exec.Command("git", "-C", dir, "log", "-1", "--pretty=%s").Output(); err == nil {
+		commitMsg = strings.TrimSpace(string(out))
+	}
+	return commitHash, commitMsg
+}
+
+// quadletGitMetadata resolves commit metadata from the synced Git workspace
+// when a Quadlet service is backed by a Git repository or a promoted Compose stack.
+func (d *Deployer) quadletGitMetadata(s Service) (commitHash, commitMsg string) {
+	if strings.TrimSpace(s.GitRepo) == "" && strings.TrimSpace(s.GithubAppID) == "" &&
+		s.SourceType != "git" && s.SourceType != "github" && s.Source != "git" &&
+		!isGitSource(s) && !isGitCompose(s) {
+		return "", ""
+	}
+	projectName := s.ID
+	if projectName == "" {
+		projectName = GenerateContainerName(s.ProjectID, s.Name)
+	}
+	workspace := filepath.Join(d.dataDir, "compose", s.ProjectID, projectName, "code")
+	if hash, msg := readGitCommitMetadata(workspace); hash != "" || msg != "" {
+		return hash, msg
+	}
+	// Fall back to a worked checkout if one exists at the legacy project path.
+	legacy := filepath.Join(d.dataDir, "compose", s.ProjectID, s.Name, "code")
+	return readGitCommitMetadata(legacy)
+}
+
 // cloneRepoToDir performs a shallow, authenticated clone (GitHub App installation
 // token, HTTPS credential via GIT_ASKPASS, or SSH key) into targetDir while keeping
 // credentials isolated in secretsDir and redacting secrets from logs.

@@ -4,6 +4,7 @@
 	import { Switch, Chart } from '$lib/components/ui';
 	import { LayerCard } from 'kumo-svelte';
 	import { Pulse } from 'phosphor-svelte';
+	import { onMount } from 'svelte';
 
 	export interface BucketInfo {
 		index: number;
@@ -41,6 +42,24 @@
 	}: Props = $props();
 
 	let isDark = $derived(uiStore.theme === 'dark');
+	let isNarrow = $state(false);
+	let chartHeight = $derived(isNarrow ? 360 : 460);
+	const legendItems = [
+		{ label: '2xx Success', color: '#10b981' },
+		{ label: '3xx Redirect', color: '#3b82f6' },
+		{ label: '4xx Client Err', color: '#f59e0b' },
+		{ label: '5xx Server Err', color: '#ef4444' },
+		{ label: 'Latency', color: '#8b5cf6' }
+	];
+
+	onMount(() => {
+		const mq = window.matchMedia('(max-width: 639px)');
+		const update = () => (isNarrow = mq.matches);
+		update();
+		mq.addEventListener('change', update);
+		return () => mq.removeEventListener('change', update);
+	});
+
 	let chartTheme = $derived({
 		textColor: isDark ? '#a1a1aa' : '#52525b',
 		titleColor: isDark ? '#f4f4f5' : '#18181b',
@@ -121,23 +140,11 @@
 					return `<div style="min-width:160px;padding:2px 0;">${title}${summary}${rows || `<div style="color:${subColor};font-style:italic;">No traffic in bucket</div>`}${latencyRow}</div>`;
 				}
 			},
-			legend: {
-				data: ['2xx Success', '3xx Redirect', '4xx Client Err', '5xx Server Err', 'Latency'],
-				textStyle: {
-					color: chartTheme.textColor,
-					fontSize: 11
-				},
-				icon: 'roundRect',
-				itemWidth: 10,
-				itemHeight: 10,
-				top: 4,
-				left: 'center'
-			},
 			grid: {
-				top: 48,
-				left: 20,
-				right: 28,
-				bottom: 16,
+				top: 16,
+				left: 12,
+				right: 20,
+				bottom: 12,
 				containLabel: true
 			},
 			xAxis: [
@@ -177,7 +184,7 @@
 						color: chartTheme.titleColor,
 						fontSize: 11,
 						align: 'left' as const,
-						padding: [0, 0, 8, -10]
+						padding: [0, 0, 8, -4]
 					}
 				},
 				{
@@ -275,7 +282,7 @@
 	});
 </script>
 
-<LayerCard class="flex min-h-[460px] flex-col gap-4 p-5">
+<LayerCard class="flex min-h-0 flex-col gap-4 p-4 sm:p-5">
 	<!-- Chart Header -->
 	<div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
 		<div class="flex flex-col gap-0.5">
@@ -352,13 +359,25 @@
 		</div>
 	</div>
 
-	<!-- Native ECharts Container (Generous 460px Height) -->
-	<div class="relative h-[460px] min-h-[460px] w-full">
+	<!-- Legend lives above the canvas so it never collides with Y-axis labels. -->
+	<ul
+		class="m-0 flex list-none flex-wrap items-center gap-x-3 gap-y-1.5 p-0 text-[11px] text-[var(--text-secondary)]"
+	>
+		{#each legendItems as item}
+			<li class="inline-flex items-center gap-1.5 whitespace-nowrap">
+				<span class="size-2.5 shrink-0 rounded-sm" style="background-color: {item.color};"></span>
+				<span>{item.label}</span>
+			</li>
+		{/each}
+	</ul>
+
+	<!-- Native ECharts Container (responsive height) -->
+	<div class="relative w-full" style="height: {chartHeight}px;">
 		<Chart
 			{echarts}
 			options={echartOptions}
 			isDarkMode={isDark}
-			height={460}
+			height={chartHeight}
 			optionUpdateBehavior={{ notMerge: true }}
 			class="h-full w-full"
 		/>
@@ -368,7 +387,7 @@
 	<div
 		class="flex flex-col justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-tertiary)] sm:flex-row sm:items-center"
 	>
-		<div class="flex items-center gap-4 font-mono text-[11px]">
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
 			<span>
 				Window: <strong>
 					{timeRange === '1h'
@@ -382,7 +401,7 @@
 			<span>Total in window: <strong>{stats.total} reqs</strong></span>
 		</div>
 
-		<div class="flex items-center gap-4 font-mono text-[11px]">
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px]">
 			<span>Avg latency: <strong class="text-[var(--accent)]">{stats.avgDuration} ms</strong></span>
 			<span>
 				Success rate: <strong class="text-[var(--status-green)]">{stats.successRate}%</strong>

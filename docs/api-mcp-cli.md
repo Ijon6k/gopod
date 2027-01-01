@@ -83,12 +83,12 @@ Authorization: Bearer gp_...
 - Plain HTTP is permitted for `localhost` and trusted private LAN testing.
 - For any remote VPS or untrusted network, always front GOPOD with **HTTPS** (Caddy automatic TLS, Cloudflare Tunnel, or Tailscale) so `Authorization: Bearer gp_...` headers are encrypted in transit.
 
-### Available MCP Tools (41 Total)
+### Available MCP Tools (44 Total)
 
-Tool counts are computed dynamically from the action registry and exposed by `GET /api/auth/tool-counts` (session-auth only) for the settings UI. Sysadmin tokens expose **39** tools by default: `env_reveal` stays hidden unless `canRevealSecrets` is explicitly enabled, and `container_exec` stays hidden unless `canExecContainers` is explicitly enabled in Custom permissions. Observer preset exposes 16 read-only tools; Operator preset exposes 28 tools.
+Tool counts are computed dynamically from the action registry and exposed by `GET /api/auth/tool-counts` (session-auth only) for the settings UI. Sysadmin tokens expose **42** tools by default: `env_reveal` stays hidden unless `canRevealSecrets` is explicitly enabled, and `container_exec` stays hidden unless `canExecContainers` is explicitly enabled in Custom permissions. Observer preset exposes 17 read-only tools; Operator preset exposes 30 tools.
 
-- **Projects (4)**: `projects_list`, `projects_get`, `projects_create`, `projects_delete`
-- **Services & Deployments (10)**: `services_list`, `services_get`, `services_create`, `services_update`, `services_delete`, `services_lifecycle`, `deployments_list`, `deployment_logs`, `service_logs`, `service_diagnose`
+- **Projects (5)**: `projects_list`, `projects_get`, `projects_create`, `projects_update`, `projects_delete`
+- **Services & Deployments (11)**: `services_list`, `services_get`, `services_create`, `services_update`, `services_delete`, `services_lifecycle`, `deployments_list`, `deployment_logs`, `service_logs`, `service_diagnose`, `service_validate`
   - `services_get` / `services_update` include webhook status and `webhookUrl` metadata plus the `autoDeploy` toggle.
   - `services_lifecycle(action="deploy")` accepts an optional `ref` branch/tag/commit override for Git-backed services.
   - `service_diagnose` is read-only and returns status, latest deployment error and log tail, brief container logs, domain/DNS status, and `gopod-net` connectivity.
@@ -101,7 +101,7 @@ Tool counts are computed dynamically from the action registry and exposed by `GE
 - **Notifications (1)**: `notifications_manage` (`list` channels or `test` a channel; requires `canManageBackups`, blocked for project-scoped tokens)
 - **Backups, DR & Storage (7)**: `backups_manage`, `backup_verify`, `backup_destinations`, `backup_schedules`, `db_backup_restore`, `storage_gc`, `system_health`
 - **Repository Source (1)**: `repo_read` (read-only GitHub App file/tree/repos/branches access)
-- **Credentials & Audit (2)**: `credentials_list`, `audit_query` (supports action/actor/status/time filters and offset pagination)
+- **Credentials & Audit (3)**: `credentials_list`, `credentials_manage`, `audit_query` (supports action/actor/status/time filters and offset pagination)
 
 ## 3. Single-Binary CLI (`gopod`)
 

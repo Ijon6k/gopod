@@ -1,7 +1,7 @@
 import { load } from 'js-yaml';
 import type { VolumeRow } from './advanced-validation';
 
-export type VolumeSourceKind = 'named' | 'workspace' | 'host-bind' | 'restricted';
+export type VolumeSourceKind = 'named' | 'workspace' | 'host-bind' | 'socket' | 'restricted';
 
 export interface VolumeSourceClassification {
 	source: string;
@@ -12,6 +12,7 @@ export interface VolumeSourceClassification {
 export interface VolumeHintsSummary {
 	hostBindPaths: string[];
 	restrictedPaths: string[];
+	socketPaths: string[];
 }
 
 const RESTRICTED_PREFIXES = ['/proc', '/sys', '/dev', '/boot', '/run', '/var/run', '/etc', '/root'];
@@ -53,23 +54,24 @@ export function classifyVolumeSource(rawSource: string): VolumeSourceClassificat
 		};
 	}
 
+	const base = normalized.split('/').pop()?.toLowerCase() || '';
+	for (const sock of RESTRICTED_SOCKETS) {
+		if (base === sock || base.endsWith(`.${sock}`)) {
+			return {
+				source: src,
+				kind: 'socket',
+				reason:
+					'Runtime socket mount grants access to the host container engine; prefer a read-only filtered socket proxy for untrusted workloads.'
+			};
+		}
+	}
+
 	for (const prefix of RESTRICTED_PREFIXES) {
 		if (normalized === prefix || normalized.startsWith(`${prefix}/`)) {
 			return {
 				source: src,
 				kind: 'restricted',
 				reason: `System path (${prefix}) is restricted for host security.`
-			};
-		}
-	}
-
-	const base = normalized.split('/').pop()?.toLowerCase() || '';
-	for (const sock of RESTRICTED_SOCKETS) {
-		if (base === sock || base.endsWith(`.${sock}`)) {
-			return {
-				source: src,
-				kind: 'restricted',
-				reason: 'Mounting container runtime sockets is blocked for host security.'
 			};
 		}
 	}
@@ -128,8 +130,10 @@ function extractComposeVolumeSources(yamlStr: string): string[] {
 function summarizeSources(sources: string[]): VolumeHintsSummary {
 	const hostBindPaths: string[] = [];
 	const restrictedPaths: string[] = [];
+	const socketPaths: string[] = [];
 	const seenHost = new Set<string>();
 	const seenRestricted = new Set<string>();
+	const seenSocket = new Set<string>();
 
 	for (const s of sources) {
 		const c = classifyVolumeSource(s);
@@ -139,9 +143,12 @@ function summarizeSources(sources: string[]): VolumeHintsSummary {
 		} else if (c.kind === 'restricted' && !seenRestricted.has(c.source)) {
 			seenRestricted.add(c.source);
 			restrictedPaths.push(c.source);
+		} else if (c.kind === 'socket' && !seenSocket.has(c.source)) {
+			seenSocket.add(c.source);
+			socketPaths.push(c.source);
 		}
 	}
-	return { hostBindPaths, restrictedPaths };
+	return { hostBindPaths, restrictedPaths, socketPaths };
 }
 
 export function inspectComposeVolumeHints(yamlStr: string): VolumeHintsSummary {

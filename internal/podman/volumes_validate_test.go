@@ -1,7 +1,6 @@
 package podman
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -14,6 +13,14 @@ func TestValidateRunVolumeSpec(t *testing.T) {
 		"./data:/app/data",
 		"../shared:/app/shared:ro",
 		"/var/lib/other/pgdata:/var/lib/postgresql/data:Z,rslave",
+		// Runtime sockets are permitted for trusted power-user workloads.
+		"/run/user/1000/podman/podman.sock:/run/podman/podman.sock",
+		"/tmp/XDG/podman/podman.sock:/run/podman/podman.sock",
+		"/var/run/docker.sock:/var/run/docker.sock",
+		"/tmp/storage/docker.sock:/c/docker.sock",
+		"/run/containerd/containerd.sock:/x",
+		"/some/dir/containerd-containerd.sock:/x",
+		"/tmp/probe.podman.sock:/x",
 	}
 	for _, in := range valid {
 		if err := ValidateRunVolumeSpec(in); err != nil {
@@ -32,14 +39,6 @@ func TestValidateRunVolumeSpec(t *testing.T) {
 		"/boot:/host/boot",
 		"/run/host:/x",
 		"/var/run:/x",
-		// Container runtime sockets (any override path, any suffix).
-		"/run/user/1000/podman/podman.sock:/run/podman/podman.sock",
-		"/tmp/XDG/podman/podman.sock:/run/podman/podman.sock",
-		"/var/run/docker.sock:/var/run/docker.sock",
-		"/tmp/storage/docker.sock:/c/docker.sock",
-		"/run/containerd/containerd.sock:/x",
-		"/some/dir/containerd-containerd.sock:/x",
-		"/tmp/probe.podman.sock:/x",
 		// Root bind.
 		"/:/host",
 		// Malformed.
@@ -91,17 +90,10 @@ func TestValidateVolumeSource(t *testing.T) {
 	}
 }
 
-func TestValidateVolumeSourceSocketErrorExplainsProxyAlternative(t *testing.T) {
+func TestValidateVolumeSourceAllowsRuntimeSockets(t *testing.T) {
 	for _, socket := range []string{"/run/user/1000/podman/podman.sock", "/var/run/docker.sock", "/tmp/probe.podman.sock"} {
-		err := ValidateVolumeSource(socket)
-		if err == nil {
-			t.Fatalf("socket %q unexpectedly accepted", socket)
-		}
-		msg := err.Error()
-		for _, want := range []string{"container runtime socket", "host container engine", "read-only socket proxy"} {
-			if !strings.Contains(msg, want) {
-				t.Fatalf("socket error %q should contain %q", msg, want)
-			}
+		if err := ValidateVolumeSource(socket); err != nil {
+			t.Fatalf("runtime socket %q should be allowed, got: %v", socket, err)
 		}
 	}
 }

@@ -181,6 +181,9 @@ func (h *Handler) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if reval, rerr := h.service.RevalidateDomain(r.Context(), created.ID); rerr == nil && reval != nil {
+		created = reval
+	}
 	httputil.WriteJSON(w, http.StatusCreated, created)
 }
 
@@ -218,6 +221,9 @@ func (h *Handler) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		}
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if reval, rerr := h.service.RevalidateDomain(r.Context(), updated.ID); rerr == nil && reval != nil {
+		updated = reval
 	}
 	httputil.WriteJSON(w, http.StatusOK, updated)
 }

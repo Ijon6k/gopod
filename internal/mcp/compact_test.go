@@ -54,3 +54,30 @@ func TestCompactMCPResultIsLosslessAndReducesNoise(t *testing.T) {
 		t.Fatalf("expected consecutive duplicate lines folded losslessly: %s", s)
 	}
 }
+
+func TestCompactMCPResultPreservesEmptyListKeys(t *testing.T) {
+	input := map[string]any{
+		"schedules":    []any{},
+		"channels":     []any{},
+		"destinations": []any{},
+		"sshKeys":      []any{},
+		"gitTokens":    []any{},
+		"registries":   []any{},
+		"secrets":      []any{},
+		"githubApps":   []any{},
+		"containers":   []any{},
+		"errors":       []any{},
+		"warnings":     []any{},
+	}
+	out := compactMCPResult(input)
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal compacted: %v", err)
+	}
+	s := string(b)
+	for _, key := range []string{"schedules", "channels", "destinations", "sshKeys", "gitTokens", "registries", "secrets", "githubApps", "containers", "errors", "warnings"} {
+		if !strings.Contains(s, `"`+key+`":[]`) {
+			t.Fatalf("empty list %s must be preserved: %s", key, s)
+		}
+	}
+}

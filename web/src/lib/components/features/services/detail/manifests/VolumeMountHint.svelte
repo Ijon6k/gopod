@@ -12,8 +12,9 @@
 	let detailsOpen = $state(false);
 
 	const hasRestricted = $derived(hints.restrictedPaths.length > 0);
+	const hasSocket = $derived(hints.socketPaths.length > 0);
 	const hasHostBind = $derived(hints.hostBindPaths.length > 0);
-	const hasWarningOrNote = $derived(hasRestricted || hasHostBind);
+	const hasWarningOrNote = $derived(hasRestricted || hasSocket || hasHostBind);
 </script>
 
 {#if hasWarningOrNote || showAlwaysInfoButton}
@@ -26,8 +27,25 @@
 					<div class="flex min-w-0 items-center gap-2">
 						<Warning size={14} class="shrink-0 text-[var(--status-red)]" />
 						<span class="truncate font-medium">
-							Restricted host mount ({hints.restrictedPaths[0]}). System paths and container sockets
-							are blocked.
+							Restricted host mount ({hints.restrictedPaths[0]}). System paths are blocked.
+						</span>
+					</div>
+					{@render detailsToggle()}
+				</div>
+				{#if detailsOpen}
+					{@render guidelinesBody()}
+				{/if}
+			</div>
+		{:else if hasSocket}
+			<div
+				class="flex flex-col gap-2 rounded-md border border-[var(--status-blue)]/50 bg-[var(--status-blue-muted)]/30 px-3 py-2 text-xs text-[var(--text-primary)]"
+			>
+				<div class="flex items-center justify-between gap-2">
+					<div class="flex min-w-0 items-center gap-2">
+						<Info size={14} class="shrink-0 text-[var(--status-blue)]" />
+						<span class="min-w-0 text-xs">
+							Runtime socket {hints.socketPaths[0]} grants this container access to the host Podman engine.
+							Prefer a read-only filtered socket proxy; allowed for trusted workloads.
 						</span>
 					</div>
 					{@render detailsToggle()}
@@ -107,8 +125,12 @@
 		</p>
 		<p class="m-0">
 			<strong class="font-medium text-[var(--text-primary)]">Restricted paths:</strong>
-			System directories (/, /etc, /proc, /sys, /dev, /root) and runtime sockets (docker.sock, podman.sock)
-			are blocked for host security.
+			System directories (/, /etc, /proc, /sys, /dev, /root) are blocked for host security.
+		</p>
+		<p class="m-0">
+			<strong class="font-medium text-[var(--text-primary)]">Runtime sockets:</strong>
+			Mounting docker.sock or podman.sock is allowed for trusted power users, but grants control over
+			the host container engine—prefer a read-only filtered socket proxy.
 		</p>
 	</div>
 {/snippet}

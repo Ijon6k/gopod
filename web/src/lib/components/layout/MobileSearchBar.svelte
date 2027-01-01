@@ -38,10 +38,10 @@
 	}
 </script>
 
-<div class="border-b border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 md:hidden">
+<div class="relative min-w-0 flex-1 md:hidden">
 	<div class="relative flex items-center">
 		<MagnifyingGlass
-			size={16}
+			size={15}
 			class="pointer-events-none absolute left-3 text-[var(--text-tertiary)]"
 		/>
 		<input
@@ -50,25 +50,25 @@
 			type="search"
 			bind:value={query}
 			onkeydown={handleKeydown}
-			placeholder="Search projects, services, runtime, navigation…"
+			placeholder="Search GOPOD…"
 			aria-label="Search GOPOD"
-			class="h-10 w-full rounded-full border border-[var(--border)] bg-[var(--bg-surface)] pr-10 pl-9 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none"
+			class="h-8 w-full rounded-full border border-[var(--border)] bg-[var(--bg-surface)] pr-9 pl-8 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent)] focus:outline-none"
 		/>
 		{#if query}
 			<button
 				type="button"
 				onclick={() => (query = '')}
 				aria-label="Clear search"
-				class="absolute right-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+				class="absolute right-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
 			>
-				<X size={14} />
+				<X size={13} />
 			</button>
 		{/if}
 	</div>
 
 	{#if query.trim()}
 		<div
-			class="mt-2 max-h-[55vh] overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-1 shadow-lg"
+			class="fixed top-[52px] right-3 left-3 z-50 max-h-[60vh] overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-1 shadow-lg md:hidden"
 		>
 			{#if results.length === 0}
 				<div class="px-3 py-5 text-center text-xs text-[var(--text-tertiary)]">

@@ -31,7 +31,10 @@ func validateContainerExecTarget(name string, labels map[string]string) error {
 	if controlPlaneContainers[clean] {
 		return fmt.Errorf("%w: container %q is part of the GOPOD control plane and cannot be exec-targeted", ErrForbidden, name)
 	}
-	if labels == nil || (strings.TrimSpace(labels["io.gopod.service"]) == "" && strings.TrimSpace(labels["io.gopod.project"]) == "") {
+	if labels == nil || (strings.TrimSpace(labels["io.gopod.service"]) == "" &&
+		strings.TrimSpace(labels["io.gopod.project"]) == "" &&
+		strings.TrimSpace(labels["com.docker.compose.project"]) == "" &&
+		strings.TrimSpace(labels["io.podman.compose.project"]) == "") {
 		return fmt.Errorf("%w: container %q is not labeled as a GOPOD-managed workload", ErrForbidden, name)
 	}
 	return nil
@@ -198,7 +201,7 @@ func buildOpsActions(deps Deps) []Action {
 					if cerr == nil {
 						members := make([]map[string]any, 0)
 						for _, c := range containers {
-							if c.Labels["io.gopod.service"] != svc.ID {
+							if !containerBelongsToService(svc.ID, c) {
 								continue
 							}
 							name := containerDisplayName(c)
@@ -322,7 +325,7 @@ func resolveExecContainer(serviceID, requested string, containers []podman.Conta
 	req := strings.TrimSpace(requested)
 	var candidates []podman.ContainerItem
 	for _, c := range containers {
-		if c.Labels["io.gopod.service"] == serviceID {
+		if containerBelongsToService(serviceID, c) {
 			candidates = append(candidates, c)
 		}
 	}
@@ -332,7 +335,7 @@ func resolveExecContainer(serviceID, requested string, containers []podman.Conta
 		if err := validateContainerExecTarget(name, c.Labels); err != nil {
 			return "", "", err
 		}
-		if c.Labels["io.gopod.service"] != serviceID {
+		if !containerBelongsToService(serviceID, c) {
 			return "", "", fmt.Errorf("%w: container %q does not belong to service %s", ErrForbidden, name, serviceID)
 		}
 		return name, c.ID, nil

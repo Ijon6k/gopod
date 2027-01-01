@@ -90,10 +90,10 @@
 
 <!-- Level 1: Global Context - Sticky Docked Topbar (Flush Top) -->
 <header
-	class="flex h-12 w-full shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-panel)] px-3 text-xs md:px-4"
+	class="relative flex h-12 w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-panel)] px-3 text-xs md:px-4"
 >
 	<!-- Left section: Context Switcher & Breadcrumbs -->
-	<div class="flex min-w-0 items-center gap-2 sm:gap-3">
+	<div class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 md:flex-none">
 		<!-- Mobile hamburger: opens Kumo offcanvas drawer -->
 		<button
 			type="button"
@@ -103,8 +103,9 @@
 		>
 			<List size={17} />
 		</button>
+		<MobileSearchBar />
 		<!-- Breadcrumbs & Dynamic Switcher with Kumo DropdownMenu -->
-		<nav class="flex min-w-0 items-center gap-1 overflow-hidden" aria-label="Breadcrumbs">
+		<nav class="hidden min-w-0 items-center gap-1 overflow-hidden md:flex" aria-label="Breadcrumbs">
 			{#each crumbs.items as crumb, index}
 				<span
 					class={cn(
@@ -254,8 +255,6 @@
 		{/if}
 	</div>
 </header>
-
-<MobileSearchBar />
 
 <CommandPaletteModal bind:open={openCommandPalette} />
 

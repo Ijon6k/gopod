@@ -107,6 +107,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Refusing to start: %v", err)
 	}
+	defer func() { _ = srvHandler.Close() }()
 
 	// Optional developer diagnostics: opt-in Go pprof on a loopback-only
 	// listener, disabled by default and never registered on the API mux.

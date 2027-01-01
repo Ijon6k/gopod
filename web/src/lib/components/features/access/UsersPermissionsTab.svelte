@@ -32,6 +32,7 @@
 		canDeployServices: false,
 		canDeleteServices: false,
 		canRevealSecrets: false,
+		canExecContainers: false,
 		canManageDomains: false,
 		canManageBackups: false,
 		canAccessRuntime: false,
@@ -153,8 +154,13 @@
 				},
 				{
 					key: 'canControlRuntime',
-					label: 'Control runtime & exec',
+					label: 'Control runtime',
 					hint: 'Start/stop containers & open terminal'
+				},
+				{
+					key: 'canExecContainers',
+					label: 'Execute in containers',
+					hint: 'Run non-interactive commands via MCP (opt-in, audited)'
 				}
 			]
 		}

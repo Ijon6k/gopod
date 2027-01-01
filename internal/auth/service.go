@@ -31,6 +31,7 @@ type Service struct {
 	audit        AuditRecorder
 	activity     ActivityRecorder
 	grantManager *StreamGrantManager
+	toolCounter  func(UserPermissions) (enabled, total int)
 }
 
 // NewService creates a new auth domain service.
@@ -48,6 +49,12 @@ func NewService(repo Repository) *Service {
 // SetAPITokenRepository configures the scoped API token store.
 func (s *Service) SetAPITokenRepository(tr APITokenRepository) {
 	s.tokenRepo = tr
+}
+
+// SetToolCounter configures the callback used to compute enabled/total MCP tool
+// counts for token and preset UI metadata without importing the actions package.
+func (s *Service) SetToolCounter(fn func(UserPermissions) (enabled, total int)) {
+	s.toolCounter = fn
 }
 
 // SetAuditRecorder configures audit recording.

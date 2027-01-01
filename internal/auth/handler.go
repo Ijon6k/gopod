@@ -39,6 +39,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/logout", h.handleLogout)
 	mux.HandleFunc("GET /api/auth/me", h.handleMe)
 	mux.HandleFunc("GET /api/auth/whoami", h.handleWhoAmI)
+	mux.HandleFunc("GET /api/auth/tool-counts", h.handleToolCounts)
 	mux.HandleFunc("GET /api/auth/tokens", h.handleListAPITokens)
 	mux.HandleFunc("POST /api/auth/tokens", h.handleCreateAPIToken)
 	mux.HandleFunc("PATCH /api/auth/tokens/{id}", h.handleUpdateAPIToken)

@@ -21,10 +21,17 @@ func NewSQLiteRepository(db *sql.DB) *SQLiteRepository {
 	return &SQLiteRepository{db: db}
 }
 
-const serviceSelectCols = "id, project_id, name, type, status, source, branch, image, port, COALESCE(host_port, 0), COALESCE(host_ip, ''), cpu_limit, memory_limit, restart_policy, description, quadlet_config, compose_yaml, COALESCE(compose_path, 'docker-compose.yml'), k8s_yaml, runtime_target, in_pod, COALESCE(restrict_privileged, 0), webhook_token, git_repo, git_branch, dockerfile_path, ssh_key_id, COALESCE(git_credential_id, ''), COALESCE(build_args, '[]'), COALESCE(webhook_provider, ''), COALESCE(webhook_secret, ''), COALESCE(source_type, 'git'), COALESCE(build_type, 'dockerfile'), COALESCE(build_path, '/'), COALESCE(publish_dir, 'dist'), COALESCE(install_cmd, ''), COALESCE(build_cmd, ''), COALESCE(start_cmd, ''), COALESCE(spa_output, 0), COALESCE(github_app_id, ''), COALESCE(github_owner, ''), COALESCE(github_repo, ''), COALESCE(pod_id, ''), COALESCE(registry_id, ''), COALESCE(auto_deploy, 1), COALESCE(watch_paths, ''), COALESCE(command, ''), COALESCE(entrypoint, ''), env_vars, COALESCE(advanced, '{}'), created_at"
+const serviceSelectCols = "id, project_id, name, type, status, source, branch, image, port, COALESCE(host_port, 0), COALESCE(host_ip, ''), cpu_limit, memory_limit, restart_policy, description, quadlet_config, compose_yaml, COALESCE(compose_path, 'docker-compose.yml'), k8s_yaml, runtime_target, in_pod, COALESCE(restrict_privileged, 0), webhook_token, git_repo, git_branch, dockerfile_path, ssh_key_id, COALESCE(git_credential_id, ''), COALESCE(build_args, '[]'), COALESCE(webhook_provider, ''), COALESCE(webhook_secret, ''), COALESCE(source_type, 'git'), COALESCE(build_type, 'dockerfile'), COALESCE(build_path, '/'), COALESCE(publish_dir, 'dist'), COALESCE(install_cmd, ''), COALESCE(build_cmd, ''), COALESCE(start_cmd, ''), COALESCE(spa_output, 0), COALESCE(github_app_id, ''), COALESCE(github_owner, ''), COALESCE(github_repo, ''), COALESCE(pod_id, ''), COALESCE(registry_id, ''), COALESCE(auto_deploy, 1), COALESCE(watch_paths, ''), COALESCE(command, ''), COALESCE(entrypoint, ''), env_vars, COALESCE(advanced, '{}'), COALESCE(env_raw, ''), created_at"
 
 // hydrateService decodes the encrypted and JSON-backed service columns.
-func hydrateService(s *Service, envJSON, advJSON, buildArgsJSON, webhookSecretEnc string) {
+func hydrateService(s *Service, envJSON, advJSON, buildArgsJSON, webhookSecretEnc, envRawEnc string) {
+	if envRawEnc != "" {
+		if decRaw, err := crypto.Decrypt(envRawEnc); err == nil {
+			s.EnvRaw = decRaw
+		} else {
+			s.EnvDecryptionError = true
+		}
+	}
 	if dec, err := crypto.Decrypt(envJSON); err == nil {
 		envJSON = dec
 	} else {
@@ -71,7 +78,7 @@ func (r *SQLiteRepository) List(ctx context.Context, projectID string) ([]Servic
 	var list []Service
 	for rows.Next() {
 		var s Service
-		var envJSON, advJSON, buildArgsJSON, webhookSecretEnc string
+		var envJSON, advJSON, buildArgsJSON, webhookSecretEnc, envRawEnc string
 		if err := rows.Scan(
 			&s.ID, &s.ProjectID, &s.Name, &s.Type, &s.Status, &s.Source, &s.Branch, &s.Image,
 			&s.Port, &s.HostPort, &s.HostIP, &s.CPULimit, &s.MemoryLimit, &s.RestartPolicy, &s.Description,
@@ -82,11 +89,11 @@ func (r *SQLiteRepository) List(ctx context.Context, projectID string) ([]Servic
 			&s.GithubAppID, &s.GithubOwner, &s.GithubRepo,
 			&s.PodID, &s.RegistryID, &s.AutoDeploy, &s.WatchPaths,
 			&s.Command, &s.Entrypoint,
-			&envJSON, &advJSON, &s.CreatedAt,
+			&envJSON, &advJSON, &envRawEnc, &s.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
-		hydrateService(&s, envJSON, advJSON, buildArgsJSON, webhookSecretEnc)
+		hydrateService(&s, envJSON, advJSON, buildArgsJSON, webhookSecretEnc, envRawEnc)
 		list = append(list, s)
 	}
 	if list == nil {
@@ -97,7 +104,7 @@ func (r *SQLiteRepository) List(ctx context.Context, projectID string) ([]Servic
 
 func (r *SQLiteRepository) Get(ctx context.Context, id string) (*Service, error) {
 	var s Service
-	var envJSON, advJSON, buildArgsJSON, webhookSecretEnc string
+	var envJSON, advJSON, buildArgsJSON, webhookSecretEnc, envRawEnc string
 	err := r.db.QueryRowContext(ctx,
 		"SELECT "+serviceSelectCols+" FROM services WHERE id = ?", id).
 		Scan(
@@ -110,7 +117,7 @@ func (r *SQLiteRepository) Get(ctx context.Context, id string) (*Service, error)
 			&s.GithubAppID, &s.GithubOwner, &s.GithubRepo,
 			&s.PodID, &s.RegistryID, &s.AutoDeploy, &s.WatchPaths,
 			&s.Command, &s.Entrypoint,
-			&envJSON, &advJSON, &s.CreatedAt,
+			&envJSON, &advJSON, &envRawEnc, &s.CreatedAt,
 		)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -118,7 +125,7 @@ func (r *SQLiteRepository) Get(ctx context.Context, id string) (*Service, error)
 	if err != nil {
 		return nil, err
 	}
-	hydrateService(&s, envJSON, advJSON, buildArgsJSON, webhookSecretEnc)
+	hydrateService(&s, envJSON, advJSON, buildArgsJSON, webhookSecretEnc, envRawEnc)
 	return &s, nil
 }
 
@@ -132,6 +139,10 @@ func (r *SQLiteRepository) Create(ctx context.Context, s Service) error {
 		return fmt.Errorf("encrypt env vars: %w", err)
 	}
 	envJSON = encEnv
+	envRawEnc, err := crypto.Encrypt(s.EnvRaw)
+	if err != nil {
+		return fmt.Errorf("encrypt env raw: %w", err)
+	}
 	advJSON := []byte("{}")
 	if s.Advanced != nil {
 		if b, err := json.Marshal(s.Advanced); err == nil {
@@ -176,15 +187,15 @@ func (r *SQLiteRepository) Create(ctx context.Context, s Service) error {
 			git_branch, dockerfile_path, ssh_key_id, git_credential_id, build_args,
 			webhook_provider, webhook_secret, source_type, build_type, build_path,
 			publish_dir, install_cmd, build_cmd, start_cmd, spa_output, github_app_id, github_owner, github_repo,
-			pod_id, registry_id, auto_deploy, watch_paths, command, entrypoint, env_vars, advanced, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			pod_id, registry_id, auto_deploy, watch_paths, command, entrypoint, env_vars, advanced, env_raw, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.ID, s.ProjectID, s.Name, s.Type, s.Status, s.Source, s.Branch, s.Image, s.Port, s.HostPort, s.HostIP,
 		s.CPULimit, s.MemoryLimit, s.RestartPolicy, s.Description, s.QuadletConfig,
 		s.ComposeYaml, s.ComposePath, s.K8sYaml, s.RuntimeTarget, s.InPod, s.RestrictPrivileged, s.WebhookToken, s.GitRepo,
 		s.GitBranch, s.DockerfilePath, s.SSHKeyID, s.GitCredentialID, buildArgsJSON,
 		s.WebhookProvider, encWebhookSecret, s.SourceType, s.BuildType, s.BuildPath,
 		s.PublishDir, s.InstallCmd, s.BuildCmd, s.StartCmd, s.SPAOutput, s.GithubAppID, s.GithubOwner, s.GithubRepo,
-		s.PodID, s.RegistryID, s.AutoDeploy, s.WatchPaths, s.Command, s.Entrypoint, string(envJSON), string(advJSON), s.CreatedAt,
+		s.PodID, s.RegistryID, s.AutoDeploy, s.WatchPaths, s.Command, s.Entrypoint, string(envJSON), string(advJSON), envRawEnc, s.CreatedAt,
 	)
 	return err
 }
@@ -202,6 +213,10 @@ func (r *SQLiteRepository) Update(ctx context.Context, s Service) error {
 		return fmt.Errorf("encrypt env vars: %w", err)
 	}
 	envJSON = encEnv
+	envRawEnc, err := crypto.Encrypt(s.EnvRaw)
+	if err != nil {
+		return fmt.Errorf("encrypt env raw: %w", err)
+	}
 	advJSON := []byte("{}")
 	if s.Advanced != nil {
 		if b, err := json.Marshal(s.Advanced); err == nil {
@@ -251,7 +266,7 @@ func (r *SQLiteRepository) Update(ctx context.Context, s Service) error {
 			install_cmd = ?, build_cmd = ?, start_cmd = ?, spa_output = ?,
 			github_app_id = ?, github_owner = ?, github_repo = ?,
 			pod_id = ?, registry_id = ?, auto_deploy = ?, watch_paths = ?, command = ?, entrypoint = ?,
-			env_vars = CASE WHEN ? THEN env_vars ELSE ? END, advanced = ?
+			env_vars = CASE WHEN ? THEN env_vars ELSE ? END, advanced = ?, env_raw = CASE WHEN ? THEN env_raw ELSE ? END
 		WHERE id = ?`,
 		s.Name, s.Type, s.Status, s.Source, s.Branch, s.Image,
 		s.Port, s.HostPort, s.HostIP, s.CPULimit, s.MemoryLimit, s.RestartPolicy,
@@ -262,7 +277,7 @@ func (r *SQLiteRepository) Update(ctx context.Context, s Service) error {
 		s.PublishDir, s.InstallCmd, s.BuildCmd, s.StartCmd, s.SPAOutput,
 		s.GithubAppID, s.GithubOwner, s.GithubRepo,
 		s.PodID, s.RegistryID, s.AutoDeploy, s.WatchPaths, s.Command, s.Entrypoint,
-		s.EnvDecryptionError, string(envJSON), string(advJSON), s.ID,
+		s.EnvDecryptionError, string(envJSON), string(advJSON), s.EnvDecryptionError, envRawEnc, s.ID,
 	)
 	return err
 }
@@ -309,7 +324,7 @@ func (r *SQLiteRepository) SetWebhookSecret(ctx context.Context, id, secret stri
 
 func (r *SQLiteRepository) GetByWebhookToken(ctx context.Context, token string) (*Service, error) {
 	var s Service
-	var envJSON, advJSON, buildArgsJSON, webhookSecretEnc string
+	var envJSON, advJSON, buildArgsJSON, webhookSecretEnc, envRawEnc string
 	err := r.db.QueryRowContext(ctx,
 		"SELECT "+serviceSelectCols+" FROM services WHERE webhook_token = ?", token).
 		Scan(
@@ -322,7 +337,7 @@ func (r *SQLiteRepository) GetByWebhookToken(ctx context.Context, token string) 
 			&s.GithubAppID, &s.GithubOwner, &s.GithubRepo,
 			&s.PodID, &s.RegistryID, &s.AutoDeploy, &s.WatchPaths,
 			&s.Command, &s.Entrypoint,
-			&envJSON, &advJSON, &s.CreatedAt,
+			&envJSON, &advJSON, &envRawEnc, &s.CreatedAt,
 		)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -330,7 +345,7 @@ func (r *SQLiteRepository) GetByWebhookToken(ctx context.Context, token string) 
 	if err != nil {
 		return nil, err
 	}
-	hydrateService(&s, envJSON, advJSON, buildArgsJSON, webhookSecretEnc)
+	hydrateService(&s, envJSON, advJSON, buildArgsJSON, webhookSecretEnc, envRawEnc)
 	return &s, nil
 }
 

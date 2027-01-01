@@ -39,6 +39,8 @@ var (
 // APIToken represents a scoped personal/automation bearer token.
 // TokenHash is never serialized to JSON.
 type APIToken struct {
+	EnabledTools int             `json:"enabledTools,omitempty"`
+	TotalTools   int             `json:"totalTools,omitempty"`
 	ID           string          `json:"id"`
 	UserID       string          `json:"userId"`
 	UserName     string          `json:"userName,omitempty"`
@@ -69,6 +71,18 @@ type CreateAPITokenRequest struct {
 	ProjectScope  string           `json:"projectScope,omitempty"`
 	ExpiresInDays *int             `json:"expiresInDays,omitempty"`
 	ExpiresAt     *time.Time       `json:"expiresAt,omitempty"`
+}
+
+// ToolCounts reports enabled and total MCP tools for a permission set.
+type ToolCounts struct {
+	Enabled int `json:"enabled"`
+	Total   int `json:"total"`
+}
+
+// ToolCountsResponse reports total tools and counts for built-in presets.
+type ToolCountsResponse struct {
+	Total   int                   `json:"total"`
+	Presets map[string]ToolCounts `json:"presets"`
 }
 
 // CreateAPITokenResponse returns the plaintext token exactly once upon creation.
@@ -235,6 +249,7 @@ func EffectiveTokenPermissions(tok *APIToken, user *User) UserPermissions {
 		CanDeployServices: tp.CanDeployServices && up.CanDeployServices,
 		CanDeleteServices: tp.CanDeleteServices && up.CanDeleteServices,
 		CanRevealSecrets:  tp.CanRevealSecrets && up.CanRevealSecrets,
+		CanExecContainers: tp.CanExecContainers && up.CanExecContainers,
 		CanManageDomains:  tp.CanManageDomains && up.CanManageDomains,
 		CanManageBackups:  tp.CanManageBackups && up.CanManageBackups,
 		CanAccessRuntime:  tp.CanAccessRuntime && up.CanAccessRuntime,
@@ -242,6 +257,41 @@ func EffectiveTokenPermissions(tok *APIToken, user *User) UserPermissions {
 		CanViewMonitoring: tp.CanViewMonitoring && up.CanViewMonitoring,
 		CanViewActivity:   tp.CanViewActivity && up.CanViewActivity,
 	}.Normalize()
+}
+
+func (s *Service) toolCountsFor(p UserPermissions) (enabled, total int) {
+	if s.toolCounter == nil {
+		return 0, 0
+	}
+	return s.toolCounter(p.Normalize())
+}
+
+func (s *Service) decorateTokenToolCounts(tok *APIToken) {
+	if tok == nil {
+		return
+	}
+	enabled, total := s.toolCountsFor(tok.Permissions)
+	tok.EnabledTools = enabled
+	tok.TotalTools = total
+}
+
+// ToolCountsSummary returns tool counts for the UI and built-in token presets.
+func (s *Service) ToolCountsSummary() ToolCountsResponse {
+	resp := ToolCountsResponse{Presets: map[string]ToolCounts{}}
+	for _, preset := range []string{TokenPresetObserver, TokenPresetOperator, TokenPresetSysadmin} {
+		perms, _ := PresetPermissions(preset)
+		enabled, total := s.toolCountsFor(perms)
+		resp.Total = total
+		resp.Presets[preset] = ToolCounts{Enabled: enabled, Total: total}
+	}
+	sysPerms, _ := PresetPermissions(TokenPresetSysadmin)
+	sysPerms.CanRevealSecrets = true
+	enabled, total := s.toolCountsFor(sysPerms)
+	if total > 0 {
+		resp.Total = total
+	}
+	resp.Presets["sysadminWithSecretReveal"] = ToolCounts{Enabled: enabled, Total: total}
+	return resp
 }
 
 // CreateAPIToken validates input, persists the hashed token, and returns the raw token once.
@@ -333,6 +383,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, user *User, req CreateAPIT
 		_ = s.audit.Record(ctx, "api_token.create", user.Email, fmt.Sprintf("%s (%s, preset=%s)", tok.Name, tok.Prefix, tok.Preset), "security", ip, "success")
 	}
 
+	s.decorateTokenToolCounts(&tok)
 	return &CreateAPITokenResponse{
 		Token:    raw,
 		APIToken: tok,
@@ -394,7 +445,14 @@ func (s *Service) ListAPITokens(ctx context.Context, user *User) ([]APIToken, er
 	if user.IsAdmin() {
 		filterUserID = ""
 	}
-	return s.tokenRepo.ListAPITokens(ctx, filterUserID)
+	tokens, err := s.tokenRepo.ListAPITokens(ctx, filterUserID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tokens {
+		s.decorateTokenToolCounts(&tokens[i])
+	}
+	return tokens, nil
 }
 
 // UpdateAPIToken updates a token's metadata, preset, permissions, or project scope live.

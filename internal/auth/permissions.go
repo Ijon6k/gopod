@@ -15,6 +15,7 @@ const (
 	PermissionDeployServices Permission = "canDeployServices"
 	PermissionDeleteServices Permission = "canDeleteServices"
 	PermissionRevealSecrets  Permission = "canRevealSecrets"
+	PermissionExecContainers Permission = "canExecContainers"
 	PermissionManageDomains  Permission = "canManageDomains"
 	PermissionManageBackups  Permission = "canManageBackups"
 	PermissionAccessRuntime  Permission = "canAccessRuntime"
@@ -33,6 +34,7 @@ type UserPermissions struct {
 	CanDeployServices bool `json:"canDeployServices"`
 	CanDeleteServices bool `json:"canDeleteServices"`
 	CanRevealSecrets  bool `json:"canRevealSecrets"`
+	CanExecContainers bool `json:"canExecContainers"`
 	CanManageDomains  bool `json:"canManageDomains"`
 	CanManageBackups  bool `json:"canManageBackups"`
 	CanAccessRuntime  bool `json:"canAccessRuntime"`
@@ -48,6 +50,7 @@ func DefaultMemberPermissions() UserPermissions {
 
 // AllPermissions returns a full capability set (effective permissions for admin).
 func AllPermissions() UserPermissions {
+	// CanExecContainers is intentionally omitted: command execution is explicit opt-in even for admins.
 	return UserPermissions{
 		CanCreateProjects: true,
 		CanDeleteProjects: true,
@@ -111,6 +114,8 @@ func (p UserPermissions) Has(perm Permission) bool {
 		return p.CanDeleteServices
 	case PermissionRevealSecrets:
 		return p.CanRevealSecrets
+	case PermissionExecContainers:
+		return p.CanExecContainers
 	case PermissionManageDomains:
 		return p.CanManageDomains
 	case PermissionManageBackups:
@@ -134,7 +139,11 @@ func (u *User) EffectivePermissions() UserPermissions {
 		return DefaultMemberPermissions()
 	}
 	if u.IsAdmin() {
-		return AllPermissions()
+		// Admin implicitly holds regular permissions, but container_exec is an
+		// explicit opt-in stored on the admin account's permission flags.
+		p := AllPermissions()
+		p.CanExecContainers = u.Permissions.CanExecContainers
+		return p
 	}
 	return u.Permissions.Normalize()
 }
@@ -143,6 +152,10 @@ func (u *User) EffectivePermissions() UserPermissions {
 func (u *User) HasPermission(perm Permission) bool {
 	if u == nil {
 		return false
+	}
+	// Container exec is never granted implicitly, including via admin role.
+	if perm == PermissionExecContainers {
+		return u.Permissions.Has(perm)
 	}
 	if u.IsAdmin() {
 		return true

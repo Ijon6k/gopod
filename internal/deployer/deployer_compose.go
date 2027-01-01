@@ -327,6 +327,11 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	if abs, err := filepath.Abs(composeFile); err == nil {
 		composeFile = abs
 	}
+	if vErr := validateComposeRequiredEnv(content, s.EnvVars); vErr != nil {
+		logLine(fmt.Sprintf("[ERROR] %v", vErr))
+		return partialResult(), vErr
+	}
+
 	content = injectGopodNetworkToCompose(content)
 
 	if err := prepareComposeVolumes(workingDir, content, logLine); err != nil {

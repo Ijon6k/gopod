@@ -139,3 +139,11 @@ func (h *Handler) handleDeleteAPIToken(w http.ResponseWriter, r *http.Request) {
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
+
+// handleToolCounts returns MCP tool counts for token presets.
+func (h *Handler) handleToolCounts(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireSessionUser(w, r); !ok {
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, h.service.ToolCountsSummary())
+}

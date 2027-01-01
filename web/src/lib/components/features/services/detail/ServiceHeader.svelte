@@ -4,7 +4,7 @@
 	import { findPodMembers } from './pod/pod-membership';
 	import type { Service, Project } from '$lib/types';
 	import { dataStore } from '$lib/data';
-	import { Trash, HardDrives, Package } from 'phosphor-svelte';
+	import { Trash, Package } from 'phosphor-svelte';
 
 	interface Props {
 		service: Service;
@@ -100,14 +100,6 @@
 				</span>
 			</div>
 		{/if}
-
-		<!-- Host Engine Badge -->
-		<div
-			class="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)]"
-		>
-			<HardDrives size={14} class="text-[var(--accent)]" />
-			<span>Podman Local Engine</span>
-		</div>
 
 		<!-- Delete Service Button -->
 		<button

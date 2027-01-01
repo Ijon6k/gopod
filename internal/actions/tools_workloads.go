@@ -304,22 +304,38 @@ func buildWorkloadActions(deps Deps) []Action {
 		{
 			Name:        "services_create",
 			Category:    "services",
-			Description: "Create a new service (application, compose, database, quadlet, or pod) in a project.",
+			Description: "Create a new service (application, compose, database, quadlet, or pod) in a project. For private Compose repositories use githubAppId with githubOwner/githubRepo, branch, and composePath.",
 			InputSchema: objSchema(map[string]any{
-				"projectId":     strProp("Owning project ID"),
-				"name":          strProp("Service name"),
-				"type":          enumProp("Service type", "application", "compose", "database", "quadlet", "pod"),
-				"image":         strProp("Container image (for image-based workloads)"),
-				"sourceType":    strProp("Source type: image, git, or compose"),
-				"gitRepo":       strProp("Git repository URL"),
-				"gitBranch":     strProp("Git branch"),
-				"composePath":   strProp("Relative compose file path"),
-				"composeYaml":   strProp("Inline Compose YAML content"),
-				"quadletConfig": strProp("Inline Quadlet unit INI content"),
-				"port":          intProp("Internal container port"),
-				"hostPort":      intProp("Optional host port mapping"),
-				"runtimeTarget": strProp("Optional runtime target (standalone, pod, quadlet)"),
-				"description":   strProp("Optional description"),
+				"projectId":       strProp("Owning project ID"),
+				"name":            strProp("Service name"),
+				"type":            enumProp("Service type", "application", "compose", "database", "quadlet", "pod"),
+				"image":           strProp("Container image (for image-based workloads)"),
+				"sourceType":      strProp("Source type: image, git, or compose (GitHub App sources are normalized to git)"),
+				"gitRepo":         strProp("Git repository URL (manual Git source)"),
+				"gitBranch":       strProp("Git branch (alias for branch)"),
+				"branch":          strProp("Git branch"),
+				"source":          strProp("Git repository URL (alias for gitRepo)"),
+				"githubAppId":     strProp("Configured GitHub App ID for private repository access"),
+				"githubOwner":     strProp("GitHub repository owner (e.g. acme)"),
+				"githubRepo":      strProp("GitHub repository name (e.g. infra-compose)"),
+				"composePath":     strProp("Relative compose file path (default docker-compose.yml)"),
+				"composeYaml":     strProp("Inline Compose YAML content"),
+				"quadletConfig":   strProp("Inline Quadlet unit INI content"),
+				"dockerfilePath":  strProp("Relative Dockerfile path"),
+				"gitCredentialId": strProp("Git token credential ID for manual HTTPS private repos"),
+				"sshKeyId":        strProp("SSH key credential ID for manual private repos"),
+				"buildType":       strProp("Build type (dockerfile, nixpacks, static, etc.)"),
+				"buildPath":       strProp("Relative build context path"),
+				"publishDir":      strProp("Static publish directory"),
+				"installCmd":      strProp("Install command"),
+				"buildCmd":        strProp("Build command"),
+				"startCmd":        strProp("Start command"),
+				"spaOutput":       boolProp("Treat output as SPA"),
+				"autoDeploy":      boolProp("Enable auto deploy on webhook"),
+				"port":            intProp("Internal container port"),
+				"hostPort":        intProp("Optional host port mapping"),
+				"runtimeTarget":   strProp("Optional runtime target (standalone, pod, quadlet)"),
+				"description":     strProp("Optional description"),
 			}, "projectId", "name", "type"),
 			Permission:    auth.PermissionCreateServices,
 			RiskLevel:     RiskWrite,
@@ -330,6 +346,9 @@ func buildWorkloadActions(deps Deps) []Action {
 					return nil, err
 				}
 				if err := ensureProjectAccess(ctx, caller, deps.Access, svc.ProjectID); err != nil {
+					return nil, err
+				}
+				if err := normalizeServiceGitSource(ctx, deps, &svc, nil); err != nil {
 					return nil, err
 				}
 				if caller.User == nil || !caller.User.IsAdmin() || caller.Token != nil {
@@ -345,32 +364,79 @@ func buildWorkloadActions(deps Deps) []Action {
 		{
 			Name:        "services_update",
 			Category:    "services",
-			Description: "Update mutable fields of an existing service (secrets redacted on response).",
+			Description: "Update mutable fields of an existing service, including switching GitHub App repo/branch/composePath or manual Git credentials (secrets redacted on response).",
 			InputSchema: objSchema(map[string]any{
-				"serviceId":     strProp("Service ID to update"),
-				"name":          strProp("Updated name"),
-				"description":   strProp("Updated description"),
-				"image":         strProp("Updated container image"),
-				"gitBranch":     strProp("Updated Git branch"),
-				"composePath":   strProp("Updated relative compose path"),
-				"composeYaml":   strProp("Updated inline Compose YAML"),
-				"quadletConfig": strProp("Updated inline Quadlet config"),
-				"port":          intProp("Updated container port"),
-				"hostPort":      intProp("Updated host port"),
-				"autoDeploy":    boolProp("Enable or disable auto deploy on webhook"),
-				"command":       strProp("Updated command override"),
-				"entrypoint":    strProp("Updated entrypoint override"),
+				"serviceId":       strProp("Service ID to update"),
+				"name":            strProp("Updated name"),
+				"description":     strProp("Updated description"),
+				"image":           strProp("Updated container image"),
+				"sourceType":      strProp("Updated source type"),
+				"source":          strProp("Updated Git repository URL"),
+				"gitRepo":         strProp("Updated Git repository URL"),
+				"branch":          strProp("Updated Git branch"),
+				"gitBranch":       strProp("Updated Git branch"),
+				"githubAppId":     strProp("Configured GitHub App ID (empty string clears it)"),
+				"githubOwner":     strProp("GitHub repository owner"),
+				"githubRepo":      strProp("GitHub repository name"),
+				"gitCredentialId": strProp("Git token credential ID (empty string clears it)"),
+				"sshKeyId":        strProp("SSH key credential ID (empty string clears it)"),
+				"dockerfilePath":  strProp("Updated relative Dockerfile path"),
+				"buildType":       strProp("Updated build type"),
+				"buildPath":       strProp("Updated relative build context path"),
+				"publishDir":      strProp("Updated static publish directory"),
+				"installCmd":      strProp("Updated install command"),
+				"buildCmd":        strProp("Updated build command"),
+				"startCmd":        strProp("Updated start command"),
+				"spaOutput":       boolProp("Treat output as SPA"),
+				"composePath":     strProp("Updated relative compose path"),
+				"composeYaml":     strProp("Updated inline Compose YAML"),
+				"quadletConfig":   strProp("Updated inline Quadlet config"),
+				"port":            intProp("Updated container port"),
+				"hostPort":        intProp("Updated host port"),
+				"autoDeploy":      boolProp("Enable or disable auto deploy on webhook"),
+				"command":         strProp("Updated command override"),
+				"entrypoint":      strProp("Updated entrypoint override"),
 			}, "serviceId"),
 			Permission:    auth.PermissionDeployServices,
 			RiskLevel:     RiskWrite,
 			ProjectScoped: true,
 			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
-				var in map[string]any
+				var in struct {
+					ServiceID       string  `json:"serviceId"`
+					Name            *string `json:"name"`
+					Description     *string `json:"description"`
+					Image           *string `json:"image"`
+					SourceType      *string `json:"sourceType"`
+					Source          *string `json:"source"`
+					GitRepo         *string `json:"gitRepo"`
+					Branch          *string `json:"branch"`
+					GitBranch       *string `json:"gitBranch"`
+					GithubAppID     *string `json:"githubAppId"`
+					GithubOwner     *string `json:"githubOwner"`
+					GithubRepo      *string `json:"githubRepo"`
+					GitCredentialID *string `json:"gitCredentialId"`
+					SSHKeyID        *string `json:"sshKeyId"`
+					DockerfilePath  *string `json:"dockerfilePath"`
+					BuildType       *string `json:"buildType"`
+					BuildPath       *string `json:"buildPath"`
+					PublishDir      *string `json:"publishDir"`
+					InstallCmd      *string `json:"installCmd"`
+					BuildCmd        *string `json:"buildCmd"`
+					StartCmd        *string `json:"startCmd"`
+					SPAOutput       *bool   `json:"spaOutput"`
+					ComposePath     *string `json:"composePath"`
+					ComposeYaml     *string `json:"composeYaml"`
+					QuadletConfig   *string `json:"quadletConfig"`
+					Port            *int    `json:"port"`
+					HostPort        *int    `json:"hostPort"`
+					AutoDeploy      *bool   `json:"autoDeploy"`
+					Command         *string `json:"command"`
+					Entrypoint      *string `json:"entrypoint"`
+				}
 				if err := decodeArgs(raw, &in); err != nil {
 					return nil, err
 				}
-				sid, _ := in["serviceId"].(string)
-				sid = strings.TrimSpace(sid)
+				sid := strings.TrimSpace(in.ServiceID)
 				if sid == "" {
 					return nil, fmt.Errorf("%w: serviceId is required", ErrBadInput)
 				}
@@ -381,42 +447,104 @@ func buildWorkloadActions(deps Deps) []Action {
 				if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
 					return nil, err
 				}
-				if v, ok := in["name"].(string); ok && strings.TrimSpace(v) != "" {
-					existing.Name = v
+				update := &gitSourceUpdate{}
+				if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
+					existing.Name = strings.TrimSpace(*in.Name)
 				}
-				if v, ok := in["description"].(string); ok {
-					existing.Description = v
+				if in.Description != nil {
+					existing.Description = *in.Description
 				}
-				if v, ok := in["image"].(string); ok {
-					existing.Image = v
+				if in.Image != nil {
+					existing.Image = *in.Image
 				}
-				if v, ok := in["gitBranch"].(string); ok {
-					existing.GitBranch = v
-					existing.Branch = v
+				if in.SourceType != nil {
+					existing.SourceType = strings.TrimSpace(*in.SourceType)
+					update.sourceTypeChanged = true
 				}
-				if v, ok := in["composePath"].(string); ok {
-					existing.ComposePath = v
+				if in.Source != nil {
+					existing.Source = strings.TrimSpace(*in.Source)
+					update.sourceChanged = true
 				}
-				if v, ok := in["composeYaml"].(string); ok {
-					existing.ComposeYaml = v
+				if in.GitRepo != nil {
+					existing.GitRepo = strings.TrimSpace(*in.GitRepo)
+					update.gitRepoChanged = true
 				}
-				if v, ok := in["quadletConfig"].(string); ok {
-					existing.QuadletConfig = v
+				if in.Branch != nil {
+					existing.Branch = strings.TrimSpace(*in.Branch)
+					update.branchChanged = true
 				}
-				if v, ok := in["port"].(float64); ok {
-					existing.Port = int(v)
+				if in.GitBranch != nil {
+					existing.GitBranch = strings.TrimSpace(*in.GitBranch)
+					update.gitBranchChanged = true
 				}
-				if v, ok := in["hostPort"].(float64); ok {
-					existing.HostPort = int(v)
+				if in.GithubAppID != nil {
+					existing.GithubAppID = strings.TrimSpace(*in.GithubAppID)
+					update.appChanged = true
 				}
-				if v, ok := in["autoDeploy"].(bool); ok {
-					existing.AutoDeploy = v
+				if in.GithubOwner != nil {
+					existing.GithubOwner = strings.TrimSpace(*in.GithubOwner)
+					update.ownerChanged = true
 				}
-				if v, ok := in["command"].(string); ok {
-					existing.Command = v
+				if in.GithubRepo != nil {
+					existing.GithubRepo = strings.TrimSpace(*in.GithubRepo)
+					update.repoChanged = true
 				}
-				if v, ok := in["entrypoint"].(string); ok {
-					existing.Entrypoint = v
+				if in.GitCredentialID != nil {
+					existing.GitCredentialID = strings.TrimSpace(*in.GitCredentialID)
+				}
+				if in.SSHKeyID != nil {
+					existing.SSHKeyID = strings.TrimSpace(*in.SSHKeyID)
+				}
+				if in.DockerfilePath != nil {
+					existing.DockerfilePath = strings.TrimSpace(*in.DockerfilePath)
+				}
+				if in.BuildType != nil {
+					existing.BuildType = strings.TrimSpace(*in.BuildType)
+				}
+				if in.BuildPath != nil {
+					existing.BuildPath = strings.TrimSpace(*in.BuildPath)
+				}
+				if in.PublishDir != nil {
+					existing.PublishDir = *in.PublishDir
+				}
+				if in.InstallCmd != nil {
+					existing.InstallCmd = *in.InstallCmd
+				}
+				if in.BuildCmd != nil {
+					existing.BuildCmd = *in.BuildCmd
+				}
+				if in.StartCmd != nil {
+					existing.StartCmd = *in.StartCmd
+				}
+				if in.SPAOutput != nil {
+					existing.SPAOutput = *in.SPAOutput
+				}
+				if in.ComposePath != nil {
+					existing.ComposePath = *in.ComposePath
+				}
+				if in.ComposeYaml != nil {
+					existing.ComposeYaml = *in.ComposeYaml
+				}
+				if in.QuadletConfig != nil {
+					existing.QuadletConfig = *in.QuadletConfig
+				}
+				if in.Port != nil {
+					existing.Port = *in.Port
+				}
+				if in.HostPort != nil {
+					existing.HostPort = *in.HostPort
+				}
+				if in.AutoDeploy != nil {
+					existing.AutoDeploy = *in.AutoDeploy
+				}
+				if in.Command != nil {
+					existing.Command = *in.Command
+				}
+				if in.Entrypoint != nil {
+					existing.Entrypoint = *in.Entrypoint
+				}
+				if err := normalizeServiceGitSource(ctx, deps, existing, update); err != nil {
+					return nil, err
 				}
 				if err := deps.Services.UpdateService(ctx, *existing); err != nil {
 					return nil, err

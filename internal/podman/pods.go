@@ -126,23 +126,8 @@ func (c *Client) GetPods(ctx context.Context) ([]PodItem, error) {
 
 // DeletePod removes a pod, optionally forcing removal.
 func (c *Client) DeletePod(ctx context.Context, idOrName string, force bool) error {
-	if c.httpClient != nil {
-		reqURL := fmt.Sprintf("http://d/%s/libpod/pods/%s?force=%t", c.libpodVersion(), url.PathEscape(idOrName), force)
-		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
-		if err != nil {
-			return err
-		}
-		resp, cancel, err := c.do(ctx, writeTimeout, req)
-		if err != nil {
-			return fmt.Errorf("podman delete pod failed: %w", err)
-		}
-		defer cancel()
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
-			return nil
-		}
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("podman delete pod failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if handled, err := c.deleteLibpodObject(ctx, "pods", idOrName, force, "podman delete pod failed"); handled {
+		return err
 	}
 	args := []string{"pod", "rm"}
 	if force {

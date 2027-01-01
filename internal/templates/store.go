@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 )
@@ -300,11 +299,4 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
-}
-
-// CategoriesSorted returns fixed category names (helper for frontend).
-func CategoriesSorted() []string {
-	c := append([]string{}, Categories...)
-	sort.Strings(c)
-	return c
 }

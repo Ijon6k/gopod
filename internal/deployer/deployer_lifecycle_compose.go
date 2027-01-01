@@ -56,19 +56,11 @@ func (d *Deployer) startComposeService(ctx context.Context, s Service) error {
 		return err
 	}
 
-	runner := "podman-compose"
 	usePod := s.InPod || s.RuntimeTarget == "pod"
-	podVal := "false"
-	if usePod {
-		podVal = "true"
-	}
-	args := []string{"--in-pod", podVal, "-p", projectName, "-f", composeFile, "up", "-d"}
-	if _, err := exec.LookPath("podman-compose"); err != nil {
-		runner = "podman"
-		args = []string{"compose", "-p", projectName, "-f", composeFile, "up", "-d"}
-	}
+	runner := selectComposeRunner(usePod)
+	args := runner.args(projectName, composeFile, usePod, "up", "-d")
 
-	cmd := exec.CommandContext(ctx, runner, args...)
+	cmd := exec.CommandContext(ctx, runner.Name, args...)
 	cmd.Dir = filepath.Dir(composeFile)
 	d.setupCmdEnv(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -88,13 +80,10 @@ func (d *Deployer) stopComposeService(ctx context.Context, s Service) error {
 
 	composeFile, found := d.resolveComposeRuntimeFile(s, projectName)
 	if found {
-		runner := "podman-compose"
-		args := []string{"-p", projectName, "-f", composeFile, "stop"}
-		if _, err := exec.LookPath("podman-compose"); err != nil {
-			runner = "podman"
-			args = []string{"compose", "-p", projectName, "-f", composeFile, "stop"}
-		}
-		cmd := exec.CommandContext(ctx, runner, args...)
+		usePod := s.InPod || s.RuntimeTarget == "pod"
+		runner := selectComposeRunner(usePod)
+		args := runner.args(projectName, composeFile, usePod, "stop")
+		cmd := exec.CommandContext(ctx, runner.Name, args...)
 		cmd.Dir = filepath.Dir(composeFile)
 		d.setupCmdEnv(cmd)
 		_ = cmd.Run()
@@ -137,26 +126,16 @@ func (d *Deployer) teardownComposeService(ctx context.Context, s Service, delete
 	composeFile, found := d.resolveComposeRuntimeFile(s, projectName)
 
 	if found {
-		var downArgs []string
-		if _, err := exec.LookPath("podman-compose"); err == nil {
-			downArgs = []string{"-p", projectName, "-f", composeFile, "down"}
-			if deleteVolumes {
-				downArgs = append(downArgs, "-v")
-			}
-			cmd := exec.CommandContext(ctx, "podman-compose", downArgs...)
-			cmd.Dir = filepath.Dir(composeFile)
-			d.setupCmdEnv(cmd)
-			_ = cmd.Run()
-		} else if _, err := exec.LookPath("podman"); err == nil {
-			downArgs = []string{"compose", "-p", projectName, "-f", composeFile, "down"}
-			if deleteVolumes {
-				downArgs = append(downArgs, "-v")
-			}
-			cmd := exec.CommandContext(ctx, "podman", downArgs...)
-			cmd.Dir = filepath.Dir(composeFile)
-			d.setupCmdEnv(cmd)
-			_ = cmd.Run()
+		usePod := s.InPod || s.RuntimeTarget == "pod"
+		runner := selectComposeRunner(usePod)
+		cmdArgs := []string{"down"}
+		if deleteVolumes {
+			cmdArgs = append(cmdArgs, "-v")
 		}
+		cmd := exec.CommandContext(ctx, runner.Name, runner.args(projectName, composeFile, usePod, cmdArgs...)...)
+		cmd.Dir = filepath.Dir(composeFile)
+		d.setupCmdEnv(cmd)
+		_ = cmd.Run()
 	}
 
 	if d.podmanClient != nil {

@@ -52,17 +52,17 @@ func resolveGitRepoAndBranch(s Service) (string, string, error) {
 }
 
 // readGitCommitMetadata reads HEAD hash/message from an existing checkout.
-func readGitCommitMetadata(dir string) (commitHash, commitMsg string) {
+func readGitCommitMetadata(ctx context.Context, dir string) (commitHash, commitMsg string) {
 	if strings.TrimSpace(dir) == "" {
 		return "", ""
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		return "", ""
 	}
-	if out, err := exec.Command("git", "-C", dir, "rev-parse", "--short", "HEAD").Output(); err == nil {
+	if out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD").Output(); err == nil {
 		commitHash = strings.TrimSpace(string(out))
 	}
-	if out, err := exec.Command("git", "-C", dir, "log", "-1", "--pretty=%s").Output(); err == nil {
+	if out, err := exec.CommandContext(ctx, "git", "-C", dir, "log", "-1", "--pretty=%s").Output(); err == nil {
 		commitMsg = strings.TrimSpace(string(out))
 	}
 	return commitHash, commitMsg
@@ -70,7 +70,7 @@ func readGitCommitMetadata(dir string) (commitHash, commitMsg string) {
 
 // quadletGitMetadata resolves commit metadata from the synced Git workspace
 // when a Quadlet service is backed by a Git repository or a promoted Compose stack.
-func (d *Deployer) quadletGitMetadata(s Service) (commitHash, commitMsg string) {
+func (d *Deployer) quadletGitMetadata(ctx context.Context, s Service) (commitHash, commitMsg string) {
 	if strings.TrimSpace(s.GitRepo) == "" && strings.TrimSpace(s.GithubAppID) == "" &&
 		s.SourceType != "git" && s.SourceType != "github" && s.Source != "git" &&
 		!isGitSource(s) && !isGitCompose(s) {
@@ -81,12 +81,12 @@ func (d *Deployer) quadletGitMetadata(s Service) (commitHash, commitMsg string) 
 		projectName = GenerateContainerName(s.ProjectID, s.Name)
 	}
 	workspace := filepath.Join(d.dataDir, "compose", s.ProjectID, projectName, "code")
-	if hash, msg := readGitCommitMetadata(workspace); hash != "" || msg != "" {
+	if hash, msg := readGitCommitMetadata(ctx, workspace); hash != "" || msg != "" {
 		return hash, msg
 	}
 	// Fall back to a worked checkout if one exists at the legacy project path.
 	legacy := filepath.Join(d.dataDir, "compose", s.ProjectID, s.Name, "code")
-	return readGitCommitMetadata(legacy)
+	return readGitCommitMetadata(ctx, legacy)
 }
 
 // cloneRepoToDir performs a shallow, authenticated clone (GitHub App installation

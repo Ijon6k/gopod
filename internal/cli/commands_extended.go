@@ -1,0 +1,449 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+const usageMonitoring = `Usage: gopod monitoring [summary] [--scope host|service|storage_df] [--target id] [--range 1h]
+
+Query host metrics, service metric history, or Podman disk usage.
+`
+
+func runMonitoring(e *env, args []string) error {
+	var scope, target, rng string
+	pos, err := subFlags("monitoring", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&scope, "scope", "host", "scope: host, service, or storage_df")
+		fs.StringVar(&target, "target", "", "target service ID for scope=service")
+		fs.StringVar(&rng, "range", "1h", "history range: 1h, 6h, 24h, 7d")
+	})
+	if err != nil {
+		return err
+	}
+	verb, _ := sub(pos)
+	if verb != "" && verb != "summary" {
+		return fmt.Errorf("unknown monitoring subcommand %q", verb)
+	}
+	return e.action("monitoring_summary", map[string]any{"scope": scope, "targetId": target, "range": rng})
+}
+
+const usageCaddy = `Usage: gopod caddy <get|reload|set-custom> [args]
+
+  get                          Show active and custom Caddyfile
+  reload                       Reload Caddy
+  set-custom [--file p | --content text | --clear]
+                               Save custom Caddyfile snippet (--clear removes it)
+`
+
+func runCaddy(e *env, args []string) error {
+	var file, content string
+	var clear bool
+	pos, err := subFlags("caddy", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&file, "file", "", "read custom Caddyfile snippet from a local file or - for stdin")
+		fs.StringVar(&content, "content", "", "inline custom Caddyfile snippet")
+		fs.BoolVar(&clear, "clear", false, "clear the custom Caddyfile snippet")
+	})
+	if err != nil {
+		return err
+	}
+	verb, _ := sub(pos)
+	switch verb {
+	case "", "get":
+		return e.action("caddy_config", map[string]any{"action": "get"})
+	case "reload":
+		return e.action("caddy_config", map[string]any{"action": "reload"})
+	case "set-custom", "set":
+		body := content
+		if clear {
+			body = ""
+		} else if file != "" {
+			data, err := readInput(file)
+			if err != nil {
+				return err
+			}
+			body = data
+		}
+		return e.action("caddy_config", map[string]any{"action": "set_custom", "customCaddyfile": body})
+	default:
+		return fmt.Errorf("unknown caddy subcommand %q", verb)
+	}
+}
+
+//nolint:gosec // usage text only, no credential material
+const usageCredentials = `Usage: gopod credentials <subcommand> [args] [flags]
+
+  list                                       List SSH keys, Git tokens, registries, secrets, GitHub Apps
+  create <sshKey|gitToken|registry|secret> [flags]
+  rotate <kind> <id> [flags]
+  delete <kind> <id>
+
+Flags:
+  --name n --provider github|gitlab|gitea|custom --username u --url u --token t
+  --secret-value v --driver file --public-key k --private-key k
+  --public-key-file p --private-key-file p --secret-file p --token-file p
+`
+
+func runCredentials(e *env, args []string) error {
+	var name, provider, username, rawURL, token, secretValue, driver, pubKey, privKey string
+	var pubFile, privFile, secretFile, tokenFile string
+	pos, err := subFlags("credentials", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&name, "name", "", "credential name")
+		fs.StringVar(&provider, "provider", "", "Git provider")
+		fs.StringVar(&username, "username", "", "username")
+		fs.StringVar(&rawURL, "url", "", "registry URL")
+		fs.StringVar(&token, "token", "", "Git or registry token")
+		fs.StringVar(&secretValue, "secret-value", "", "Podman secret value")
+		fs.StringVar(&driver, "driver", "", "Podman secret driver")
+		fs.StringVar(&pubKey, "public-key", "", "SSH public key")
+		fs.StringVar(&privKey, "private-key", "", "SSH private key PEM")
+		fs.StringVar(&pubFile, "public-key-file", "", "read SSH public key from file")
+		fs.StringVar(&privFile, "private-key-file", "", "read SSH private key from file")
+		fs.StringVar(&secretFile, "secret-file", "", "read Podman secret value from file")
+		fs.StringVar(&tokenFile, "token-file", "", "read token from file")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	load := func(path string, dst *string) error {
+		if path == "" {
+			return nil
+		}
+		data, err := readInput(path)
+		if err != nil {
+			return err
+		}
+		*dst = strings.TrimRight(data, "\n")
+		return nil
+	}
+	if err := load(pubFile, &pubKey); err != nil {
+		return err
+	}
+	if err := load(privFile, &privKey); err != nil {
+		return err
+	}
+	if err := load(secretFile, &secretValue); err != nil {
+		return err
+	}
+	if err := load(tokenFile, &token); err != nil {
+		return err
+	}
+	switch verb {
+	case "list", "ls", "":
+		return e.action("credentials_list", nil)
+	case "create", "add", "rotate", "delete", "rm":
+		action := verb
+		if action == "add" {
+			action = "create"
+		}
+		if action == "rm" {
+			action = "delete"
+		}
+		if err := requireArgs(rest, 1, "gopod credentials "+verb+" <kind> [id] [flags]"); err != nil {
+			return err
+		}
+		kind := rest[0]
+		a := map[string]any{"action": action, "kind": kind, "name": name, "provider": provider, "username": username, "url": rawURL, "token": token, "secretValue": secretValue, "driver": driver, "publicKey": pubKey, "privateKey": privKey}
+		if action == "create" {
+			return e.action("credentials_manage", a)
+		}
+		if err := requireArgs(rest, 2, "gopod credentials "+verb+" <kind> <id> [flags]"); err != nil {
+			return err
+		}
+		a["id"] = rest[1]
+		return e.action("credentials_manage", a)
+	default:
+		return fmt.Errorf("unknown credentials subcommand %q", verb)
+	}
+}
+
+const usageNotifications = `Usage: gopod notifications <list|test> [channelId]
+
+  list             List configured notification channels
+  test <channelId> Send a test notification
+`
+
+func runNotifications(e *env, args []string) error {
+	verb, rest := sub(args)
+	switch verb {
+	case "list", "ls", "":
+		return e.action("notifications_manage", map[string]any{"action": "list"})
+	case "test":
+		if err := requireArgs(rest, 1, "gopod notifications test <channelId>"); err != nil {
+			return err
+		}
+		return e.action("notifications_manage", map[string]any{"action": "test", "channelId": rest[0]})
+	default:
+		return fmt.Errorf("unknown notifications subcommand %q", verb)
+	}
+}
+
+const usageRepo = `Usage: gopod repo <apps|repos|branches|compose|tree|file> [args] [flags]
+
+  apps                                   List configured GitHub Apps
+  repos [--app appId]                    List accessible repositories (incl. private)
+  branches <owner> <repo> [--app id]     List branches
+  compose <owner> <repo> [--ref ref]     Find Compose manifests in the repository
+  tree <owner> <repo> [--ref ref]        List repository tree
+  file <owner> <repo> <path> [--ref ref] Read one repository file
+
+Flags: --app appId --owner owner --repo repo --ref branch|tag|sha --path file
+`
+
+func runRepo(e *env, args []string) error {
+	var app, owner, repo, ref, path string
+	pos, err := subFlags("repo", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&app, "app", "", "GitHub App ID")
+		fs.StringVar(&owner, "owner", "", "repository owner")
+		fs.StringVar(&repo, "repo", "", "repository name")
+		fs.StringVar(&ref, "ref", "", "branch, tag, or commit SHA")
+		fs.StringVar(&path, "path", "", "file path")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	a := map[string]any{"appId": app, "owner": owner, "repo": repo, "ref": ref, "path": path}
+	need := func() error { return requireArgs(rest, 2, "gopod repo "+verb+" <owner> <repo> [path]") }
+	switch verb {
+	case "apps":
+		a["mode"] = "apps"
+	case "repos":
+		a["mode"] = "repos"
+	case "branches":
+		if err := need(); err != nil {
+			return err
+		}
+		a["mode"] = "branches"
+		if owner == "" {
+			a["owner"] = rest[0]
+		}
+		if repo == "" {
+			a["repo"] = rest[1]
+		}
+	case "compose":
+		if err := need(); err != nil {
+			return err
+		}
+		a["mode"] = "compose"
+		if owner == "" {
+			a["owner"] = rest[0]
+		}
+		if repo == "" {
+			a["repo"] = rest[1]
+		}
+	case "tree":
+		if err := need(); err != nil {
+			return err
+		}
+		a["mode"] = "tree"
+		if owner == "" {
+			a["owner"] = rest[0]
+		}
+		if repo == "" {
+			a["repo"] = rest[1]
+		}
+	case "file":
+		if err := requireArgs(rest, 3, "gopod repo file <owner> <repo> <path>"); err != nil {
+			return err
+		}
+		a["mode"] = "file"
+		if owner == "" {
+			a["owner"] = rest[0]
+		}
+		if repo == "" {
+			a["repo"] = rest[1]
+		}
+		if path == "" {
+			a["path"] = rest[2]
+		}
+	default:
+		return fmt.Errorf("unknown repo subcommand %q", verb)
+	}
+	return e.action("repo_read", a)
+}
+
+const usagePod = `Usage: gopod pod <attach|detach> <serviceId> [flags]
+
+  attach <serviceId> --pod <podName> [--ports 8080:80,8443:443]
+  detach <serviceId> [--pod <podName>]
+
+Attach or detach a service from a Podman pod.
+`
+
+func runPod(e *env, args []string) error {
+	var podName, ports string
+	pos, err := subFlags("pod", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&podName, "pod", "", "target pod name")
+		fs.StringVar(&ports, "ports", "", "comma-separated port mappings")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	if verb != "attach" && verb != "detach" {
+		return fmt.Errorf("unknown pod subcommand %q (use attach or detach)", verb)
+	}
+	if err := requireArgs(rest, 1, "gopod pod "+verb+" <serviceId>"); err != nil {
+		return err
+	}
+	a := map[string]any{"action": verb, "serviceId": rest[0], "podName": podName}
+	if ports != "" {
+		a["ports"] = splitCSV(ports)
+	}
+	return e.action("pod_membership", a)
+}
+
+const usageTemplates = `Usage: gopod templates <subcommand> [args] [flags]
+
+  list [--category c] [--source builtin|custom] [--q query]
+  get <templateId>
+  delete <templateId>
+  save --file template.json              Create a custom template from JSON
+  update <templateId> --file template.json
+  import-url <url> [--origin label]      Import templates from a JSON URL
+  preview [templateId] [--compose-file path] [--env KEY=VALUE ...]
+  preview --compose-file path --env KEY=VALUE
+`
+
+func runTemplates(e *env, args []string) error {
+	var category, source, query, file, composeFile, origin string
+	var envs stringList
+	pos, err := subFlags("templates", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&category, "category", "", "category filter")
+		fs.StringVar(&source, "source", "", "source filter: builtin or custom")
+		fs.StringVar(&query, "q", "", "search query")
+		fs.StringVar(&file, "file", "", "template JSON file or - for stdin")
+		fs.StringVar(&composeFile, "compose-file", "", "Compose file for preview, or - for stdin")
+		fs.StringVar(&origin, "origin", "", "origin label for URL import")
+		fs.Var(&envs, "env", "template env KEY=VALUE (repeatable)")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	decodeFile := func() (map[string]any, error) {
+		if file == "" {
+			return nil, errors.New("--file is required")
+		}
+		data, err := readInput(file)
+		if err != nil {
+			return nil, err
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(data), &payload); err != nil {
+			return nil, fmt.Errorf("parse template JSON: %w", err)
+		}
+		return payload, nil
+	}
+	switch verb {
+	case "list", "ls", "":
+		q := url.Values{}
+		if category != "" {
+			q.Set("category", category)
+		}
+		if source != "" {
+			q.Set("source", source)
+		}
+		if query != "" {
+			q.Set("q", query)
+		}
+		var out any
+		if err := e.client.Do(http.MethodGet, "/api/templates?"+q.Encode(), nil, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	case "get":
+		if err := requireArgs(rest, 1, "gopod templates get <templateId>"); err != nil {
+			return err
+		}
+		var out any
+		if err := e.client.Do(http.MethodGet, "/api/templates/"+url.PathEscape(rest[0]), nil, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	case "delete", "rm":
+		if err := requireArgs(rest, 1, "gopod templates delete <templateId>"); err != nil {
+			return err
+		}
+		return e.client.Do(http.MethodDelete, "/api/templates/"+url.PathEscape(rest[0]), nil, nil)
+	case "save", "create":
+		payload, err := decodeFile()
+		if err != nil {
+			return err
+		}
+		var out any
+		if err := e.client.Do(http.MethodPost, "/api/templates", payload, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	case "update":
+		if err := requireArgs(rest, 1, "gopod templates update <templateId> --file template.json"); err != nil {
+			return err
+		}
+		payload, err := decodeFile()
+		if err != nil {
+			return err
+		}
+		var out any
+		if err := e.client.Do(http.MethodPut, "/api/templates/"+url.PathEscape(rest[0]), payload, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	case "import-url", "import":
+		target := ""
+		if len(rest) > 0 {
+			target = rest[0]
+		}
+		if target == "" {
+			return errors.New("provide a URL: gopod templates import-url <url>")
+		}
+		payload := map[string]any{"url": target, "origin": origin}
+		var out any
+		if err := e.client.Do(http.MethodPost, "/api/templates/import-url", payload, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	case "preview":
+		payload := map[string]any{}
+		if len(rest) > 0 {
+			payload["templateId"] = rest[0]
+		}
+		previewFile := composeFile
+		if previewFile == "" {
+			previewFile = file
+		}
+		if previewFile != "" {
+			data, err := readInput(previewFile)
+			if err != nil {
+				return err
+			}
+			payload["compose"] = data
+		}
+		if len(envs) > 0 {
+			env, err := parseAssignments(envs)
+			if err != nil {
+				return err
+			}
+			payload["env"] = env
+		}
+		var out any
+		if err := e.client.Do(http.MethodPost, "/api/templates/preview", payload, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	default:
+		return fmt.Errorf("unknown templates subcommand %q", verb)
+	}
+}

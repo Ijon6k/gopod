@@ -17,13 +17,13 @@ func printJSON(w io.Writer, v any) {
 }
 
 // listKeys are the response keys that hold a list of rows.
-var listKeys = []string{"projects", "services", "deployments", "domains", "snapshots", "items", "entries", "envVars", "tokens", "actions"}
+var listKeys = []string{"projects", "services", "deployments", "domains", "snapshots", "items", "entries", "envVars", "tokens", "actions", "destinations", "schedules", "channels", "apps", "repositories", "branches", "composeFiles", "sshKeys", "gitTokens", "registries", "secrets", "githubApps", "templates"}
 
 // tableColumns are preferred columns per row shape, in order.
-var tableColumns = []string{"id", "name", "key", "hostname", "projectId", "serviceId", "type", "status", "value", "secret", "image", "number", "trigger", "action", "actor", "volumeName", "size", "createdAt", "startedAt"}
+var tableColumns = []string{"id", "name", "key", "label", "hostname", "projectId", "serviceId", "type", "status", "value", "secret", "image", "number", "trigger", "action", "actor", "volumeName", "cron", "destinationId", "enabled", "size", "createdAt", "startedAt"}
 
 // listEnvelopeMeta are the non-row keys a list envelope may carry beside its rows.
-var listEnvelopeMeta = map[string]bool{"kind": true, "hasMore": true, "limit": true, "offset": true, "total": true, "source": true, "serviceId": true}
+var listEnvelopeMeta = map[string]bool{"kind": true, "hasMore": true, "nextCursor": true, "limit": true, "offset": true, "total": true, "source": true, "serviceId": true}
 
 // printHuman renders an action result as a table when it is list-shaped, otherwise key/value or JSON.
 func printHuman(w io.Writer, v any) {

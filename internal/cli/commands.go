@@ -227,7 +227,7 @@ Usage:
 Commands:
 `)
 	for _, c := range commands {
-		fmt.Fprintf(w, "  %-12s %s\n", c.name, c.summary)
+		fmt.Fprintf(w, "  %-14s %s\n", c.name, c.summary)
 	}
 	fmt.Fprint(w, `
 Global flags:
@@ -263,9 +263,16 @@ func init() {
 		{name: "env", summary: "List, set, remove, or reveal environment variables", usage: usageEnv, run: runEnv},
 		{name: "quadlet", summary: "Preview, validate, promote, demote, or reload Quadlet units", usage: usageQuadlet, run: runQuadlet},
 		{name: "domains", summary: "Manage ingress domains and DNS validation", usage: usageDomains, run: runDomains},
-		{name: "backups", summary: "List, create, delete, or restore volume backups", usage: usageBackups, run: runBackups},
+		{name: "caddy", summary: "Inspect or update Caddy configuration", usage: usageCaddy, run: runCaddy},
+		{name: "backups", summary: "Manage volume/DB backups, S3 destinations, and schedules", usage: usageBackups, run: runBackups},
 		{name: "gc", summary: "Preview or run storage garbage collection", usage: usageGC, run: runGC},
-		{name: "runtime", summary: "Inspect Podman containers, images, volumes, networks", usage: usageRuntime, run: runRuntime},
+		{name: "runtime", summary: "Inspect or control Podman runtime resources", usage: usageRuntime, run: runRuntime},
+		{name: "monitoring", summary: "Query host, service, or disk monitoring metrics", usage: usageMonitoring, run: runMonitoring},
+		{name: "repo", summary: "Read GitHub repositories through configured GitHub Apps", usage: usageRepo, run: runRepo},
+		{name: "pod", summary: "Attach or detach services from Podman pods", usage: usagePod, run: runPod},
+		{name: "templates", summary: "List, import, preview, and manage service templates", usage: usageTemplates, run: runTemplates},
+		{name: "credentials", summary: "List, create, rotate, or delete credentials", usage: usageCredentials, run: runCredentials},
+		{name: "notifications", summary: "List or test notification channels", usage: usageNotifications, run: runNotifications},
 		{name: "audit", summary: "Query audit and activity logs", usage: usageAudit, run: runAudit},
 		{name: "actions", summary: "List actions available to the current token", usage: usageActions, run: runActions},
 	}

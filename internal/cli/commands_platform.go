@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -135,21 +136,67 @@ func findDomain(e *env, project, id string) (map[string]any, error) {
 	return nil, nil
 }
 
-const usageBackups = `Usage: gopod backups <subcommand> [args]
+const usageBackups = `Usage: gopod backups <subcommand> [args] [flags]
 
+Volume backups and snapshots:
   list [--project id]
   create --project id --volume name [--service id] [--destination id]
   delete <snapshotId>
   restore <snapshotId>
+  verify <snapshotId>                         Verify remote S3 object checksum/size
+
+Remote S3-compatible destinations:
+  destinations list
+  destinations create --name n --endpoint url --bucket b --access-key k --secret-key s
+                      [--region us-east-1] [--prefix p] [--path-style]
+  destinations test <destinationId>
+  destinations delete <destinationId>
+
+Automated schedules:
+  schedules list [--project id]
+  schedules create --project id --volume target --cron "0 2 * * *" [--service id]
+                   [--label text] [--retention 7] [--destination id] [--disabled]
+  schedules toggle <scheduleId>
+  schedules delete <scheduleId>
+
+Database logical dumps/restores:
+  db dump --project id --service id --engine postgres|mysql|mariadb|mongodb|redis
+          [--database db] [--username u] [--password p] [--container name] [--destination id]
+  db restore <snapshotId> [--service id] [--container name] [--database db] [--username u] [--password p]
+
+Examples:
+  gopod backups destinations create --name S3 --endpoint https://s3.example.com --bucket backups --access-key AK --secret-key SK --path-style
+  gopod backups schedules create --project shop --volume shop_data --cron "0 2 * * *" --destination dest-1
+  gopod backups db dump --project shop --service shop-db-1 --engine postgres --database app --username app --password secret
 `
 
 func runBackups(e *env, args []string) error {
-	var project, volume, service, destination string
+	var project, volume, service, destination, name, endpoint, region, bucket, prefix string
+	var accessKey, secretKey, cron, label, engine, database, username, password, container string
+	var retention int
+	var pathStyle, disabled bool
 	pos, err := subFlags("backups", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&project, "project", "", "project id")
-		fs.StringVar(&volume, "volume", "", "volume name")
+		fs.StringVar(&volume, "volume", "", "volume name or db:<engine> or system:gopod")
 		fs.StringVar(&service, "service", "", "service id")
 		fs.StringVar(&destination, "destination", "", "remote destination id")
+		fs.StringVar(&name, "name", "", "destination/schedule display name")
+		fs.StringVar(&endpoint, "endpoint", "", "S3 endpoint URL")
+		fs.StringVar(&region, "region", "", "S3 region (default us-east-1)")
+		fs.StringVar(&bucket, "bucket", "", "S3 bucket")
+		fs.StringVar(&prefix, "prefix", "", "S3 object key prefix")
+		fs.StringVar(&accessKey, "access-key", "", "S3 access key ID")
+		fs.StringVar(&secretKey, "secret-key", "", "S3 secret access key")
+		fs.StringVar(&cron, "cron", "", "5-field cron expression")
+		fs.StringVar(&label, "label", "", "schedule label")
+		fs.StringVar(&engine, "engine", "", "database engine: postgres, mysql, mariadb, mongodb, redis")
+		fs.StringVar(&database, "database", "", "database name")
+		fs.StringVar(&username, "username", "", "database username")
+		fs.StringVar(&password, "password", "", "database password")
+		fs.StringVar(&container, "container", "", "container name override")
+		fs.IntVar(&retention, "retention", 0, "schedule retention count (default 7)")
+		fs.BoolVar(&pathStyle, "path-style", false, "use path-style S3 URLs")
+		fs.BoolVar(&disabled, "disabled", false, "create schedule disabled")
 	})
 	if err != nil {
 		return err
@@ -163,15 +210,78 @@ func runBackups(e *env, args []string) error {
 			return errors.New("--project and --volume are required")
 		}
 		return e.action("backups_manage", map[string]any{"action": "create", "projectId": project, "volumeName": volume, "serviceId": service, "destinationId": destination})
-	case "delete", "rm", "restore":
+	case "delete", "rm", "restore", "verify":
 		if err := requireArgs(rest, 1, "gopod backups "+verb+" <snapshotId>"); err != nil {
 			return err
+		}
+		if verb == "verify" {
+			return e.action("backup_verify", map[string]any{"snapshotId": rest[0]})
 		}
 		act := verb
 		if act == "rm" {
 			act = "delete"
 		}
 		return e.action("backups_manage", map[string]any{"action": act, "snapshotId": rest[0]})
+	case "destinations", "dest", "destination":
+		subverb, srest := sub(rest)
+		switch subverb {
+		case "list", "ls", "":
+			return e.action("backup_destinations", map[string]any{"action": "list"})
+		case "create", "add":
+			a := map[string]any{"action": "create", "name": name, "endpoint": endpoint, "region": region, "bucket": bucket, "prefix": prefix, "accessKey": accessKey, "secretKey": secretKey, "forcePathStyle": pathStyle}
+			return e.action("backup_destinations", a)
+		case "test":
+			if err := requireArgs(srest, 1, "gopod backups destinations test <destinationId>"); err != nil {
+				return err
+			}
+			return e.action("backup_destinations", map[string]any{"action": "test", "destinationId": srest[0]})
+		case "delete", "rm":
+			if err := requireArgs(srest, 1, "gopod backups destinations delete <destinationId>"); err != nil {
+				return err
+			}
+			return e.action("backup_destinations", map[string]any{"action": "delete", "destinationId": srest[0]})
+		default:
+			return fmt.Errorf("unknown backups destinations subcommand %q", subverb)
+		}
+	case "schedules", "schedule":
+		subverb, srest := sub(rest)
+		switch subverb {
+		case "list", "ls", "":
+			return e.action("backup_schedules", map[string]any{"action": "list", "projectId": project})
+		case "create", "add":
+			a := map[string]any{"action": "create", "projectId": project, "serviceId": service, "volumeName": volume, "cron": cron, "label": label, "destinationId": destination, "enabled": !disabled}
+			if retention > 0 {
+				a["retentionCount"] = retention
+			}
+			return e.action("backup_schedules", a)
+		case "toggle":
+			if err := requireArgs(srest, 1, "gopod backups schedules toggle <scheduleId>"); err != nil {
+				return err
+			}
+			return e.action("backup_schedules", map[string]any{"action": "toggle", "scheduleId": srest[0]})
+		case "delete", "rm":
+			if err := requireArgs(srest, 1, "gopod backups schedules delete <scheduleId>"); err != nil {
+				return err
+			}
+			return e.action("backup_schedules", map[string]any{"action": "delete", "scheduleId": srest[0]})
+		default:
+			return fmt.Errorf("unknown backups schedules subcommand %q", subverb)
+		}
+	case "db", "database":
+		subverb, drest := sub(rest)
+		switch subverb {
+		case "dump":
+			a := map[string]any{"action": "dump", "projectId": project, "serviceId": service, "engine": engine, "database": database, "username": username, "password": password, "containerName": container, "destinationId": destination}
+			return e.action("db_backup_restore", a)
+		case "restore":
+			if err := requireArgs(drest, 1, "gopod backups db restore <snapshotId>"); err != nil {
+				return err
+			}
+			a := map[string]any{"action": "restore", "snapshotId": drest[0], "serviceId": service, "containerName": container, "database": database, "username": username, "password": password}
+			return e.action("db_backup_restore", a)
+		default:
+			return fmt.Errorf("unknown backups db subcommand %q", subverb)
+		}
 	default:
 		return fmt.Errorf("unknown backups subcommand %q", verb)
 	}
@@ -202,50 +312,175 @@ func runGC(e *env, args []string) error {
 	}
 }
 
-const usageRuntime = `Usage: gopod runtime <containers|images|volumes|networks|pods|quadlets>
+const usageRuntime = `Usage: gopod runtime <inventory command|action command>
 
-Lists Podman runtime inventory on the server.
+Inventory (read-only):
+  containers | images | volumes | networks | pods | quadlets
+
+Mutations:
+  action <start|stop|restart|remove> <container|pod|image|volume|network> <id> [--force]
+  start|stop|restart <container|pod> <id>
+  remove <container|pod|image|volume|network> <id> [--force]
+
+Examples:
+  gopod runtime containers
+  gopod runtime restart container web-1
+  gopod runtime remove volume old_data --force
 `
 
 func runRuntime(e *env, args []string) error {
-	kind, _ := sub(args)
-	switch kind {
-	case "containers", "images", "volumes", "networks", "pods", "quadlets":
-		return e.action("runtime_inventory", map[string]any{"kind": kind})
-	case "":
-		return errors.New("specify containers, images, volumes, networks, pods, or quadlets")
-	default:
-		return fmt.Errorf("unknown runtime kind %q", kind)
-	}
-}
-
-const usageAudit = `Usage: gopod audit list [--activity] [--category c] [--project id] [--limit N]
-
-Shows security audit logs (default) or operational activity (--activity).
-`
-
-func runAudit(e *env, args []string) error {
-	var activity bool
-	var category, project string
-	var limit int
-	pos, err := subFlags("audit", args, func(fs *flag.FlagSet) {
-		fs.BoolVar(&activity, "activity", false, "activity log instead of audit log")
-		fs.StringVar(&category, "category", "", "audit category")
-		fs.StringVar(&project, "project", "", "project id")
-		fs.IntVar(&limit, "limit", 50, "max entries")
+	var force bool
+	pos, err := subFlags("runtime", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&force, "force", false, "force removal when applicable")
 	})
 	if err != nil {
 		return err
 	}
-	verb, _ := sub(pos)
-	if verb != "" && verb != "list" && verb != "ls" {
+	kind, rest := sub(pos)
+	switch kind {
+	case "containers", "images", "volumes", "networks", "pods", "quadlets":
+		if len(rest) > 0 {
+			// Allow shorthand: runtime <action> <kind> <id> is handled below,
+			// so inventory commands do not accept trailing arguments.
+			return fmt.Errorf("unexpected argument %q for runtime inventory", rest[0])
+		}
+		return e.action("runtime_inventory", map[string]any{"kind": kind})
+	case "action", "start", "stop", "restart", "remove", "rm":
+		action := kind
+		if kind == "action" {
+			if len(rest) < 3 {
+				return fmt.Errorf("usage: gopod runtime action <start|stop|restart|remove> <kind> <id> [--force]")
+			}
+			action = rest[0]
+			rest = rest[1:]
+		}
+		if len(rest) < 2 {
+			return fmt.Errorf("usage: gopod runtime %s <kind> <id> [--force]", action)
+		}
+		if action == "rm" {
+			action = "remove"
+		}
+		kind := strings.TrimSuffix(rest[0], "s")
+		switch kind {
+		case "container", "pod", "image", "volume", "network":
+		default:
+			return fmt.Errorf("unknown runtime resource kind %q", rest[0])
+		}
+		return e.action("runtime_action", map[string]any{"kind": kind, "id": rest[1], "action": action, "force": force})
+	case "":
+		return errors.New("specify containers, images, volumes, networks, pods, quadlets, or action")
+	default:
+		return fmt.Errorf("unknown runtime resource or action %q", kind)
+	}
+}
+
+const usageAudit = `Usage: gopod audit <list|trail|show> [flags]
+
+  list [--source audit|activity] [--category c] [--action a] [--actor who]
+       [--status s] [--project id] [--service id] [--from time] [--to time]
+       [--limit N] [--offset N]
+  trail [same filters] [--cursor token] [--limit N]
+       Cursor-based audit trail from GET /api/audit-log (newest first)
+  show <eventId>                      Show one canonical audit event
+
+--activity is shorthand for --source activity on list.
+`
+
+func runAudit(e *env, args []string) error {
+	var activity bool
+	var source, category, action, actor, status, project, service, from, to, cursor, trailLimit string
+	var limit, offset int
+	pos, err := subFlags("audit", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&activity, "activity", false, "activity log instead of audit log")
+		fs.StringVar(&source, "source", "", "audit or activity")
+		fs.StringVar(&category, "category", "", "audit category")
+		fs.StringVar(&action, "action", "", "exact action filter")
+		fs.StringVar(&actor, "actor", "", "actor substring filter")
+		fs.StringVar(&status, "status", "", "outcome/status filter")
+		fs.StringVar(&project, "project", "", "project id")
+		fs.StringVar(&service, "service", "", "service id")
+		fs.StringVar(&from, "from", "", "start time (RFC3339 or YYYY-MM-DD)")
+		fs.StringVar(&to, "to", "", "end time (RFC3339 or YYYY-MM-DD)")
+		fs.StringVar(&cursor, "cursor", "", "cursor for trail")
+		fs.StringVar(&trailLimit, "trail-limit", "", "trail page size (default 50)")
+		fs.IntVar(&limit, "limit", 50, "max entries")
+		fs.IntVar(&offset, "offset", 0, "offset for list")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	a := map[string]any{"source": source, "category": category, "action": action, "actor": actor, "status": status, "projectId": project, "serviceId": service, "from": from, "to": to, "limit": limit, "offset": offset}
+	if source == "" {
+		if activity {
+			a["source"] = "activity"
+		} else {
+			a["source"] = "audit"
+		}
+	}
+	query := map[string]string{}
+	if project != "" {
+		query["projectId"] = project
+	}
+	if service != "" {
+		query["serviceId"] = service
+	}
+	if category != "" {
+		query["category"] = category
+	}
+	if action != "" {
+		query["action"] = action
+	}
+	if actor != "" {
+		query["actor"] = actor
+	}
+	if status != "" {
+		query["status"] = status
+	}
+	if source != "" {
+		query["source"] = source
+	}
+	if from != "" {
+		query["from"] = from
+	}
+	if to != "" {
+		query["to"] = to
+	}
+	switch verb {
+	case "", "list", "ls", "query":
+		return e.action("audit_query", a)
+	case "trail":
+		q := url.Values{}
+		for k, v := range query {
+			q.Set(k, v)
+		}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		if trailLimit != "" {
+			q.Set("limit", trailLimit)
+		} else {
+			q.Set("limit", strconv.Itoa(limit))
+		}
+		var out any
+		if err := e.client.Do(http.MethodGet, "/api/audit-log?"+q.Encode(), nil, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	case "show", "get":
+		if err := requireArgs(rest, 1, "gopod audit show <eventId>"); err != nil {
+			return err
+		}
+		var out any
+		if err := e.client.Do(http.MethodGet, "/api/audit-log/"+url.PathEscape(rest[0]), nil, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	default:
 		return fmt.Errorf("unknown audit subcommand %q", verb)
 	}
-	source := "audit"
-	if activity {
-		source = "activity"
-	}
-	return e.action("audit_query", map[string]any{"source": source, "category": category, "projectId": project, "limit": limit})
 }
 
 const usageActions = `Usage: gopod actions [run <name> [key=value...]]

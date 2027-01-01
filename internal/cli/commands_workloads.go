@@ -9,22 +9,25 @@ import (
 	"time"
 )
 
-const usageProjects = `Usage: gopod projects <list|get|create|delete> [args]
+const usageProjects = `Usage: gopod projects <list|get|create|update|delete> [args]
 
   list                                    List accessible projects
   get <projectId>                         Show a project with services and domains
   create <name> [--id slug] [--description text]
+  update <projectId> [--name n] [--description text]
   delete <projectId>                      Delete an empty project
 
 Examples:
   gopod projects list
   gopod projects create "Web Shop" --id shop
+  gopod projects update shop --description "Public storefront"
 `
 
 func runProjects(e *env, args []string) error {
-	var id, desc string
+	var id, name, desc string
 	pos, err := subFlags("projects", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&id, "id", "", "project slug")
+		fs.StringVar(&name, "name", "", "project name")
 		fs.StringVar(&desc, "description", "", "description")
 	})
 	if err != nil {
@@ -44,6 +47,18 @@ func runProjects(e *env, args []string) error {
 			return err
 		}
 		return e.action("projects_create", map[string]any{"name": rest[0], "id": id, "description": desc})
+	case "update":
+		if err := requireArgs(rest, 1, "gopod projects update <projectId> [--name n] [--description text]"); err != nil {
+			return err
+		}
+		a := map[string]any{"projectId": rest[0]}
+		if name != "" {
+			a["name"] = name
+		}
+		if desc != "" {
+			a["description"] = desc
+		}
+		return e.action("projects_update", a)
 	case "delete", "rm":
 		if err := requireArgs(rest, 1, "gopod projects delete <projectId>"); err != nil {
 			return err
@@ -58,44 +73,174 @@ const usageServices = `Usage: gopod services <subcommand> [args] [flags]
 
   list [--project id]                     List services
   get <serviceId>                         Show service configuration (secrets masked)
-  create --project id --name n --type t [--image img] [--port N] [--git-repo url] [--branch b]
-  update <serviceId> [--image img] [--branch b] [--port N] [--name n] [--description d]
+  create --project id --name n --type t [flags]
+  update <serviceId> [flags]
   delete <serviceId> [--volumes]          Delete a service (optionally its volumes)
-  deploy <serviceId>                      Start a new deployment
+  deploy <serviceId> [--image img] [--ref ref] [--commit sha]
   start|stop|restart <serviceId>          Control the running workload
   cancel <serviceId> [--deployment id]    Cancel an in-flight deployment
   rollback <serviceId> --deployment id    Roll back to a previous deployment
+  validate [file] [--service id] [--type auto|compose|quadlet|kubernetes]
+  diagnose <serviceId>                    Runtime, network, and deployment diagnosis
+  exec <serviceId> [--container c] [--timeout N] -- <command...>
+
+Create/update source flags:
+  --source-type t --image img --git-repo url --branch b --github-app id
+  --github-owner owner --github-repo repo --compose-path path
+  --compose-file path --quadlet-file path --dockerfile-path path
+  --git-credential id --ssh-key id --build-type t --build-path path
+  --publish-dir dir --install-cmd cmd --build-cmd cmd --start-cmd cmd
+  --command cmd --entrypoint ep --spa-output --auto-deploy
+  --port N --host-port N --runtime-target standalone|pod|quadlet
 
 Types: application, compose, database, quadlet, pod
 
 Examples:
   gopod services list --project shop
   gopod services create --project shop --name web --type application --image nginx:alpine --port 80
+  gopod services create --project shop --name stack --type compose --compose-file compose.yaml
   gopod services deploy shop-web-1a2b3c
-  gopod services rollback shop-web-1a2b3c --deployment dep-123
+  gopod services exec shop-web-1a2b3c -- ls -la /app
+  gopod services validate compose.yaml --type compose
 `
 
 func runServices(e *env, args []string) error {
-	var project, name, typ, image, gitRepo, branch, description, deployment string
-	var port int
-	var volumes bool
-	pos, err := subFlags("services", args, func(fs *flag.FlagSet) {
-		fs.StringVar(&project, "project", "", "project id")
-		fs.StringVar(&name, "name", "", "service name")
-		fs.StringVar(&typ, "type", "", "service type")
-		fs.StringVar(&image, "image", "", "container image")
-		fs.StringVar(&gitRepo, "git-repo", "", "git repository url")
-		fs.StringVar(&branch, "branch", "", "git branch")
-		fs.StringVar(&description, "description", "", "description")
-		fs.StringVar(&deployment, "deployment", "", "deployment id")
-		fs.IntVar(&port, "port", 0, "container port")
-		fs.BoolVar(&volumes, "volumes", false, "also delete volumes")
+	head, execTail := splitAtDoubleDash(args)
+	var project, name, typ, image, gitRepo, source, sourceType, branch, description, deployment string
+	var imageRef, commit, runtimeTarget string
+	var githubApp, githubOwner, githubRepo, composePath, composeFile, composeYaml, quadletFile, quadletConfig string
+	var dockerfilePath, gitCredential, sshKey, buildType, buildPath, publishDir string
+	var installCmd, buildCmd, startCmd, command, entrypoint string
+	var validateFile, container string
+	var port, hostPort, timeout int
+	var volumes, spaOutput, autoDeploy bool
+	var fs *flag.FlagSet
+	pos, err := subFlags("services", head, func(f *flag.FlagSet) {
+		fs = f
+		f.StringVar(&project, "project", "", "project id")
+		f.StringVar(&name, "name", "", "service name")
+		f.StringVar(&typ, "type", "", "service type")
+		f.StringVar(&image, "image", "", "container image")
+		f.StringVar(&sourceType, "source-type", "", "source type: image, git, or compose")
+		f.StringVar(&source, "source", "", "git repository url")
+		f.StringVar(&gitRepo, "git-repo", "", "git repository url")
+		f.StringVar(&branch, "branch", "", "git branch")
+		f.StringVar(&description, "description", "", "description")
+		f.StringVar(&deployment, "deployment", "", "deployment id")
+		f.StringVar(&imageRef, "ref", "", "git ref or image ref for deploy")
+		f.StringVar(&commit, "commit", "", "git commit for deploy")
+		f.StringVar(&runtimeTarget, "runtime-target", "", "runtime target: standalone, pod, quadlet")
+		f.StringVar(&githubApp, "github-app", "", "GitHub App ID")
+		f.StringVar(&githubOwner, "github-owner", "", "GitHub repository owner")
+		f.StringVar(&githubRepo, "github-repo", "", "GitHub repository name")
+		f.StringVar(&composePath, "compose-path", "", "relative compose file path")
+		f.StringVar(&composeFile, "compose-file", "", "read inline Compose YAML from a local file or - for stdin")
+		f.StringVar(&composeYaml, "compose-yaml", "", "inline Compose YAML content")
+		f.StringVar(&quadletFile, "quadlet-file", "", "read inline Quadlet config from a local file or - for stdin")
+		f.StringVar(&quadletConfig, "quadlet-config", "", "inline Quadlet config content")
+		f.StringVar(&dockerfilePath, "dockerfile-path", "", "relative Dockerfile path")
+		f.StringVar(&gitCredential, "git-credential", "", "Git token credential ID")
+		f.StringVar(&sshKey, "ssh-key", "", "SSH key credential ID")
+		f.StringVar(&buildType, "build-type", "", "build type")
+		f.StringVar(&buildPath, "build-path", "", "relative build context path")
+		f.StringVar(&publishDir, "publish-dir", "", "static publish directory")
+		f.StringVar(&installCmd, "install-cmd", "", "install command")
+		f.StringVar(&buildCmd, "build-cmd", "", "build command")
+		f.StringVar(&startCmd, "start-cmd", "", "start command")
+		f.StringVar(&command, "command", "", "command override")
+		f.StringVar(&entrypoint, "entrypoint", "", "entrypoint override")
+		f.StringVar(&validateFile, "file", "", "validate local manifest/unit file")
+		f.StringVar(&container, "container", "", "container name or id for exec")
+		f.IntVar(&port, "port", 0, "container port")
+		f.IntVar(&hostPort, "host-port", 0, "host port mapping")
+		f.IntVar(&timeout, "timeout", 20, "exec timeout seconds (15-30)")
+		f.BoolVar(&volumes, "volumes", false, "also delete volumes")
+		f.BoolVar(&spaOutput, "spa-output", false, "treat static output as SPA")
+		f.BoolVar(&autoDeploy, "auto-deploy", false, "enable auto deploy on webhook")
 	})
 	if err != nil {
 		return err
 	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	verb, rest := sub(pos)
 	need := func() error { return requireArgs(rest, 1, "gopod services "+verb+" <serviceId>") }
+	buildPayload := func(includeID bool) (map[string]any, error) {
+		a := map[string]any{}
+		if includeID {
+			a["serviceId"] = rest[0]
+		}
+		str := func(flagName, key, val string) {
+			if val != "" || (includeID && set[flagName]) {
+				a[key] = val
+			}
+		}
+		if !includeID {
+			str("", "projectId", project)
+			str("", "type", typ)
+		}
+		str("name", "name", name)
+		str("image", "image", image)
+		str("source-type", "sourceType", sourceType)
+		str("source", "source", source)
+		str("git-repo", "gitRepo", gitRepo)
+		str("branch", "gitBranch", branch)
+		str("description", "description", description)
+		str("runtime-target", "runtimeTarget", runtimeTarget)
+		str("github-app", "githubAppId", githubApp)
+		str("github-owner", "githubOwner", githubOwner)
+		str("github-repo", "githubRepo", githubRepo)
+		str("compose-path", "composePath", composePath)
+		str("compose-yaml", "composeYaml", composeYaml)
+		str("quadlet-config", "quadletConfig", quadletConfig)
+		str("dockerfile-path", "dockerfilePath", dockerfilePath)
+		str("git-credential", "gitCredentialId", gitCredential)
+		str("ssh-key", "sshKeyId", sshKey)
+		str("build-type", "buildType", buildType)
+		str("build-path", "buildPath", buildPath)
+		str("publish-dir", "publishDir", publishDir)
+		str("install-cmd", "installCmd", installCmd)
+		str("build-cmd", "buildCmd", buildCmd)
+		str("start-cmd", "startCmd", startCmd)
+		str("command", "command", command)
+		str("entrypoint", "entrypoint", entrypoint)
+		if composeFile != "" {
+			content, err := readInput(composeFile)
+			if err != nil {
+				return nil, fmt.Errorf("read compose file: %w", err)
+			}
+			a["composeYaml"] = content
+		}
+		if quadletFile != "" {
+			content, err := readInput(quadletFile)
+			if err != nil {
+				return nil, fmt.Errorf("read quadlet file: %w", err)
+			}
+			a["quadletConfig"] = content
+		}
+		if port > 0 {
+			a["port"] = port
+		}
+		if hostPort > 0 {
+			a["hostPort"] = hostPort
+		}
+		if set["spa-output"] {
+			a["spaOutput"] = spaOutput
+		}
+		if set["auto-deploy"] {
+			a["autoDeploy"] = autoDeploy
+		}
+		if !includeID {
+			if _, ok := a["sourceType"]; !ok {
+				if gitRepo != "" || source != "" || branch != "" || githubApp != "" {
+					a["sourceType"] = "git"
+				} else if image != "" {
+					a["sourceType"] = "image"
+				}
+			}
+		}
+		return a, nil
+	}
 	switch verb {
 	case "list", "ls", "":
 		return e.action("services_list", map[string]any{"projectId": project})
@@ -108,44 +253,18 @@ func runServices(e *env, args []string) error {
 		if project == "" || name == "" || typ == "" {
 			return errors.New("--project, --name, and --type are required")
 		}
-		a := map[string]any{"projectId": project, "name": name, "type": typ}
-		if image != "" {
-			a["image"] = image
-			a["sourceType"] = "image"
-		}
-		if gitRepo != "" {
-			a["gitRepo"] = gitRepo
-			a["sourceType"] = "git"
-		}
-		if branch != "" {
-			a["gitBranch"] = branch
-		}
-		if port > 0 {
-			a["port"] = port
-		}
-		if description != "" {
-			a["description"] = description
+		a, err := buildPayload(false)
+		if err != nil {
+			return err
 		}
 		return e.action("services_create", a)
 	case "update":
 		if err := need(); err != nil {
 			return err
 		}
-		a := map[string]any{"serviceId": rest[0]}
-		if image != "" {
-			a["image"] = image
-		}
-		if branch != "" {
-			a["gitBranch"] = branch
-		}
-		if port > 0 {
-			a["port"] = port
-		}
-		if name != "" {
-			a["name"] = name
-		}
-		if description != "" {
-			a["description"] = description
+		a, err := buildPayload(true)
+		if err != nil {
+			return err
 		}
 		return e.action("services_update", a)
 	case "delete", "rm":
@@ -160,7 +279,68 @@ func runServices(e *env, args []string) error {
 		if verb == "rollback" && deployment == "" {
 			return errors.New("--deployment is required for rollback")
 		}
-		return e.action("services_lifecycle", map[string]any{"serviceId": rest[0], "action": verb, "deploymentId": deployment})
+		a := map[string]any{"serviceId": rest[0], "action": verb, "deploymentId": deployment}
+		if imageRef != "" {
+			a["ref"] = imageRef
+		}
+		if commit != "" {
+			a["commit"] = commit
+		}
+		return e.action("services_lifecycle", a)
+	case "validate":
+		vtype := typ
+		if vtype == "" {
+			vtype = "auto"
+		}
+		a := map[string]any{"type": vtype}
+		sid := ""
+		if len(rest) > 0 {
+			sid = rest[0]
+		}
+		if validateFile != "" {
+			content, err := readInput(validateFile)
+			if err != nil {
+				return fmt.Errorf("read manifest: %w", err)
+			}
+			a["content"] = content
+		}
+		if len(rest) > 0 && sid != "" {
+			// Positional argument is either an existing service ID or a file path.
+			if strings.Contains(sid, ".") || strings.Contains(sid, "/") {
+				content, err := readInput(sid)
+				if err != nil {
+					return fmt.Errorf("read manifest: %w", err)
+				}
+				a["content"] = content
+			} else {
+				a["serviceId"] = sid
+			}
+		}
+		if _, ok := a["content"]; !ok && a["serviceId"] == nil {
+			return errors.New("provide a service ID, a local file, or --file")
+		}
+		return e.action("service_validate", a)
+	case "diagnose":
+		if err := need(); err != nil {
+			return err
+		}
+		return e.action("service_diagnose", map[string]any{"serviceId": rest[0]})
+	case "exec":
+		if err := need(); err != nil {
+			return err
+		}
+		argv := execTail
+		if len(argv) == 0 {
+			argv = rest[1:]
+		}
+		if len(argv) == 0 {
+			return errors.New("provide a command: gopod services exec <serviceId> -- <command...>")
+		}
+		a := map[string]any{"serviceId": rest[0], "argv": argv, "timeoutSeconds": timeout}
+		if container != "" {
+			a["containerId"] = container
+		}
+		return e.action("container_exec", a)
 	default:
 		return fmt.Errorf("unknown services subcommand %q", verb)
 	}
@@ -348,10 +528,21 @@ const usageQuadlet = `Usage: gopod quadlet <subcommand> [args]
   promote  <serviceId>       Run the service under systemd Quadlet
   demote   <serviceId>       Return to the previous runtime (lossless)
   reload                     systemctl --user daemon-reload
+  unit <serviceId> <unitName> (--file path | --content text) [--action upsert|delete]
+                             Surgically upsert or delete one unit file in a bundle
 `
 
 func runQuadlet(e *env, args []string) error {
-	verb, rest := sub(args)
+	var unitFile, unitContent, unitAction string
+	pos, err := subFlags("quadlet", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&unitFile, "file", "", "local unit file for upsert")
+		fs.StringVar(&unitContent, "content", "", "inline unit content for upsert")
+		fs.StringVar(&unitAction, "action", "upsert", "unit action: upsert or delete")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
 	switch verb {
 	case "reload":
 		return e.action("quadlet_lifecycle", map[string]any{"action": "reload"})
@@ -374,6 +565,24 @@ func runQuadlet(e *env, args []string) error {
 			return err
 		}
 		return e.action("quadlet_preview_validate", map[string]any{"mode": "validate", "content": string(data)})
+	case "unit", "unit-edit", "edit":
+		if err := requireArgs(rest, 2, "gopod quadlet unit <serviceId> <unitName> [--file path|--content text]"); err != nil {
+			return err
+		}
+		a := map[string]any{"serviceId": rest[0], "unitName": rest[1], "action": unitAction}
+		if unitFile != "" {
+			data, err := readInput(unitFile)
+			if err != nil {
+				return err
+			}
+			a["content"] = data
+		} else if unitContent != "" {
+			a["content"] = unitContent
+		}
+		if unitAction == "upsert" && a["content"] == nil {
+			return errors.New("--file or --content is required for upsert")
+		}
+		return e.action("quadlet_unit_edit", a)
 	default:
 		return fmt.Errorf("unknown quadlet subcommand %q", verb)
 	}

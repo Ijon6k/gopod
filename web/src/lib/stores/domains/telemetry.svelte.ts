@@ -15,7 +15,7 @@ export class TelemetryDomainStore {
 		storage: 100,
 		storageUsed: 20,
 		memoryUsed: 2,
-		cpuUsage: 5,
+		cpuUsage: 0,
 		status: 'online',
 		podmanVersion: '',
 		engine: '',

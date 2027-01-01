@@ -5,7 +5,7 @@
 	import { dataStore, projects } from '$lib/data';
 	import type { Service, ServiceType } from '$lib/types';
 	import WorkloadTypeSelector, { type WorkloadChoice } from './WorkloadTypeSelector.svelte';
-	import { ArrowRight } from 'phosphor-svelte';
+	import { ArrowRight, CaretDown } from 'phosphor-svelte';
 	import { serializePodK8sYaml } from '$lib/parsers/pod-ports';
 
 	interface Props {
@@ -25,26 +25,19 @@
 	}: Props = $props();
 
 	let projectOverride = $state<string | null>(null);
-	// No fabricated project id: on a fresh install with zero projects there is
-	// no valid target, so the form stays disabled until the operator creates
-	// one. A hardcoded fallback id would fail the projects FK at request time.
 	let selectedProjectId = $derived(projectOverride ?? (projectId || projects[0]?.id || ''));
 	let selectedType = $state<WorkloadChoice>('application');
-
-	$effect(() => {
-		if (initialType) {
-			selectedType = initialType;
-		}
-	});
-
-	// Sub-options for Stack / Multi-Container
 	let stackSubtype = $state<'compose' | 'kubernetes' | 'pod'>('compose');
-
+	let showMore = $state(false);
 	let serviceName = $state('');
 	let serviceDescription = $state('');
 	let servicePort = $state('');
 	let isCreating = $state(false);
 	let createError = $state<string | null>(null);
+
+	$effect(() => {
+		if (initialType) selectedType = initialType;
+	});
 
 	let isFormValid = $derived(serviceName.trim().length > 0 && selectedProjectId !== '');
 
@@ -177,7 +170,6 @@ WantedBy=default.target`;
 				createdAt: new Date().toISOString()
 			};
 		} else {
-			// Stack / Multi-Container (Compose, Kubernetes YAML, or Podman Pod)
 			const realType: ServiceType =
 				stackSubtype === 'pod' ? 'pod' : stackSubtype === 'kubernetes' ? 'kubernetes' : 'compose';
 			newService = {
@@ -237,334 +229,162 @@ WantedBy=default.target`;
 	}
 </script>
 
+{#snippet formBody()}
+	<div class="flex flex-col gap-4">
+		{#if createError}
+			<Banner variant="error" size="sm">
+				<div class="text-xs">
+					<span class="font-medium">Failed to create service:</span>
+					<span>{createError}</span>
+				</div>
+			</Banner>
+		{/if}
+
+		{#if projects.length === 0}
+			<Banner variant="alert" size="sm">
+				<div class="text-xs">
+					<span class="font-medium">No project available:</span>
+					<span>create a project before adding a service.</span>
+				</div>
+			</Banner>
+		{:else}
+			<Select
+				id="create-target-project"
+				label="Project"
+				value={selectedProjectId}
+				options={projects.map((p) => ({ label: p.name, value: p.id }))}
+				onValueChange={(val) => {
+					if (typeof val === 'string') projectOverride = val;
+				}}
+				size="sm"
+			/>
+		{/if}
+
+		<WorkloadTypeSelector selected={selectedType} onselect={(t) => (selectedType = t)} />
+		<div
+			class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-dashed border-[var(--border)] px-3 py-2"
+		>
+			<span class="text-xs text-[var(--text-tertiary)]">
+				Start from a Compose template instead?
+			</span>
+			<Button
+				variant="secondary"
+				size="sm"
+				onclick={() => {
+					open = false;
+					onclose?.();
+					goto(selectedProjectId ? `/templates?project=${selectedProjectId}` : '/templates');
+				}}
+			>
+				Browse templates
+			</Button>
+		</div>
+
+		{#if selectedType === 'compose'}
+			<div class="flex flex-col gap-1.5">
+				<span class="text-xs font-medium text-[var(--text-secondary)]">Manifest type</span>
+				<div class="grid grid-cols-3 gap-1.5">
+					{#each [{ id: 'compose', label: 'Compose' }, { id: 'kubernetes', label: 'Kubernetes' }, { id: 'pod', label: 'Pod' }] as s (s.id)}
+						<button
+							type="button"
+							onclick={() => (stackSubtype = s.id as 'compose' | 'kubernetes' | 'pod')}
+							aria-pressed={stackSubtype === s.id}
+							class="min-h-[34px] cursor-pointer rounded-[var(--radius-sm)] border px-2 text-xs font-medium transition-colors {stackSubtype ===
+							s.id
+								? 'border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--text-primary)]'
+								: 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}"
+						>
+							{s.label}
+						</button>
+					{/each}
+				</div>
+			</div>
+		{/if}
+
+		<Field label="Service Name" required>
+			<Input
+				id="create-svc-name"
+				bind:value={serviceName}
+				placeholder="e.g. api-gateway, cache, or media-server"
+				class="text-xs"
+				onkeydown={(e: KeyboardEvent) => {
+					if (e.key === 'Enter') handleCreate();
+				}}
+			/>
+		</Field>
+
+		<div>
+			<button
+				type="button"
+				onclick={() => (showMore = !showMore)}
+				aria-expanded={showMore}
+				class="flex min-h-[28px] cursor-pointer items-center gap-1 rounded px-1 text-xs text-[var(--text-tertiary)] transition-colors hover:text-[var(--text-primary)]"
+			>
+				<CaretDown size={12} class="transition-transform {showMore ? 'rotate-180' : ''}" />
+				More options
+			</button>
+			{#if showMore}
+				<div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<Field label="Description (Optional)">
+						<Input
+							id="create-svc-desc"
+							bind:value={serviceDescription}
+							placeholder="Short description"
+							class="text-xs"
+						/>
+					</Field>
+					{#if selectedType === 'application'}
+						<Field label="Container Port (Optional)">
+							<Input
+								id="create-svc-port"
+								bind:value={servicePort}
+								placeholder="e.g. 80, 8080"
+								class="text-xs font-[var(--font-mono)]"
+							/>
+						</Field>
+					{/if}
+				</div>
+			{/if}
+		</div>
+	</div>
+{/snippet}
+
+{#snippet formFooter()}
+	<Button variant="ghost" size="sm" onclick={handleCancel} disabled={isCreating}>Cancel</Button>
+	<Button variant="primary" size="sm" disabled={!isFormValid || isCreating} onclick={handleCreate}>
+		{#if isCreating}
+			Creating…
+		{:else}
+			Create & Configure <ArrowRight size={13} />
+		{/if}
+	</Button>
+{/snippet}
+
 {#if open}
 	{#if inline}
-		<!-- Inline Page View -->
-		<div class="flex w-full max-w-[760px] flex-col gap-6">
+		<div class="flex w-full max-w-[620px] flex-col gap-5">
 			<div>
-				<h1 class="m-0 mb-1 text-xl font-medium text-[var(--text-primary)]">Create Service</h1>
+				<h1 class="m-0 mb-1 text-lg font-medium text-[var(--text-primary)]">Create Service</h1>
 				<p class="m-0 text-xs text-[var(--text-tertiary)]">
-					Select a service type and choose a name.
+					Pick a workload type and name it. Source details come next.
 				</p>
 			</div>
-
-			{#if createError}
-				<Banner variant="error" size="sm">
-					<div class="text-xs">
-						<span class="font-medium">Failed to create service:</span>
-						<span>{createError}</span>
-					</div>
-				</Banner>
-			{/if}
-
-			{#if !projectId && projects.length > 1}
-				<div class="max-w-[280px]">
-					<Select
-						id="inline-select-project"
-						label="Target Project"
-						value={selectedProjectId}
-						options={projects.map((p) => ({ label: p.name, value: p.id }))}
-						onValueChange={(val) => {
-							if (typeof val === 'string') projectOverride = val;
-						}}
-						size="sm"
-					/>
-				</div>
-			{/if}
-
-			{#if !projectId && projects.length === 0}
-				<Banner variant="alert" size="sm">
-					<div class="text-xs">
-						<span class="font-medium">No project available:</span>
-						<span>create a project before adding a service.</span>
-					</div>
-				</Banner>
-			{/if}
-
-			<WorkloadTypeSelector selected={selectedType} onselect={(t) => (selectedType = t)} />
-			<div
-				class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-dashed border-[var(--border)] px-3 py-2"
-			>
-				<span class="text-xs text-[var(--text-tertiary)]">
-					Start from a Compose template instead?
-				</span>
-				<Button
-					variant="secondary"
-					size="sm"
-					onclick={() => {
-						open = false;
-						onclose?.();
-						goto(selectedProjectId ? `/templates?project=${selectedProjectId}` : '/templates');
-					}}
-				>
-					Browse templates
-				</Button>
-			</div>
-
-			<!-- Details card -->
-			<div
-				class="flex flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-5"
-			>
-				{#if selectedType === 'compose'}
-					<div
-						class="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-3.5"
-					>
-						<span class="text-xs font-medium text-[var(--text-secondary)]">
-							Workload Architecture & Manifest
-						</span>
-						<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-							{#each [{ id: 'compose', label: 'Compose Stack', desc: 'Standard compose.yaml multi-service' }, { id: 'kubernetes', label: 'Kubernetes YAML', desc: 'Native podman play kube manifest' }, { id: 'pod', label: 'Podman Pod', desc: 'Multi-container shared localhost network' }] as s}
-								<button
-									type="button"
-									onclick={() => (stackSubtype = s.id as any)}
-									class="cursor-pointer rounded-[var(--radius-sm)] border p-2.5 text-left transition-colors {stackSubtype ===
-									s.id
-										? 'border-[var(--accent)] bg-[var(--bg-surface)] font-medium text-[var(--text-primary)] shadow-xs'
-										: 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-								>
-									<div class="text-xs font-semibold text-[var(--text-primary)]">{s.label}</div>
-									<div class="mt-0.5 text-[10px] leading-tight text-[var(--text-tertiary)]">
-										{s.desc}
-									</div>
-								</button>
-							{/each}
-						</div>
-						{#if stackSubtype === 'pod'}
-							<Banner variant="default" size="sm" class="mt-2">
-								<div class="text-xs">
-									<span class="font-semibold text-[var(--color-kumo-default)]">
-										Shared localhost namespace:
-									</span>
-									<span class="text-[var(--color-kumo-subtle)]">
-										Containers in a Pod share the network namespace and communicate on <code
-											class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-										>
-											localhost:&lt;port&gt;
-										</code>. Additional containers can be attached in the Service Detail Studio.
-									</span>
-								</div>
-							</Banner>
-						{/if}
-					</div>
-				{/if}
-
-				<!-- Universal Service Name & Description Fields -->
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-					<div class="flex flex-col gap-1.5">
-						<label for="inline-svc-name" class="text-xs font-medium text-[var(--text-secondary)]">
-							Service Name <span class="text-[var(--status-red)]">*</span>
-						</label>
-						<Input
-							id="inline-svc-name"
-							bind:value={serviceName}
-							placeholder={selectedType === 'database'
-								? 'e.g. production-db or cache'
-								: 'e.g. system-daemon, api-gateway, or cache'}
-							class="text-xs"
-						/>
-					</div>
-
-					<div class="flex flex-col gap-1.5">
-						<label for="inline-svc-desc" class="text-xs font-medium text-[var(--text-secondary)]">
-							Description (Optional)
-						</label>
-						<Input
-							id="inline-svc-desc"
-							bind:value={serviceDescription}
-							placeholder={selectedType === 'quadlet'
-								? 'Declarative systemd Quadlet service unit'
-								: selectedType === 'database'
-									? 'Dedicated database instance'
-									: 'Service description'}
-							class="text-xs"
-						/>
-					</div>
-				</div>
-
-				{#if selectedType === 'application'}
-					<div class="flex flex-col gap-1.5">
-						<label for="inline-svc-port" class="text-xs font-medium text-[var(--text-secondary)]">
-							Container Port (Optional)
-						</label>
-						<Input
-							id="inline-svc-port"
-							bind:value={servicePort}
-							placeholder="3000 (e.g. 80, 8080)"
-							class="text-xs font-[var(--font-mono)]"
-						/>
-						<span class="text-[11px] text-[var(--text-tertiary)]">
-							Port where your app listens inside the container.
-						</span>
-					</div>
-				{:else if selectedType === 'quadlet'}
-					<Banner variant="default" size="sm">
-						<div class="text-xs">
-							<span class="font-semibold text-[var(--color-kumo-default)]">
-								Systemd Quadlet specification:
-							</span>
-							<span class="text-[var(--color-kumo-subtle)]">
-								Native systemd unit files are managed in <code
-									class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-								>
-									~/.config/containers/systemd
-								</code>. Storage volumes and restart policies are configured in Service Detail.
-							</span>
-						</div>
-					</Banner>
-				{/if}
-
-				<div
-					class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-2"
-				>
-					<Button variant="ghost" size="sm" onclick={handleCancel}>Cancel</Button>
-					<Button
-						variant="primary"
-						size="sm"
-						disabled={!isFormValid || isCreating}
-						onclick={handleCreate}
-					>
-						Create & Configure <ArrowRight size={13} />
-					</Button>
-				</div>
+			{@render formBody()}
+			<div class="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
+				{@render formFooter()}
 			</div>
 		</div>
 	{:else}
-		<!-- Clean, Modular Modal Dialog View -->
 		<Modal
 			open={true}
 			onclose={handleCancel}
 			title="Create Service"
-			subtitle="Select a service type and choose a name."
-			size="lg"
+			subtitle="Pick a workload type and name it. Source details come next."
+			size="md"
 		>
-			<!-- Vertical Workload Type Selector -->
-			<WorkloadTypeSelector selected={selectedType} onselect={(t) => (selectedType = t)} />
-
-			{#if !projectId && projects.length === 0}
-				<Banner variant="alert" size="sm">
-					<div class="text-xs">
-						<span class="font-medium">No project available:</span>
-						<span>create a project before adding a service.</span>
-					</div>
-				</Banner>
-			{/if}
-
-			{#if selectedType === 'compose'}
-				<div
-					class="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-3.5"
-				>
-					<span class="text-xs font-medium text-[var(--text-secondary)]">
-						Workload Architecture & Manifest
-					</span>
-					<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-						{#each [{ id: 'compose', label: 'Compose Stack', desc: 'Standard compose.yaml multi-service on bridge network' }, { id: 'kubernetes', label: 'Kubernetes YAML', desc: 'Native podman play kube manifest' }, { id: 'pod', label: 'Podman Pod', desc: 'Kubernetes-compatible Pod sharing localhost network namespace' }] as s (s.id)}
-							<button
-								type="button"
-								onclick={() => (stackSubtype = s.id as any)}
-								class="cursor-pointer rounded-md border p-2.5 text-left transition-colors {stackSubtype ===
-								s.id
-									? 'border-[var(--accent)] bg-[var(--bg-surface)] font-medium text-[var(--text-primary)] shadow-xs'
-									: 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
-							>
-								<div class="text-xs font-semibold text-[var(--text-primary)]">{s.label}</div>
-								<div class="mt-0.5 text-[10px] leading-tight text-[var(--text-tertiary)]">
-									{s.desc}
-								</div>
-							</button>
-						{/each}
-					</div>
-					{#if stackSubtype === 'pod'}
-						<Banner variant="default" size="sm" class="mt-2">
-							<div class="text-xs">
-								<span class="font-semibold text-[var(--color-kumo-default)]">
-									Shared localhost namespace & Kubernetes parity:
-								</span>
-								<span class="text-[var(--color-kumo-subtle)]">
-									Containers in a Pod share the network namespace and communicate on <code
-										class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-									>
-										localhost:&lt;port&gt;
-									</code>. Manage this workload visually in the Studio or declaratively using
-									Kubernetes Manifest (<code
-										class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-									>
-										apiVersion: v1, kind: Pod
-									</code>).
-								</span>
-							</div>
-						</Banner>
-					{/if}
-				</div>
-			{/if}
-
-			<!-- Universal Service Name & Description Fields in Modal -->
-			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-				<Field label="Service Name" required error={createError || undefined}>
-					<Input
-						id="modal-svc-name"
-						bind:value={serviceName}
-						placeholder="e.g. system-daemon, api-gateway, or cache"
-						class="text-xs"
-					/>
-				</Field>
-
-				<Field label="Description (Optional)">
-					<Input
-						id="modal-svc-desc"
-						bind:value={serviceDescription}
-						placeholder={selectedType === 'quadlet'
-							? 'Declarative systemd Quadlet service unit'
-							: 'Service description'}
-						class="text-xs"
-					/>
-				</Field>
-			</div>
-
-			{#if selectedType === 'application'}
-				<Field
-					label="Container Port (Optional)"
-					description="Internal listening port inside container (e.g. 80, 8080). Leave blank if this is a background worker or non-HTTP service."
-				>
-					<Input
-						id="modal-svc-port"
-						bind:value={servicePort}
-						placeholder="e.g. 80, 8080 (optional)"
-						class="text-xs font-[var(--font-mono)]"
-					/>
-				</Field>
-			{:else if selectedType === 'quadlet'}
-				<Banner variant="default" size="sm">
-					<div class="text-xs">
-						<span class="font-semibold text-[var(--color-kumo-default)]">
-							Systemd Quadlet specification:
-						</span>
-						<span class="text-[var(--color-kumo-subtle)]">
-							Native systemd unit files are managed in <code
-								class="rounded bg-black/10 px-1 py-0.5 font-mono text-[0.9em]"
-							>
-								~/.config/containers/systemd
-							</code>. Storage volumes and restart policies are configured in Service Detail.
-						</span>
-					</div>
-				</Banner>
-			{/if}
-
+			{@render formBody()}
 			{#snippet footer()}
-				<Button variant="ghost" size="sm" onclick={handleCancel} disabled={isCreating}>
-					Cancel
-				</Button>
-				<Button
-					variant="primary"
-					size="sm"
-					disabled={!isFormValid || isCreating}
-					onclick={handleCreate}
-				>
-					{#if isCreating}
-						Creating…
-					{:else}
-						Create & Configure <ArrowRight size={13} />
-					{/if}
-				</Button>
+				{@render formFooter()}
 			{/snippet}
 		</Modal>
 	{/if}

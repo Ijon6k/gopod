@@ -373,41 +373,14 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 	}
 	buildArgs = append(buildArgs, "--remove-orphans")
 
-	var runner string
-	var args []string
-	var downRunner string
-	var downArgs []string
-	// For standalone stacks, prefer Compose v2 (docker-compose) over podman-compose
-	// because podman-compose passes --requires for transitive depends_on graphs
-	// which fails on Podman 5 with "not found in input list".
-	if !usePod {
-		if _, err := exec.LookPath("docker-compose"); err == nil {
-			runner = "docker-compose"
-			args = append([]string{"-p", projectName, "-f", composeFile}, buildArgs...)
-			downRunner = "docker-compose"
-			downArgs = []string{"-p", projectName, "-f", composeFile, "down", "-v"}
-		}
+	runner := selectComposeRunner(usePod)
+	args := runner.args(projectName, composeFile, usePod, buildArgs...)
+	if runner.PodmanCompose && gitBacked && trigger == "rebuild" {
+		args = append(args, "--no-cache")
 	}
-	if runner == "" {
-		if _, err := exec.LookPath("podman-compose"); err == nil {
-			runner = "podman-compose"
-			podVal := "false"
-			if usePod {
-				podVal = "true"
-			}
-			args = append([]string{"--in-pod", podVal, "-p", projectName, "-f", composeFile}, buildArgs...)
-			if gitBacked && trigger == "rebuild" {
-				args = append(args, "--no-cache")
-			}
-			downRunner = "podman-compose"
-			downArgs = []string{"-p", projectName, "-f", composeFile, "down", "-v"}
-		} else {
-			runner = "podman"
-			args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
-			downRunner = "podman"
-			downArgs = []string{"compose", "-p", projectName, "-f", composeFile, "down", "-v"}
-		}
-	}
+	downRunner := runner.Name
+	downArgs := runner.args(projectName, composeFile, usePod, "down", "-v")
+	logLine(fmt.Sprintf("[INFO] Compose runner: %s (in-pod=%v)", runner.Name, usePod))
 
 	if trigger == "fresh-volumes" || trigger == "fresh_volumes" {
 		logLine("[STEP] Fresh Volumes requested: purging ephemeral containers and volumes (down -v)...")
@@ -429,7 +402,7 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		_ = d.podmanClient.EnsureNetwork(ctx, "gopod-net")
 	}
 
-	logLine(fmt.Sprintf("[STEP] Executing: %s %s...", runner, strings.Join(args, " ")))
+	logLine(fmt.Sprintf("[STEP] Executing: %s %s...", runner.Name, strings.Join(args, " ")))
 
 	authFile, hosts, cleanupAuth, authErr := d.writeRegistriesAuthFile(ctx, s, content)
 	if authErr != nil {
@@ -452,39 +425,41 @@ func (d *Deployer) deployCompose(ctx context.Context, s Service, depID, trigger 
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, runner, args...)
+	cmd := exec.CommandContext(ctx, runner.Name, args...)
 	cmd.Dir = workingDir
 	applyComposeEnv(cmd)
 
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
-	if err := cmd.Start(); err != nil {
-		logLine(fmt.Sprintf("[WARN] %s start error: %v. Retrying with alternate runner...", runner, err))
-		switch runner {
-		case "docker-compose":
-			runner = "podman-compose"
-			args = append([]string{"--in-pod", "false", "-p", projectName, "-f", composeFile}, buildArgs...)
-		case "podman-compose":
-			runner = "podman"
-			args = append([]string{"compose", "-p", projectName, "-f", composeFile}, buildArgs...)
-		default:
-			runner = "podman-compose"
-			args = append([]string{"-p", projectName, "-f", composeFile}, buildArgs...)
-			if gitBacked && trigger == "rebuild" {
-				args = append(args, "--no-cache")
+	started := false
+	if err := cmd.Start(); err == nil {
+	} else {
+		logLine(fmt.Sprintf("[WARN] %s start error: %v. Retrying with alternate runner...", runner.Name, err))
+		for _, alt := range []composeRunner{selectComposeRunner(false), {Name: "podman-compose", PodmanCompose: true}, {Name: "podman"}} {
+			if alt.Name == runner.Name {
+				continue
+			}
+			if _, lookErr := exec.LookPath(alt.Name); lookErr != nil {
+				continue
+			}
+			altArgs := alt.args(projectName, composeFile, usePod, buildArgs...)
+			altCmd := exec.CommandContext(ctx, alt.Name, altArgs...)
+			altCmd.Dir = workingDir
+			applyComposeEnv(altCmd)
+			altOut, _ := altCmd.StdoutPipe()
+			altErr, _ := altCmd.StderrPipe()
+			if startErr := altCmd.Start(); startErr == nil {
+				runner, cmd = alt, altCmd
+				stdout, stderr = altOut, altErr
+				started = true
+				break
 			}
 		}
-		cmd = exec.CommandContext(ctx, runner, args...)
-		cmd.Dir = workingDir
-		applyComposeEnv(cmd)
-		stdout, _ = cmd.StdoutPipe()
-		stderr, _ = cmd.StderrPipe()
-		if err2 := cmd.Start(); err2 != nil {
-			logLine(fmt.Sprintf("[ERROR] All compose runners failed: %v", err2))
-			return partialResult(), err2
+		if !started {
+			logLine("[ERROR] All compose runners failed to start")
+			return partialResult(), err
 		}
 	}
-
 	throttledLogLine := newThrottledComposeLogger(logLine)
 	errLines := d.streamPipes(stdout, stderr, throttledLogLine)
 

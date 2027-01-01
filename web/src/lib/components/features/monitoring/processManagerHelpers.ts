@@ -1,5 +1,5 @@
-import type { Container, Project, Service } from '$lib/types';
-import { getCpuColor, getMemPercent, getMemColor } from '$lib/utils/format';
+import type { Container, Project, Service } from '../../../types';
+import { getCpuColor, getMemPercent, getMemColor } from '../../../utils/format';
 
 export { getCpuColor, getMemPercent, getMemColor };
 
@@ -21,8 +21,30 @@ export interface ProjectNode {
 	matchesQuery?: boolean;
 }
 
+// Podman's pause/infra container is runtime plumbing, not a workload. Keeping
+// it out of every count makes the summary card, flat list, tree and stopped
+// badge agree on the same population.
+export function isInfraContainer(c: Container): boolean {
+	const name = (c.name || '').toLowerCase();
+	const image = (c.image || '').toLowerCase();
+	return (
+		name === 'gopod-infra' ||
+		name.endsWith('-infra') ||
+		image.includes('podman-pause') ||
+		image.includes('pause:')
+	);
+}
+
+export function managedContainers(containers: Container[]): Container[] {
+	return containers.filter((c) => !isInfraContainer(c));
+}
+
+export function isActive(c: Container): boolean {
+	return !isInfraContainer(c) && (c.status === 'running' || c.status === 'healthy');
+}
+
 export function isStopped(c: Container): boolean {
-	return c.status !== 'running' && c.status !== 'healthy';
+	return !isInfraContainer(c) && !isActive(c);
 }
 
 export function buildProjectTree(

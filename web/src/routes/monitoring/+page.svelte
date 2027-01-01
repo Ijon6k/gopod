@@ -173,7 +173,9 @@
 	<div
 		class="flex flex-col justify-between gap-3 border-b border-[var(--border)] pb-0 sm:flex-row sm:items-center"
 	>
-		<div class="flex items-center gap-1">
+		<div
+			class="-mx-1 flex min-w-0 items-center gap-1 overflow-x-auto px-1 pb-0.5 whitespace-nowrap"
+		>
 			<button
 				type="button"
 				onclick={() => setView('tree')}
@@ -224,7 +226,7 @@
 		</div>
 
 		<!-- Live Updates Toggle + Manual Refresh -->
-		<div class="flex items-center gap-2 pb-2">
+		<div class="flex shrink-0 items-center gap-2 pb-2">
 			{#if refreshRate !== 'paused'}
 				<span class="hidden text-xs text-[var(--text-tertiary)] tabular-nums sm:inline">
 					{lastUpdatedSec}s ago

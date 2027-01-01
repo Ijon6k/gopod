@@ -20,6 +20,7 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 	_ = os.MkdirAll(quadletDir, 0755)
 
 	cleanName := QuadletUnitName(s)
+	commitHash, commitMsg := d.quadletGitMetadata(s)
 	content := d.prepareQuadletContent(ctx, s, cleanName)
 
 	// Split bundle into individual unit files (.pod and .container)
@@ -263,21 +264,37 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 		}
 		emitEngineEventSafe(ctx, "info", "service", s.ID, s.ProjectID, "engine", "quadlet.fallback_ok",
 			fmt.Sprintf("Quadlet units served by direct containers (systemd unsupervised, image %s)", mainImage), map[string]any{"image": mainImage})
+		fallbackMsg := fmt.Sprintf("Quadlet unit compiled; served by direct container, systemd unsupervised (%s)", mainImage)
+		version := "quadlet"
+		if commitHash != "" {
+			version = commitHash
+		}
+		if commitMsg != "" {
+			fallbackMsg = commitMsg
+		}
 		return &DeployResult{
 			ContainerName: deployedContName,
-			CommitHash:    "",
-			CommitMessage: fmt.Sprintf("Quadlet unit compiled; served by direct container, systemd unsupervised (%s)", mainImage),
+			CommitHash:    commitHash,
+			CommitMessage: fallbackMsg,
 			Image:         mainImage,
-			Version:       "quadlet",
+			Version:       version,
 		}, nil
 	}
 
+	successMsg := fmt.Sprintf("Quadlet unit compiled and activated (%s)", mainImage)
+	version := "quadlet"
+	if commitHash != "" {
+		version = commitHash
+	}
+	if commitMsg != "" {
+		successMsg = commitMsg
+	}
 	return &DeployResult{
 		ContainerName: deployedContName,
-		CommitHash:    "",
-		CommitMessage: fmt.Sprintf("Quadlet unit compiled and activated (%s)", mainImage),
+		CommitHash:    commitHash,
+		CommitMessage: successMsg,
 		Image:         mainImage,
-		Version:       "quadlet",
+		Version:       version,
 	}, nil
 }
 

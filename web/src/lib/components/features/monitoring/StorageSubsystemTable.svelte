@@ -20,8 +20,8 @@
 	let { storageCategories, pruningTarget, onpruneCategory }: Props = $props();
 </script>
 
-<div class="overflow-x-auto border-t border-[var(--border)] md:overflow-x-visible">
-	<Table class="w-full text-left text-xs">
+<div class="w-full min-w-0 overflow-x-auto border-t border-[var(--border)] md:overflow-x-visible">
+	<Table class="w-full min-w-[680px] text-left text-xs md:min-w-full">
 		<TableHeader>
 			<TableRow
 				class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)] text-[11px] font-medium text-[var(--text-secondary)]"

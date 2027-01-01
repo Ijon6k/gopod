@@ -415,13 +415,15 @@ export class ProjectsDomainStore {
 				]);
 				if (updatedDep) {
 					lastSampledStatus = updatedDep.status;
+					const updatedCommit = updatedDep.commit || updatedDep.commitHash || '';
 					const depFingerprint = [
 						updatedDep.status,
 						updatedDep.duration || '',
 						updatedDep.finishedAt || '',
 						updatedDep.version || '',
 						updatedDep.image || '',
-						updatedDep.commitMessage || ''
+						updatedDep.commitMessage || '',
+						updatedCommit
 					].join('|');
 					if (depFingerprint !== lastDepFingerprint) {
 						lastDepFingerprint = depFingerprint;
@@ -432,6 +434,7 @@ export class ProjectsDomainStore {
 							dep.duration = updatedDep.duration || dep.duration;
 							dep.finishedAt = updatedDep.finishedAt || dep.finishedAt;
 							dep.commitMessage = updatedDep.commitMessage || dep.commitMessage;
+							dep.commit = updatedCommit || dep.commit || '';
 							dep.version = updatedDep.version || dep.version;
 							dep.image = updatedDep.image || dep.image;
 							// Re-age the relative label at exactly the moments the row

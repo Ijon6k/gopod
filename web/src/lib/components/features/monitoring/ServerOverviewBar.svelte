@@ -2,6 +2,7 @@
 	import { dataStore } from '$lib/stores/data.svelte';
 	import { engineLabel, engineVersionLabel } from '$lib/utils/engine';
 	import { Cpu, HardDrive, Gauge, ShieldCheck, Pulse } from 'phosphor-svelte';
+	import { isActive, isStopped, managedContainers } from './processManagerHelpers';
 
 	interface Props {
 		activeTab?: string;
@@ -13,10 +14,10 @@
 	let server = $derived(dataStore.server);
 	let containers = $derived(dataStore.containers);
 
-	let activeContainers = $derived(
-		containers.filter((c) => c.status === 'running' || c.status === 'healthy').length
-	);
-	let failedContainers = $derived(containers.filter((c) => c.status === 'failed').length);
+	let workloads = $derived(managedContainers(containers));
+	let activeContainers = $derived(workloads.filter(isActive).length);
+	let stoppedContainers = $derived(workloads.filter(isStopped).length);
+	let failedContainers = $derived(workloads.filter((c) => c.status === 'failed').length);
 
 	const memPercent = $derived(((server.memoryUsed / (server.memory || 1)) * 100).toFixed(0));
 	const diskPercent = $derived(((server.storageUsed / (server.storage || 1)) * 100).toFixed(0));
@@ -203,6 +204,10 @@
 				{#if failedContainers > 0}
 					<span class="text-[11px] font-medium text-[var(--status-red)] tabular-nums">
 						{failedContainers} failed
+					</span>
+				{:else if stoppedContainers > 0}
+					<span class="text-[11px] font-medium text-[var(--status-amber)] tabular-nums">
+						{stoppedContainers} stopped
 					</span>
 				{:else}
 					<span class="text-[11px] font-medium text-[var(--status-green)]"> All healthy </span>

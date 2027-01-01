@@ -46,16 +46,18 @@
 	has arrived yet the chart renders its built-in loading state.
 -->
 <LayerCard class={cn('flex flex-col p-5', className)}>
-	<div class="mb-4 flex min-h-[26px] items-center justify-between gap-4">
+	<div class="mb-4 flex min-h-[26px] flex-wrap items-center justify-between gap-2">
 		<h2 class="m-0 text-base font-semibold text-[var(--text-primary)]">Resource usage</h2>
 		<Tabs {tabs} bind:active={activeTab} size="sm" />
 	</div>
-	<div class="mb-2 flex items-baseline justify-between gap-2.5">
-		<strong class="text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
+	<div class="mb-2 flex min-w-0 flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1">
+		<strong
+			class="min-w-0 text-xl font-semibold break-words text-[var(--text-primary)] tabular-nums sm:text-2xl"
+		>
 			{chartMeta[activeTab]?.current ?? '—'}
 		</strong>
 		{#if stamp}
-			<small class="text-xs whitespace-nowrap text-[var(--text-tertiary)]">{stamp}</small>
+			<small class="text-xs text-[var(--text-tertiary)]">{stamp}</small>
 		{/if}
 	</div>
 	<div class="mt-auto">

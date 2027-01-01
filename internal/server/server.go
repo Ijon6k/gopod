@@ -303,6 +303,9 @@ func NewServer(cfg Config) (*Server, error) {
 	auditService := audit.NewService(auditRepo)
 	auditHandler := audit.NewHandler(auditService, authMiddleware)
 	templatesStore := templates.NewStore(sqlDB)
+	if err := templatesStore.SeedBuiltins(ctx); err != nil {
+		log.Printf("[WARN] Failed to seed built-in templates: %v", err)
+	}
 	templatesHandler := templates.NewHandler(templatesStore, authMiddleware, podmanClient.SocketPath)
 
 	activity.Init(sqlDB)

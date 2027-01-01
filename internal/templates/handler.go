@@ -26,6 +26,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/templates", h.middleware.RequireAuth(h.handleList))
 	mux.HandleFunc("GET /api/templates/{id}", h.middleware.RequireAuth(h.handleGet))
 	mux.HandleFunc("POST /api/templates/preview", h.middleware.RequireAuth(h.handlePreview))
+	mux.HandleFunc("POST /api/templates/import-url", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleImportURL))
 	mux.HandleFunc("POST /api/templates", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleSave))
 	mux.HandleFunc("PUT /api/templates/{id}", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleUpdate))
 	mux.HandleFunc("DELETE /api/templates/{id}", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleDelete))
@@ -100,6 +101,44 @@ func (h *Handler) handlePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, result)
+}
+
+type importURLRequest struct {
+	URL    string `json:"url"`
+	Origin string `json:"origin"`
+}
+
+func (h *Handler) handleImportURL(w http.ResponseWriter, r *http.Request) {
+	var req importURLRequest
+	if err := decodeLimited(r, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	items, sourceOrigin, err := FetchImportedURL(r.Context(), req.URL)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	origin := strings.TrimSpace(req.Origin)
+	if origin == "" {
+		origin = sourceOrigin
+	}
+	if origin == "" {
+		origin = "Imported"
+	}
+	saved := make([]Template, 0, len(items))
+	for _, item := range items {
+		item.ID = ""
+		item.Source = "custom"
+		item.Origin = origin
+		s, err := h.store.Save(r.Context(), item)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		saved = append(saved, *s)
+	}
+	httputil.WriteJSON(w, http.StatusCreated, map[string]any{"templates": saved, "count": len(saved)})
 }
 
 func (h *Handler) handleSave(w http.ResponseWriter, r *http.Request) {

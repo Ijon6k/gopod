@@ -58,3 +58,23 @@ func TestNormalizeRendersVarsAndWarns(t *testing.T) {
 		t.Fatalf("expected build and low port warnings, got %v", res.Warnings)
 	}
 }
+
+func TestNormalizeRendersComposeStyleVariables(t *testing.T) {
+	compose := `services:
+  app:
+    image: nginx:${TAG:-alpine}
+    environment:
+      SECRET: ${SECRET:?required}
+      OPTIONAL: ${OPT:-fallback}
+`
+	res, err := Normalize(compose, map[string]string{"OPT": "yes", "SECRET": "s3cr3t"}, "/run/user/1000/podman/podman.sock")
+	if err != nil {
+		t.Fatalf("normalize failed: %v", err)
+	}
+	if !strings.Contains(res.Compose, "nginx:alpine") || !strings.Contains(res.Compose, "s3cr3t") || !strings.Contains(res.Compose, "yes") {
+		t.Fatalf("expected compose vars rendered: %s", res.Compose)
+	}
+	if len(res.Missing) != 0 {
+		t.Fatalf("expected no missing vars, got %v", res.Missing)
+	}
+}

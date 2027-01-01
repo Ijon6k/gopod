@@ -26,6 +26,8 @@ type Template struct {
 	Tags        []string  `json:"tags"`
 	Version     string    `json:"version"`
 	Source      string    `json:"source"`
+	Origin      string    `json:"origin"`
+	IconURL     string    `json:"iconUrl"`
 	Compose     string    `json:"compose"`
 	Env         []EnvVar  `json:"env"`
 	Notes       string    `json:"notes"`

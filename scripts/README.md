@@ -43,9 +43,9 @@ Runs installation and lifecycle checks inside a real Linux VM (QEMU + KVM) with 
 
 | Script | Purpose | Default Image Tag | Default Mode |
 | :--- | :--- | :--- | :--- |
-| [`install.sh`](file:///home/pixy/Projects/gopod/scripts/install.sh) | Universal core installer. Supports non-interactive flags, piped curl execution, and dry-run modes. | `:latest` (Stable) | `quadlet-pod` (Systemd Quadlet) |
+| [`install.sh`](file:///home/pixy/Projects/gopod/scripts/install.sh) | Universal core installer. Supports non-interactive flags, piped curl execution, and dry-run modes. | `:latest` (Stable) | `quadlet-standalone` (Systemd Quadlet units) |
 | [`uninstall.sh`](file:///home/pixy/Projects/gopod/scripts/uninstall.sh) | Clean uninstaller. Stops services, removes containers, networks, Quadlets, and data. | N/A | Full Teardown |
-| [`install-beta.sh`](install-beta.sh) | Convenience shortcut for installing the rolling edge build from `main`. | `:edge` (Preview) | `quadlet-pod` (Systemd Quadlet) |
+| [`install-beta.sh`](install-beta.sh) | Convenience shortcut for installing the rolling edge build from `main`. | `:edge` (Preview) | `quadlet-standalone` (Systemd Quadlet units) |
 | [`custom-install.sh`](file:///home/pixy/Projects/gopod/scripts/custom-install.sh) | Interactive configuration wizard with full terminal prompts for custom setup. | User Choice | User Choice |
 | [`../test/vm/run-vm-test.sh`](../test/vm/run-vm-test.sh) | Disposable Lima VM test harness for Debian latest and RHEL-family (AlmaLinux) with SELinux. | User Choice | Rootless / `--root` |
 
@@ -138,20 +138,20 @@ Pre-creates all required persistent directories before launching containers to p
 
 ### Stage 7: Service Orchestration & Health Verification
 - Generates configuration specs (`compose.yml` and Systemd Quadlet units).
-- Launches services according to the chosen mode (`container` or `quadlet`).
+- Launches services according to the chosen mode (`quadlet-standalone`, `quadlet-pod`, or `container`).
 - Performs a readiness healthcheck against the web dashboard (`http://127.0.0.1:<PORT>`) to verify successful startup before reporting completion.
 
 ---
 
-## Deployment Architecture: Container vs Quadlet
+## Deployment Architecture: Quadlet Standalone, Quadlet Pod vs Container
 
-| Feature | Container / Compose Mode (Default) | Systemd Quadlet Mode (Experimental) |
-| :--- | :--- | :--- |
-| **Recommendation** | **Default & Recommended** | **Advanced / Systemd Purists** |
-| **How it runs** | Rootless Podman Compose stack | Native `systemd --user` units (`.container`, `.pod`) |
-| **Boot Persistence** | Managed via `podman-restart.service` | Managed natively by `systemd --user` |
-| **Distro Compatibility** | Works across all distros, WSL2, cloud VPS, containers | Requires functional `systemd --user` daemon bus |
-| **Why Container is Default** | Quadlet requires systemd generators and active D-Bus session bus. On some VPS or non-systemd environments, user buses can be missing or locked. Container mode is rock-solid and battle-tested. | Ideal when you want pure `systemctl --user status gopod-server` and declarative unit files under `~/.config/containers/systemd/`. |
+| Feature | Quadlet Standalone (Default) | Quadlet Pod | Container / Compose |
+| :--- | :--- | :--- | :--- |
+| **Recommendation** | **Default & Recommended** | Optional single-pod layout | Fallback for hosts without a systemd user bus |
+| **How it runs** | Native `systemd --user` units (`.container`) for gopod & caddy | Native `systemd --user` units inside one `.pod` | Rootless Podman Compose stack |
+| **Boot Persistence** | Managed natively by `systemd --user` | Managed natively by `systemd --user` | Managed via `podman-restart.service` |
+| **Networking** | `gopod-internal` for gopod↔caddy; caddy also joins `gopod-net` | Shared pod network; caddy joins `gopod-net` | Two bridge networks, caddy bridges tenants & control plane |
+| **When to use** | Default on hosts with systemd; isolated units are easiest to restart/upgrade individually | When a shared pod network namespace is preferred | Only when systemd user units are unavailable (e.g. some containers/WSL setups) |
 
 ---
 
@@ -163,10 +163,13 @@ Pre-creates all required persistent directories before launching containers to p
 Usage: ./install.sh [OPTIONS]
 
 Deployment Mode:
-  --mode=container      Install as standard Podman Compose container stack (Default)
-  --mode=quadlet        Install as native systemd Quadlet user units (Experimental)
+  --mode=quadlet-standalone
+                        Install as independent systemd user units (Default, Recommended)
+  --mode=quadlet-pod    Install as systemd user units inside one pod
+  --mode=quadlet        Legacy alias for --mode=quadlet-pod
+  --mode=container      Install as standard Podman Compose container stack
   --container           Alias for --mode=container
-  --quadlet             Alias for --mode=quadlet
+  --quadlet             Legacy alias for --mode=quadlet-pod
 
 Release Channels & Tags:
   --channel=latest      Install production stable release (:latest) [Default]
@@ -211,8 +214,11 @@ Execution Control:
 # Install under custom service user:
 ./scripts/install.sh --user=deployer -y
 
-# Install as Systemd Quadlet service:
-./scripts/install.sh --mode=quadlet -y
+# Install as Systemd Quadlet units (standalone is already the default):
+./scripts/install.sh --mode=quadlet-standalone -y
+
+# Install the optional single-pod layout:
+./scripts/install.sh --mode=quadlet-pod -y
 ```
 
 ---
@@ -265,7 +271,12 @@ podman ps --filter name=gopod
 podman compose -f ~/.config/gopod/compose.yml logs -f
 podman compose -f ~/.config/gopod/compose.yml restart
 
-# Quadlet mode:
+# Quadlet standalone mode (default):
+systemctl --user status gopod-server.service gopod-caddy.service
+journalctl --user -u gopod-server.service -f
+systemctl --user restart gopod-server.service gopod-caddy.service
+
+# Quadlet pod mode (optional):
 systemctl --user status gopod-pod.service
 journalctl --user -u gopod-pod.service -f
 systemctl --user restart gopod-pod.service
@@ -302,7 +313,7 @@ To persist across reboots, ensure `/etc/sysctl.d/99-gopod.conf` contains `net.ip
 
 ### 2. "Failed to connect to bus: No medium found" in Quadlet Mode
 This occurs if the user session bus is not active (common when using `su -` instead of an active SSH session or WSL).
-**Fix:** Switch to default **Container mode** (`--mode=container`), which talks directly to Podman and does not rely on systemd user D-Bus.
+**Fix:** Use **Container mode** (`--mode=container`), which talks directly to Podman and does not rely on systemd user D-Bus.
 
 ### 3. SELinux Volume Permission Denials
 Ensure the volume mounts use lowercase `:z` for shared directories (like logs) and uppercase `:Z` for private directories (like `data`). The installer configures this automatically.

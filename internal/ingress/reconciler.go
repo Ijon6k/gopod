@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ijon6k/gopod/internal/compose"
 )
 
 // ServiceMeta provides workload metadata needed for ingress upstream resolution.
@@ -544,6 +546,15 @@ func (r *Reconciler) buildDomainRoute(d Domain) (domainRoute, error) {
 				prefix := strings.TrimSpace(targetSvc.ID) + "-"
 				if targetSvc.ID != "" && !strings.HasPrefix(shortTarget, prefix) {
 					upstreamHost = prefix + shortTarget
+				}
+			} else if targetSvc.Type == "compose" && d.TargetContainer != "" {
+				// Compose deployments attach every member to gopod-net using
+				// the same deterministic stack-unique alias as Quadlet. Legacy
+				// targets that are already namespaced ("<id>-...", "<id>_...")
+				// or opaque container names are preserved by the idempotent helper.
+				upstreamHost = compose.CanonicalServiceAlias(targetSvc.ID, strings.TrimSpace(d.TargetContainer))
+				if upstreamHost == "" {
+					upstreamHost = strings.TrimSpace(d.TargetContainer)
 				}
 			}
 		}

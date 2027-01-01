@@ -1,6 +1,7 @@
 package deployer
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ijon6k/gopod/internal/podman"
@@ -43,9 +44,14 @@ func TestVolumePolicyDelegation(t *testing.T) {
 	// Keep the services wrapper and the engine choke point in lockstep: a
 	// source rejected by one must be rejected by the other too.
 	if err := ValidateVolumeMount("/run/monitor.sock", "/tmp/monitor.sock"); err == nil {
-		t.Fatal("services wrapper accepted a runtime socket mount")
+		t.Fatal("services wrapper accepted a reserved runtime path mount")
 	}
-	if err := podman.ValidateRunVolumeSpec("/run/monitor.sock:/tmp/monitor.sock"); err == nil {
+	if err := ValidateVolumeMount("/run/user/1000/podman/podman.sock", "/tmp/podman.sock"); err == nil {
+		t.Fatal("services wrapper accepted a runtime socket mount")
+	} else if !strings.Contains(err.Error(), "read-only socket proxy") {
+		t.Fatalf("deployer socket error should preserve the proxy tip, got %q", err.Error())
+	}
+	if err := podman.ValidateRunVolumeSpec("/run/user/1000/podman/podman.sock:/tmp/podman.sock"); err == nil {
 		t.Fatal("engine choke point accepted a runtime socket mount")
 	}
 }

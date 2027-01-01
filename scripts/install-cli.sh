@@ -47,11 +47,38 @@ else
   URL="https://github.com/${REPO}/releases/download/${VERSION}/${ASSET}"
 fi
 
+SUMS_URL="${URL%/${ASSET}}/SHA256SUMS.txt"
+
 TMP_FILE="$(mktemp)"
-trap 'rm -f "$TMP_FILE"' EXIT
+SUMS_FILE="$(mktemp)"
+trap 'rm -f "$TMP_FILE" "$SUMS_FILE"' EXIT
 
 echo "Downloading ${URL}..."
 curl -fsSL "$URL" -o "$TMP_FILE"
+
+echo "Verifying SHA-256 checksum..."
+if curl -fsSL "$SUMS_URL" -o "$SUMS_FILE" 2>/dev/null; then
+  EXPECTED="$(awk -v asset="$ASSET" '$2 == asset || $2 == "*" asset { print tolower($1); exit }' "$SUMS_FILE")"
+  if [ -z "$EXPECTED" ]; then
+    echo "Error: SHA256SUMS.txt does not contain an entry for ${ASSET}" >&2
+    exit 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL="$(sha256sum "$TMP_FILE" | awk '{ print tolower($1) }')"
+  elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL="$(shasum -a 256 "$TMP_FILE" | awk '{ print tolower($1) }')"
+  else
+    echo "Error: neither sha256sum nor shasum is available to verify the download" >&2
+    exit 1
+  fi
+  if [ "$ACTUAL" != "$EXPECTED" ]; then
+    echo "Error: checksum mismatch for ${ASSET} (expected ${EXPECTED}, got ${ACTUAL})" >&2
+    exit 1
+  fi
+else
+  echo "Warning: SHA256SUMS.txt is not available for this release; skipping checksum verification." >&2
+fi
+
 chmod +x "$TMP_FILE"
 mv "$TMP_FILE" "${INSTALL_DIR}/gopod"
 

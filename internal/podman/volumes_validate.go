@@ -53,6 +53,12 @@ func ValidateVolumeSource(source string) error {
 	if abs == "/" {
 		return errors.New("volume mount must not bind the host root directory")
 	}
+	base := strings.ToLower(filepath.Base(clean))
+	for _, name := range reservedVolumeBases {
+		if base == name || strings.HasSuffix(base, "."+name) {
+			return fmt.Errorf("volume mount to %q is not allowed: it exposes the container runtime socket and could grant the workload control over the host container engine; use a read-only socket proxy or scoped API gateway instead of mounting the socket directly", src)
+		}
+	}
 	for _, prefix := range reservedVolumePrefixes {
 		if clean == prefix || strings.HasPrefix(clean, prefix+"/") ||
 			(abs != "" && (abs == prefix || strings.HasPrefix(abs, prefix+"/"))) {
@@ -86,12 +92,6 @@ func ValidateVolumeSource(source string) error {
 			if strings.HasSuffix(candidate, sub) || strings.Contains(candidate, sub+"/") {
 				return fmt.Errorf("volume mount to %q is not allowed: it exposes GOPOD control-plane directory", src)
 			}
-		}
-	}
-	base := strings.ToLower(filepath.Base(clean))
-	for _, name := range reservedVolumeBases {
-		if base == name || strings.HasSuffix(base, "."+name) {
-			return fmt.Errorf("volume mount to %q is not allowed: it exposes the container runtime socket", src)
 		}
 	}
 	return nil

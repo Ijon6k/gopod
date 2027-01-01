@@ -1,6 +1,7 @@
 package deployer
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,7 +57,7 @@ func TestQuadletGitMetadataReadsSyncedComposeWorkspace(t *testing.T) {
 	workspace := filepath.Join(tmp, "compose", svc.ProjectID, svc.ID, "code")
 	wantHash, wantMsg := initGitCheckoutForTest(t, workspace)
 	d := &Deployer{dataDir: tmp}
-	gotHash, gotMsg := d.quadletGitMetadata(svc)
+	gotHash, gotMsg := d.quadletGitMetadata(context.Background(), svc)
 	if gotHash != wantHash {
 		t.Fatalf("commit hash = %q, want %q", gotHash, wantHash)
 	}
@@ -68,7 +69,7 @@ func TestQuadletGitMetadataReadsSyncedComposeWorkspace(t *testing.T) {
 func TestQuadletGitMetadataIgnoresNonGitServices(t *testing.T) {
 	d := &Deployer{dataDir: t.TempDir()}
 	svc := Service{ID: "img1", ProjectID: "p", Name: "nginx", Type: "quadlet", Image: "nginx:latest"}
-	if h, m := d.quadletGitMetadata(svc); h != "" || m != "" {
+	if h, m := d.quadletGitMetadata(context.Background(), svc); h != "" || m != "" {
 		t.Fatalf("expected empty metadata, got %q %q", h, m)
 	}
 }

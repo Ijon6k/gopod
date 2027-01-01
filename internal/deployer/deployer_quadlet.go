@@ -20,7 +20,7 @@ func (d *Deployer) deployQuadlet(ctx context.Context, s Service, depID, trigger 
 	_ = os.MkdirAll(quadletDir, 0755)
 
 	cleanName := QuadletUnitName(s)
-	commitHash, commitMsg := d.quadletGitMetadata(s)
+	commitHash, commitMsg := d.quadletGitMetadata(ctx, s)
 	content := d.prepareQuadletContent(ctx, s, cleanName)
 
 	// Split bundle into individual unit files (.pod and .container)

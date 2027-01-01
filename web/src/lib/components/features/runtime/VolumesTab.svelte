@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Badge, StatusBadge, DataTable, MountPath, RowActionsMenu } from '$lib/components/ui';
+	import { StatusBadge, DataTable, MountPath, RowActionsMenu } from '$lib/components/ui';
+	import ManagedBadge from './ManagedBadge.svelte';
 	import { dataStore } from '$lib/stores/data.svelte';
 	import type { RuntimeRowActions } from './runtime-actions.svelte';
 	import { isGopodManaged } from './runtime-helpers';
@@ -36,7 +37,7 @@
 	<div class="flex items-center gap-1.5">
 		<span>{row.name}</span>
 		{#if isGopodManaged(row.labels)}
-			<Badge variant="secondary" class="text-[10px] text-[var(--text-tertiary)]">gopod</Badge>
+			<ManagedBadge />
 		{/if}
 	</div>
 {/snippet}

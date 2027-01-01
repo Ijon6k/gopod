@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Service, Container } from '$lib/types';
 	import {
-		Badge,
 		Button,
 		ConfirmDialog,
 		DataTable,
@@ -12,6 +11,7 @@
 	import { dataStore } from '$lib/stores/data.svelte';
 	import { RuntimeRowActions } from '$lib/components/features/runtime/runtime-actions.svelte';
 	import { isGopodManaged, parsePorts } from '$lib/components/features/runtime/runtime-helpers';
+	import ManagedBadge from '$lib/components/features/runtime/ManagedBadge.svelte';
 	import ContainerLogsModal from '$lib/components/features/runtime/ContainerLogsModal.svelte';
 	import ContainerTerminalModal from '$lib/components/features/runtime/ContainerTerminalModal.svelte';
 	import { api } from '$lib/api';
@@ -183,7 +183,7 @@
 	<div class="flex items-center gap-1.5">
 		<span class="text-[13px] font-medium text-[var(--text-primary)]">{row.name}</span>
 		{#if isGopodManaged(row.labels)}
-			<Badge variant="secondary" class="text-[10px] text-[var(--text-tertiary)]">gopod</Badge>
+			<ManagedBadge />
 		{/if}
 	</div>
 {/snippet}

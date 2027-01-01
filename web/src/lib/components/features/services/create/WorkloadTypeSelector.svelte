@@ -15,78 +15,54 @@
 		{
 			id: 'application' as const,
 			title: 'Application',
-			description:
-				'Deploy web applications, APIs, or static sites from Git, container image, or static files.',
+			description: 'Deploy from Git, container image, or static files.',
 			icon: GitBranch
 		},
 		{
-			id: 'quadlet' as const,
-			title: 'Quadlet (Systemd)',
-			description: 'Native systemd-supervised container service with host boot persistence.',
-			icon: FileText
+			id: 'compose' as const,
+			title: 'Stack',
+			description: 'Compose YAML, Kubernetes manifest, or Podman pod.',
+			icon: Stack
 		},
 		{
-			id: 'compose' as const,
-			title: 'Stack / Compose',
-			description: 'Multi-container service defined using Compose YAML or Kubernetes manifests.',
-			icon: Stack
+			id: 'quadlet' as const,
+			title: 'Quadlet',
+			description: 'Systemd-supervised container unit.',
+			icon: FileText
 		},
 		{
 			id: 'database' as const,
 			title: 'Database',
-			description: 'Managed database instance with persistent volume storage.',
+			description: 'Managed database with persistent storage.',
 			icon: Database
 		}
 	];
+
+	let active = $derived(options.find((o) => o.id === selected) ?? options[0]);
 </script>
 
-<div class="flex flex-col gap-2">
-	<span class="text-xs font-medium text-[var(--text-secondary)]"> Select Service Type </span>
-
-	<!-- Vertical Stack Layout (Spacious, Clear Hierarchy, No Cramped Columns) -->
-	<div class="flex flex-col gap-2.5">
-		{#each options as opt}
+<div class="flex flex-col gap-2.5">
+	<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+		{#each options as opt (opt.id)}
 			{@const Icon = opt.icon}
 			{@const isSelected = selected === opt.id}
 			<button
 				type="button"
 				onclick={() => onselect(opt.id)}
-				class="group relative flex cursor-pointer items-center justify-between rounded-[var(--radius-card)] border p-3.5 text-left transition-all {isSelected
-					? 'border-[var(--accent)] bg-[var(--bg-surface)] shadow-xs ring-1 ring-[var(--accent)]/30'
-					: 'border-[var(--border)] bg-[var(--bg-panel)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'}"
+				aria-pressed={isSelected}
+				class="group flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 py-2 text-left transition-colors {isSelected
+					? 'border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--text-primary)]'
+					: 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}"
 			>
-				<div class="flex min-w-0 items-start gap-3.5 pr-3">
-					<!-- Icon Box -->
-					<div
-						class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors {isSelected
-							? 'bg-[var(--accent)] text-white shadow-xs'
-							: 'border border-[var(--border-subtle)] bg-[rgba(255,255,255,0.05)] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'}"
-					>
-						<Icon size={18} weight={isSelected ? 'fill' : 'regular'} />
-					</div>
-
-					<!-- Text Block -->
-					<div class="flex min-w-0 flex-col gap-1">
-						<div class="flex flex-wrap items-center gap-2">
-							<span class="text-sm font-semibold text-[var(--text-primary)]">{opt.title}</span>
-						</div>
-						<p class="m-0 text-xs leading-relaxed text-[var(--text-tertiary)]">
-							{opt.description}
-						</p>
-					</div>
-				</div>
-
-				<!-- Radio Indicator -->
-				<div
-					class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors {isSelected
-						? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-xs'
-						: 'border-[var(--border)] bg-transparent group-hover:border-[var(--border-hover)]'}"
-				>
-					{#if isSelected}
-						<Check size={12} weight="bold" />
-					{/if}
-				</div>
+				<Icon size={16} weight={isSelected ? 'fill' : 'regular'} class="shrink-0" />
+				<span class="truncate text-xs font-medium">{opt.title}</span>
+				{#if isSelected}
+					<Check size={12} weight="bold" class="ml-auto shrink-0 text-[var(--accent)]" />
+				{/if}
 			</button>
 		{/each}
 	</div>
+	<p class="m-0 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+		{active.description}
+	</p>
 </div>

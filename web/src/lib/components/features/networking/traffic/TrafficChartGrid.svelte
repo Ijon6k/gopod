@@ -141,10 +141,10 @@
 				}
 			},
 			grid: {
-				top: 16,
-				left: 12,
-				right: 20,
-				bottom: 12,
+				top: isNarrow ? 8 : 16,
+				left: 0,
+				right: isNarrow ? 0 : 8,
+				bottom: 0,
 				containLabel: true
 			},
 			xAxis: [
@@ -168,7 +168,7 @@
 			yAxis: [
 				{
 					type: 'value' as const,
-					name: 'Requests',
+					name: isNarrow ? '' : 'Requests',
 					minInterval: 1,
 					splitLine: {
 						lineStyle: {
@@ -189,14 +189,14 @@
 				},
 				{
 					type: 'value' as const,
-					name: 'Latency (ms)',
+					name: isNarrow ? '' : 'Latency (ms)',
 					splitLine: {
 						show: false
 					},
 					axisLabel: {
 						color: chartTheme.textColor,
 						fontSize: 11,
-						formatter: '{value} ms'
+						formatter: isNarrow ? '{value}' : '{value} ms'
 					},
 					nameTextStyle: {
 						color: chartTheme.titleColor,
@@ -282,7 +282,7 @@
 	});
 </script>
 
-<LayerCard class="flex min-h-0 flex-col gap-4 p-4 sm:p-5">
+<LayerCard class="flex min-h-0 flex-col gap-4 p-3 sm:p-5">
 	<!-- Chart Header -->
 	<div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
 		<div class="flex flex-col gap-0.5">

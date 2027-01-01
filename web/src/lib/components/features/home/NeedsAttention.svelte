@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { cn } from '$lib/utils/cn';
 	import { goto } from '$app/navigation';
-	import { Banner, BannerAction } from 'kumo-svelte';
+	import { Button } from '$lib/components/ui';
 	import { formatTimeAgo, pluralize } from '$lib/utils/format';
 	import type { Deployment } from '$lib/types';
 
@@ -75,48 +75,81 @@
 		</div>
 
 		{#if visibleFailed.length > 0}
-			<Banner variant="error" title={failedLabel()} description={failedDetail()}>
-				{#snippet action()}
-					<div class="flex items-center gap-2">
-						<BannerAction size="sm" onclick={failedAction}>View deployment</BannerAction>
-						<BannerAction
-							size="sm"
-							variant="secondary"
-							onclick={() => (dismissedFailedSig = failedSig)}
-						>
-							Dismiss
-						</BannerAction>
+			<div
+				class="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--status-red-muted)] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+			>
+				<div class="min-w-0 flex-1">
+					<div class="text-[13px] leading-snug font-semibold text-[var(--status-red)]">
+						{failedLabel()}
 					</div>
-				{/snippet}
-			</Banner>
+					<div class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+						{failedDetail()}
+					</div>
+				</div>
+				<div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+					<Button variant="primary" size="sm" class="min-h-[28px]" onclick={failedAction}>
+						View deployment
+					</Button>
+					<Button
+						variant="secondary"
+						size="sm"
+						class="min-h-[28px]"
+						onclick={() => (dismissedFailedSig = failedSig)}
+					>
+						Dismiss
+					</Button>
+				</div>
+			</div>
 		{/if}
 
 		{#if unhealthy.length > 0}
-			<Banner
-				variant="error"
-				title="{pluralize(unhealthy.length, 'container', 'containers')} unhealthy"
-				description={names(unhealthy)}
+			<div
+				class="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--status-red-muted)] p-3.5 sm:flex-row sm:items-center sm:justify-between"
 			>
-				{#snippet action()}
-					<BannerAction size="sm" onclick={() => goto('/runtime/containers')}>
+				<div class="min-w-0 flex-1">
+					<div class="text-[13px] leading-snug font-semibold text-[var(--status-red)]">
+						{pluralize(unhealthy.length, 'container', 'containers')} unhealthy
+					</div>
+					<div class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+						{names(unhealthy)}
+					</div>
+				</div>
+				<div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+					<Button
+						variant="primary"
+						size="sm"
+						class="min-h-[28px]"
+						onclick={() => goto('/runtime/containers')}
+					>
 						Inspect containers
-					</BannerAction>
-				{/snippet}
-			</Banner>
+					</Button>
+				</div>
+			</div>
 		{/if}
 
 		{#if restarting.length > 0}
-			<Banner
-				variant="alert"
-				title="{pluralize(restarting.length, 'container', 'containers')} restarting"
-				description={names(restarting)}
+			<div
+				class="flex flex-col gap-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--status-amber-muted)] p-3.5 sm:flex-row sm:items-center sm:justify-between"
 			>
-				{#snippet action()}
-					<BannerAction size="sm" variant="secondary" onclick={() => goto('/runtime/containers')}>
+				<div class="min-w-0 flex-1">
+					<div class="text-[13px] leading-snug font-semibold text-[var(--status-amber)]">
+						{pluralize(restarting.length, 'container', 'containers')} restarting
+					</div>
+					<div class="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+						{names(restarting)}
+					</div>
+				</div>
+				<div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+					<Button
+						variant="secondary"
+						size="sm"
+						class="min-h-[28px]"
+						onclick={() => goto('/runtime/containers')}
+					>
 						Inspect containers
-					</BannerAction>
-				{/snippet}
-			</Banner>
+					</Button>
+				</div>
+			</div>
 		{/if}
 	</section>
 {/if}

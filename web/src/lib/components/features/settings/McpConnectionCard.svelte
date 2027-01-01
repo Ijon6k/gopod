@@ -2,7 +2,19 @@
 	import { onMount } from 'svelte';
 	import { Warning, PlugsConnected } from 'phosphor-svelte';
 	import { tokensApi, type ToolCountsResponse } from '$lib/api/tokens';
-	import { Badge, Banner, CopyButton, SectionCard } from '$lib/components/ui';
+	import {
+		Badge,
+		Banner,
+		CodeHighlighted,
+		CopyButton,
+		SectionCard,
+		Table,
+		TableHeader,
+		TableHead,
+		TableBody,
+		TableRow,
+		TableCell
+	} from '$lib/components/ui';
 
 	interface Props {
 		origin: string;
@@ -128,15 +140,15 @@
 			</Banner>
 		{/if}
 
-		<div class="flex flex-col gap-2">
+		<div class="flex min-w-0 flex-col gap-1.5">
 			<span class="text-xs font-medium text-[var(--text-secondary)]">MCP Endpoint URL</span>
-			<div
-				class="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2"
-			>
+			<div class="flex min-w-0 items-center justify-between gap-3 py-0.5">
 				<code class="truncate font-mono text-[13px] text-[var(--text-primary)]">{mcpEndpoint}</code>
 				<CopyButton text={mcpEndpoint} variant="chip" label="Copy URL" />
 			</div>
 		</div>
+
+		<div class="h-px bg-[var(--border-subtle)]"></div>
 
 		<div class="flex flex-col gap-2">
 			<div class="flex flex-wrap items-center justify-between gap-2">
@@ -144,16 +156,14 @@
 					<PlugsConnected size={15} class="text-[var(--text-secondary)]" />
 					<span class="text-xs font-medium text-[var(--text-secondary)]">Client Configuration</span>
 				</div>
-				<div
-					class="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-panel)] p-0.5"
-				>
+				<div class="flex items-center gap-1">
 					{#each [{ id: 'claude', label: 'Claude Code' }, { id: 'cursor', label: 'Cursor' }, { id: 'antigravity', label: 'Antigravity' }] as client (client.id)}
 						<button
 							type="button"
-							class="min-h-[28px] rounded px-2.5 text-xs font-medium transition-colors {mcpClientTab ===
+							class="min-h-[28px] rounded-md px-2.5 text-xs font-medium transition-colors {mcpClientTab ===
 							client.id
-								? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
-								: 'text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'}"
+								? 'bg-[var(--accent-muted)] text-[var(--accent)]'
+								: 'text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'}"
 							onclick={() => (mcpClientTab = client.id as 'claude' | 'cursor' | 'antigravity')}
 						>
 							{client.label}
@@ -161,27 +171,67 @@
 					{/each}
 				</div>
 			</div>
-			<div class="relative rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-3">
-				<div class="absolute top-2 right-2">
+			<div class="relative min-w-0">
+				<div class="absolute top-0 right-0 z-10">
 					<CopyButton text={mcpSnippet} variant="chip" label="Copy JSON" />
 				</div>
-				<pre
-					class="overflow-x-auto pr-24 font-mono text-[12px] leading-relaxed text-[var(--text-primary)]">{mcpSnippet}</pre>
+				<CodeHighlighted
+					code={mcpSnippet}
+					lang="json"
+					variant="plain"
+					class="max-h-[360px] overflow-auto pr-24 font-mono text-[12px] leading-relaxed"
+				/>
 			</div>
 		</div>
 
-		<div class="grid gap-3 md:grid-cols-3">
-			{#each presetSummary as item (item.preset)}
-				<div
-					class="flex flex-col gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-3"
-				>
-					<div class="flex items-center justify-between gap-2">
-						<span class="text-[13px] font-medium text-[var(--text-primary)]">{item.preset}</span>
-						<Badge variant="secondary">{item.count}</Badge>
-					</div>
-					<p class="text-xs leading-relaxed text-[var(--text-tertiary)]">{item.desc}</p>
-				</div>
-			{/each}
+		<div class="h-px bg-[var(--border-subtle)]"></div>
+
+		<div class="flex flex-col gap-2">
+			<span class="text-xs font-medium text-[var(--text-secondary)]">Access Presets</span>
+			<div class="overflow-x-auto md:overflow-x-visible">
+				<Table class="w-full">
+					<TableHeader>
+						<TableRow class="border-b border-[var(--border)] bg-[var(--bg-table-header)]">
+							<TableHead
+								class="sticky top-0 z-20 bg-[var(--bg-table-header)] text-[12px] font-medium"
+							>
+								Preset
+							</TableHead>
+							<TableHead
+								class="sticky top-0 z-20 bg-[var(--bg-table-header)] text-[12px] font-medium"
+							>
+								Tools
+							</TableHead>
+							<TableHead
+								class="sticky top-0 z-20 bg-[var(--bg-table-header)] text-[12px] font-medium"
+							>
+								Included capabilities
+							</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{#each presetSummary as item (item.preset)}
+							<TableRow
+								class="border-b border-[var(--border-subtle)] bg-[var(--bg-table-row)] text-[13px]"
+							>
+								<TableCell
+									class="py-2.5 align-top font-medium whitespace-nowrap text-[var(--text-primary)]"
+								>
+									{item.preset}
+								</TableCell>
+								<TableCell class="py-2.5 align-top whitespace-nowrap">
+									<Badge variant="secondary">{item.count}</Badge>
+								</TableCell>
+								<TableCell
+									class="py-2.5 align-top text-xs leading-relaxed text-[var(--text-tertiary)]"
+								>
+									{item.desc}
+								</TableCell>
+							</TableRow>
+						{/each}
+					</TableBody>
+				</Table>
+			</div>
 		</div>
 	</div>
 </SectionCard>

@@ -355,7 +355,11 @@
 									<td
 										class="px-3.5 py-2 align-middle text-xs whitespace-nowrap text-[var(--text-secondary)]"
 									>
-										<StatusBadge status="running" label="Active" size="sm" />
+										<StatusBadge
+											status={pNode.status}
+											label={pNode.status === 'running' ? 'Active' : undefined}
+											size="sm"
+										/>
 									</td>
 
 									<td
@@ -430,7 +434,7 @@
 											</td>
 
 											<td class="px-3.5 py-2 align-middle whitespace-nowrap">
-												<StatusBadge status={sNode.service.status} size="sm" />
+												<StatusBadge status={sNode.status} size="sm" />
 											</td>
 
 											<td

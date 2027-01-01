@@ -7,6 +7,7 @@
 	import { DropdownMenu, useSidebar } from 'kumo-svelte';
 	import { Kbd, StatusBadge, Button, ConfirmDialog, Banner } from '$lib/components/ui';
 	import CommandPaletteModal from './CommandPaletteModal.svelte';
+	import MobileSearchBar from './MobileSearchBar.svelte';
 	import CreateServiceModal from '$lib/components/features/services/create/CreateServiceModal.svelte';
 	import { CreateProjectModal } from '$lib/components/features/projects';
 	import { MagnifyingGlass, Plus, CaretDown, List, Trash, WarningCircle } from 'phosphor-svelte';
@@ -27,6 +28,10 @@
 	function handleKeydown(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
+			if (window.matchMedia('(max-width: 767px)').matches) {
+				document.getElementById('mobile-global-search')?.focus();
+				return;
+			}
 			openCommandPalette = true;
 		}
 	}
@@ -212,7 +217,7 @@
 			onclick={() => (openCommandPalette = true)}
 			title="Search GOPOD ({isMac ? '⌘K' : 'Ctrl K'})"
 			aria-label="Search GOPOD"
-			class="group flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-kumo-line bg-kumo-control text-xs text-kumo-subtle shadow-xs transition-colors hover:border-kumo-focus hover:bg-kumo-base hover:text-kumo-default sm:h-7.5 sm:w-[170px] sm:justify-between sm:px-2.5 md:w-[210px]"
+			class="group hidden h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-kumo-line bg-kumo-control text-xs text-kumo-subtle shadow-xs transition-colors hover:border-kumo-focus hover:bg-kumo-base hover:text-kumo-default sm:flex sm:h-7.5 sm:w-[170px] sm:justify-between sm:px-2.5 md:w-[210px]"
 		>
 			<div class="flex items-center gap-2 truncate">
 				<MagnifyingGlass
@@ -249,6 +254,8 @@
 		{/if}
 	</div>
 </header>
+
+<MobileSearchBar />
 
 <CommandPaletteModal bind:open={openCommandPalette} />
 

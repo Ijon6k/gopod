@@ -19,6 +19,8 @@ export interface TemplateItem {
 	tags: string[];
 	version: string;
 	source: 'builtin' | 'custom' | string;
+	origin: string;
+	iconUrl: string;
 	compose: string;
 	env: TemplateEnvVar[];
 	notes: string;
@@ -68,6 +70,19 @@ export const templatesApi = {
 	}): Promise<TemplatePreview> {
 		const res = await apiClient.post<TemplatePreview>('/templates/preview', input);
 		return res.data;
+	},
+	async importUrl(input: {
+		url: string;
+		origin?: string;
+	}): Promise<{ templates: TemplateItem[]; count: number }> {
+		const res = await apiClient.post<{ templates: TemplateItem[]; count: number }>(
+			'/templates/import-url',
+			input
+		);
+		return {
+			templates: res.data?.templates ?? [],
+			count: res.data?.count ?? 0
+		};
 	}
 };
 

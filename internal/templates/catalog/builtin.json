@@ -1,0 +1,2109 @@
+[
+  {
+    "id": "builtin-apprise",
+    "name": "Apprise",
+    "description": "Notification hub that passes a message on to more than a hundred services, like Telegram, Discord, Slack, ntfy and email. You save where things should go once, then any script or app can reach them all with a single web request. Source: https://github.com/caronc/apprise-api",
+    "category": "Networking",
+    "icon": "cube",
+    "iconUrl": "/template-icons/apprise.png",
+    "tags": [
+      "notifications",
+      "alerts",
+      "messaging",
+      "automation",
+      "tools"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  apprise:\n    image: docker.io/caronc/apprise:2\n    restart: unless-stopped\n    ports:\n      - \"${APPRISE_WEB_PORT:-8900}:8000\"\n    environment:\n      APPRISE_AUTH_REQUIRED: \"yes\"\n      APPRISE_USER: admin\n      APPRISE_PASSWORD: ${APPRISE_ADMIN_PASSWORD:?Set an admin password}\n      APPRISE_STATEFUL_MODE: simple\n      APPRISE_WORKER_COUNT: \"1\"\n      TZ: ${APPRISE_TZ:-UTC}\n    volumes:\n      - apprise-config:/config\n    healthcheck:\n      test: curl -fsS -o /dev/null -u \"admin:$$APPRISE_PASSWORD\" http://127.0.0.1:8000/status\n      interval: 10s\n      timeout: 5s\n      retries: 5\n      start_period: 1m\n\nvolumes:\n  apprise-config:\n",
+    "env": [
+      {
+        "key": "APPRISE_ADMIN_PASSWORD",
+        "label": "Admin password (required)",
+        "description": "Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "APPRISE_WEB_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8900",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "APPRISE_TZ",
+        "label": "Timezone",
+        "description": "Like Europe/London. Reminders go by it, unless you pick another for one.",
+        "default": "UTC",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the admin password before you deploy, since the stack won't start without it. Open http:// your-host :8900 (or whichever port you picked) and log in as admin , with your admin password. Nothing works without a login, sending included. Pick New Configuration, give it a name like home , and list where your messages should go, one address to a line. Each service has its own format, and the Apprise URL Builder in the menu makes them for you. Then anything that can make a web request can use it, like curl -u admin: password -d \"body=Backup done\" http:// your-host :8900/notify/home . If you've put tags on your addresses, add tag=all or the name of a tag, or it won't send to them. So that your scripts don't all need the admin password, give a configuration its own login under Authentication. Everything's in the apprise-config volume, along with the logins for your services, so keep any backups of it private. To change the admin password, change it here and redeploy. Docs: appriseit.com/server"
+  },
+  {
+    "id": "builtin-beszel",
+    "name": "Beszel",
+    "description": "Server monitoring that's light and quick to set up. A small agent on each server sends back its CPU, memory, disks, network, temperatures and Docker containers, and you get history, charts and alerts. Source: https://github.com/henrygd/beszel",
+    "category": "Monitoring",
+    "icon": "cube",
+    "iconUrl": "/template-icons/beszel.png",
+    "tags": [
+      "metrics",
+      "server",
+      "monitoring",
+      "dashboard"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  beszel:\n    image: docker.io/henrygd/beszel:latest\n    restart: unless-stopped\n    ports:\n      - \"${BESZEL_PORT:-8630}:8090\"\n    environment:\n      BESZEL_HUB_APP_URL:\n    volumes:\n      - beszel-data:/beszel_data\n    healthcheck:\n      test: [\"CMD\", \"/beszel\", \"health\", \"--url\", \"http://localhost:8090\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  beszel-data:\n",
+    "env": [
+      {
+        "key": "BESZEL_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8630",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :8630 (or whichever port you picked) straight away, since whoever gets there first makes the admin account. This is only the hub, so it won't show anything until there's an agent on each server you want to watch, this one included. Click Add System, and it gives you a compose file or a command to run on that server, with the key already in it. Alerts can go to ntfy, Gotify, Discord and plenty more, under Settings -- Notifications. The links in them go to http://localhost:8090 until you add BESZEL_HUB_APP_URL to the stack's environment variables, set to the address you open it on. The history and settings are in the beszel-data volume. Docs: beszel.dev/guide/getting-started"
+  },
+  {
+    "id": "builtin-changedetection",
+    "name": "changedetection.io",
+    "description": "Watches web pages and tells you when something on them changes, like a price, a restock or a bit of news. Shows you what's different, can watch just one part of a page, and sends alerts to email, Discord, Telegram, ntfy and lots more. Source: https://github.com/dgtlmoon/changedetection.io",
+    "category": "Monitoring",
+    "icon": "cube",
+    "iconUrl": "/template-icons/changedetection.png",
+    "tags": [
+      "website",
+      "watch",
+      "monitoring",
+      "automation"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  changedetection:\n    image: ghcr.io/dgtlmoon/changedetection.io:latest\n    restart: unless-stopped\n    ports:\n      - \"${CHANGEDETECTION_PORT:-5400}:5000\"\n    environment:\n      PLAYWRIGHT_DRIVER_URL: ws://chrome:3000\n      ALLOW_IANA_RESTRICTED_ADDRESSES: ${CHANGEDETECTION_LAN:-false}\n      DISABLE_VERSION_CHECK: ${CHANGEDETECTION_NO_STATS:-false}\n    volumes:\n      - changedetection-data:/datastore\n    depends_on:\n      - chrome\n\n  chrome:\n    image: docker.io/dgtlmoon/sockpuppetbrowser:latest\n    restart: unless-stopped\n\nvolumes:\n  changedetection-data:\n",
+    "env": [
+      {
+        "key": "CHANGEDETECTION_LAN",
+        "label": "Your own network",
+        "description": "Whether it can open pages, and send alerts, on private addresses like 192.168.1.20.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "CHANGEDETECTION_NO_STATS",
+        "label": "Version check and stats",
+        "description": "Once a day it sends its version, a random ID and how many pages you're watching.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "CHANGEDETECTION_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "5400",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :5400 (or whichever port you picked) and set a password under Settings -- General before anything else, as anyone can get in until you do. It starts with a couple of example pages, which you can delete. Pages get read with a plain request, which is quick, but some of them come up empty or incomplete since they're built with JavaScript. For those, edit the page and pick Playwright Chromium under Request, which uses the chrome container. It can't open pages or send alerts on your own network unless you let it, which is CHANGEDETECTION_LAN in the stack's environment variables. Set a password first, since anyone who can use it could then read things on your network through it. Everything's in the changedetection-data volume, and it works fine over plain http. Docs: github.com/dgtlmoon/changedetection.io/wiki"
+  },
+  {
+    "id": "builtin-code-server",
+    "name": "code-server",
+    "description": "VS Code running on your server, so you can write code from any browser and pick up where you left off. You get the editor, a terminal, Git and extensions, and it all runs on the server. Source: https://github.com/coder/code-server",
+    "category": "Development",
+    "icon": "cube",
+    "iconUrl": "/template-icons/code-server.png",
+    "tags": [
+      "ide",
+      "editor",
+      "development",
+      "tools"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  code-server:\n    image: ghcr.io/coder/code-server:latest\n    restart: unless-stopped\n    ports:\n      - \"${CODE_SERVER_PORT:-8840}:8080\"\n    environment:\n      PASSWORD: ${CODE_SERVER_PASSWORD:?Set a password}\n    volumes:\n      - code-server-home:/home/coder\n\nvolumes:\n  code-server-home:\n",
+    "env": [
+      {
+        "key": "CODE_SERVER_PASSWORD",
+        "label": "Password (required)",
+        "description": "What you log in with. To change it later, change it here and redeploy. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "CODE_SERVER_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8840",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the password before you deploy, since the stack won't start without it. Open http:// your-host :8840 (or whichever port you picked) and log in with the password you set. Over plain http, browsers block the part of VS Code that shows previews, so Markdown previews and the pages that some extensions open come up blank. The editor and terminal are fine. Put it behind HTTPS if you need the rest. It comes with Git but no languages, so install whatever you need from the terminal. Anything from apt is gone after an update, but everything in your home folder stays, along with your settings and extensions. That's the code-server-home volume. If you run something on port 3000 in there, you can open it at /proxy/3000/ . Whoever logs in gets a terminal with sudo inside the container, so don't put it on the open internet without HTTPS and a long password. Extensions come from Open VSX and not Microsoft's marketplace, so a few are missing. It also sends usage stats, which you can stop by setting telemetry.telemetryLevel to off in its settings. Docs: coder.com/docs/code-server"
+  },
+  {
+    "id": "builtin-dashy",
+    "name": "Dashy",
+    "description": "Dashboard for everything you run, with your links sorted into sections. It can check whether each one's up, and has widgets, themes, icon packs and instant search. You can edit it all in the browser, or in one YAML file. Source: https://github.com/lissy93/dashy",
+    "category": "Other",
+    "icon": "cube",
+    "iconUrl": "/template-icons/dashy.png",
+    "tags": [
+      "dashboard",
+      "homepage",
+      "dashboard",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  dashy:\n    image: docker.io/lissy93/dashy:4.x\n    restart: unless-stopped\n    command:\n      - sh\n      - -c\n      - \"[ -e user-data/conf.yml ] || cp dist/conf.yml user-data/; exec node server.js\"\n    ports:\n      - \"${DASHY_PORT:-4000}:8080\"\n    environment:\n      BASIC_AUTH_USERNAME: ${DASHY_USERNAME:-admin}\n      BASIC_AUTH_PASSWORD: ${DASHY_PASSWORD:-}\n      ENABLE_HTTP_AUTH: \"true\"\n    volumes:\n      - dashy-data:/app/user-data\n    healthcheck: { interval: 10s }\n\nvolumes:\n  dashy-data:\n",
+    "env": [
+      {
+        "key": "DASHY_USERNAME",
+        "label": "Username",
+        "description": "",
+        "default": "admin",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "DASHY_PASSWORD",
+        "label": "Password",
+        "description": "Leave it blank for no login. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": true
+      },
+      {
+        "key": "DASHY_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "4000",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :4000 (or whichever port you picked) and there's an example dashboard to start from. To add your own links, click the spanner in the top right, then Edit Mode. Press Save to Disk when you're done, since Save Locally only keeps your changes in that browser. Without a password, anyone who can open it can also change it, and use it to reach other things on your network. So set one unless you trust everyone who can get to it. Your browser asks for it, so there's no login page. To change it later, edit it in the stack's environment variables and redeploy. If you'd rather give people their own logins, add them to the config like the docs say, then restart it. They're used instead of the username and password here, and everyone gets asked twice, first by the browser and then by Dashy. It doesn't send any usage stats, but it does look on GitHub for updates when it starts, and gets some of its icons from Font Awesome. The example dashboard also loads pictures of Dashy's sponsors, until you delete that section. It's all in the dashy-data volume. Your dashboard is conf.yml , and each time you save, the old one goes in config-backups . Docs: dashy.to/docs"
+  },
+  {
+    "id": "builtin-dbgate",
+    "name": "DbGate",
+    "description": "Database manager in the browser for PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, MongoDB, Redis and more: browse and edit tables, write queries, compare schemas, draw diagrams and import or export data. Source: https://github.com/dbgate/dbgate",
+    "category": "Database",
+    "icon": "cube",
+    "iconUrl": "/template-icons/dbgate.png",
+    "tags": [
+      "database",
+      "admin",
+      "database",
+      "development",
+      "tools"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  dbgate:\n    image: docker.io/dbgate/dbgate:latest\n    restart: unless-stopped\n    ports:\n      - \"${DBGATE_PORT:-3600}:3000\"\n    environment:\n      LOGIN: admin\n      PASSWORD: ${DBGATE_PASSWORD:?Set a password}\n    volumes:\n      - dbgate-data:/root/.dbgate\n\nvolumes:\n  dbgate-data:\n",
+    "env": [
+      {
+        "key": "DBGATE_PASSWORD",
+        "label": "Password (required)",
+        "description": "For logging in as admin. DbGate has no login at all without one, hence required. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "DBGATE_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "3600",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the password before you deploy, since the stack won't start without it. Open http:// your-host :3600 (or whichever port you picked) and log in as admin . Each browser gets asked once about anonymous usage analytics, which stay off unless you say yes. Add your databases with New Connection, and use dockerhost as the server for one published on the Docker host itself. A restart logs you out, nothing else is lost. Saved connections, queries and uploads live in the dbgate-data volume. Whenever someone opens it, DbGate's server also asks dbgate.cloud for new shared scripts and a premium advert, mentioning which kinds of database you use. Docs: docs.dbgate.io/env-variables"
+  },
+  {
+    "id": "builtin-docmost",
+    "name": "Docmost",
+    "description": "Wiki and documentation tool that looks a lot like Notion, where people can edit the same page together. Has spaces, groups and permissions, comments, page history, search, attachments, and draw.io, Excalidraw and Mermaid diagrams. Source: https://github.com/docmost/docmost",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/docmost.png",
+    "tags": [
+      "wiki",
+      "documents",
+      "wiki",
+      "documents",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  docmost:\n    image: docker.io/docmost/docmost:latest\n    restart: unless-stopped\n    ports:\n      - \"${DOCMOST_PORT:-8560}:3000\"\n    environment:\n      APP_URL: ${DOCMOST_ADDRESS:-http://localhost:8560}\n      APP_SECRET: ${DOCMOST_SECRET:?Set a secret}\n      DATABASE_URL: postgresql://docmost:${DOCMOST_DB_PASSWORD:?Set a database password}@postgres:5432/docmost\n      REDIS_URL: redis://redis:6379\n      DISABLE_TELEMETRY: ${DOCMOST_TELEMETRY_OFF:-false}\n      MAIL_DRIVER:\n      MAIL_FROM_ADDRESS:\n      SMTP_HOST:\n      SMTP_PORT:\n      SMTP_USERNAME:\n      SMTP_PASSWORD:\n      SMTP_SECURE:\n    volumes:\n      - docmost-storage:/app/data/storage\n    depends_on:\n      postgres:\n        condition: service_healthy\n      redis:\n        condition: service_healthy\n\n  postgres:\n    image: docker.io/library/postgres:17-alpine\n    restart: unless-stopped\n    environment:\n      POSTGRES_DB: docmost\n      POSTGRES_USER: docmost\n      POSTGRES_PASSWORD: ${DOCMOST_DB_PASSWORD:?Set a database password}\n    volumes:\n      - docmost-db:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U docmost -d docmost\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\n  redis:\n    image: docker.io/library/redis:8-alpine\n    restart: unless-stopped\n    command: [\"redis-server\", \"--appendonly\", \"yes\", \"--maxmemory-policy\", \"noeviction\"]\n    volumes:\n      - docmost-redis:/data\n    healthcheck:\n      test: [\"CMD\", \"redis-cli\", \"ping\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  docmost-storage:\n  docmost-db:\n  docmost-redis:\n",
+    "env": [
+      {
+        "key": "DOCMOST_SECRET",
+        "label": "Secret (required)",
+        "description": "Signs everyone's logins. At least 32 characters, and keep it the same when you redeploy. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "DOCMOST_DB_PASSWORD",
+        "label": "Database password (required)",
+        "description": "Letters and numbers only, since it goes into a database URL. Keep it the same when you redeploy, or Docmost can't reach its database. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "DOCMOST_ADDRESS",
+        "label": "Address you'll open it on",
+        "description": "Like https://wiki.example.com. The links for inviting people use it.",
+        "default": "http://localhost:8560",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "DOCMOST_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8560",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "DOCMOST_TELEMETRY_OFF",
+        "label": "Docmost Telemetry Off",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the secret and database password before you deploy, since the stack won't start without them. Open http:// your-host :8560 (or whichever port you picked) straight away and make your workspace, as the first person there becomes its owner. It can take a few minutes to start if your disk is slow. Nobody can sign up after that, so add people under Settings -- Members. If you haven't set up email, use Copy link next to their invite and send it to them yourself. That link starts with the address you filled in. To send invites and password resets by email, add MAIL_DRIVER set to smtp to the stack's environment variables, along with MAIL_FROM_ADDRESS , SMTP_HOST , SMTP_PORT , SMTP_USERNAME and SMTP_PASSWORD . If it's port 465, you'll need SMTP_SECURE set to true as well. Some things need a paid licence, like templates, and they're greyed out without one. The draw.io editor loads from embed.diagrams.net. Once a day it sends its developers how many users, spaces and pages you've got. Add DOCMOST_TELEMETRY_OFF set to true the same way to stop that. Pages are in the docmost-db volume, and attachments are in docmost-storage . It works fine over plain http. Docs: docmost.com/docs"
+  },
+  {
+    "id": "builtin-excalidraw",
+    "name": "Excalidraw",
+    "description": "Whiteboard for quick diagrams, wireframes and sketches, in a hand-drawn style. Has shapes, arrows that stick to things, text, images and libraries of ready-made parts, and exports to PNG, SVG or a file that you can open again. Source: https://github.com/excalidraw/excalidraw",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/excalidraw.svg",
+    "tags": [
+      "diagram",
+      "whiteboard",
+      "productivity",
+      "tools"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  excalidraw:\n    image: docker.io/excalidraw/excalidraw:latest\n    restart: unless-stopped\n    ports:\n      - \"${EXCALIDRAW_PORT:-8490}:80\"\n",
+    "env": [
+      {
+        "key": "EXCALIDRAW_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8490",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :8490 (or whichever port you picked) and start drawing. There's no login, and nothing's kept on your server. Your drawing is saved in your browser, so it won't be there in another one, or if you clear your browsing data. Save anything you want to keep as a file, from the menu in the top left. Live collaboration and shareable links go through Excalidraw's own servers, not yours. They're encrypted, but over plain http you just get an error, so you'd need HTTPS for those. The page gets its fonts from Excalidraw's servers, and tells Simple Analytics each time it's opened. There's no setting to turn that off, but an ad blocker can. Docs: docs.excalidraw.com"
+  },
+  {
+    "id": "builtin-forgejo",
+    "name": "Forgejo",
+    "description": "Host your own Git repos, with issues, pull requests, wikis, project boards and package registries, on something light enough for a small server. It started as a copy of Gitea, and is what Codeberg runs on. Source: https://codeberg.org/forgejo/forgejo",
+    "category": "Development",
+    "icon": "cube",
+    "iconUrl": "/template-icons/forgejo.svg",
+    "tags": [
+      "git",
+      "code",
+      "development",
+      "project management"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  forgejo:\n    image: codeberg.org/forgejo/forgejo:15\n    restart: unless-stopped\n    ports:\n      - \"${FORGEJO_PORT:-3260}:3000\"\n      - \"${FORGEJO_SSH_PORT:-2224}:22\"\n    environment:\n      FORGEJO__server__SSH_DOMAIN: \"\"\n      FORGEJO__server__SSH_PORT: ${FORGEJO_SSH_PORT:-2224}\n      FORGEJO__server__ROOT_URL:\n    volumes:\n      - forgejo-data:/data\n    healthcheck:\n      test: curl -fsS -o /dev/null http://127.0.0.1:3000/api/healthz\n      interval: 10s\n      timeout: 5s\n      retries: 5\n      start_period: 30s\n\nvolumes:\n  forgejo-data:\n",
+    "env": [
+      {
+        "key": "FORGEJO_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "3260",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "FORGEJO_SSH_PORT",
+        "label": "Host port for Git over SSH",
+        "description": "",
+        "default": "2224",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :3260 (or whichever port you picked) straight away, since whoever gets there first sets it up. Leave the database and the ports as they are, and check that the base URL is the address you'll really use. Then make your admin account under Administrator account settings at the bottom. Nobody else can sign up unless you untick Disable self-registration on that page, but you can add people yourself later. Anyone who can reach it can see public repos without logging in, and there's a box to stop that too. Git over SSH is on port 2224 (or whichever you picked), once you've added a key in your settings. If you move Forgejo to a new address later, add FORGEJO__server__ROOT_URL to the stack's environment variables, like https://git.example.com/ , or the links will keep the old one. This is their long-term version, 15, which gets fixes until July 2027. Repos, the database and settings are all in the forgejo-data volume. Forgejo Actions needs a runner, which isn't included. It looks up release.forgejo.org to check for new versions, unless you untick that during setup. Docs: forgejo.org/docs/v15.0"
+  },
+  {
+    "id": "builtin-gitea",
+    "name": "Gitea",
+    "description": "Git server that works a lot like GitHub but is light enough for a small server. Has issues, pull requests with code review, wikis, project boards, package registries, and mirrors of repos from elsewhere. Source: https://github.com/go-gitea/gitea",
+    "category": "Development",
+    "icon": "cube",
+    "iconUrl": "/template-icons/gitea.svg",
+    "tags": [
+      "git",
+      "code",
+      "development",
+      "project management"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  gitea:\n    image: docker.io/gitea/gitea:28\n    restart: unless-stopped\n    ports:\n      - \"${GITEA_PORT:-3250}:3000\"\n      - \"${GITEA_SSH_PORT:-2223}:22\"\n    environment:\n      GITEA__server__SSH_DOMAIN: \"\"\n      GITEA__server__SSH_PORT: ${GITEA_SSH_PORT:-2223}\n      GITEA__server__ROOT_URL:\n    volumes:\n      - gitea-data:/data\n\nvolumes:\n  gitea-data:\n",
+    "env": [
+      {
+        "key": "GITEA_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "3250",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "GITEA_SSH_PORT",
+        "label": "Host port for Git over SSH",
+        "description": "",
+        "default": "2223",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :3250 (or whichever port you picked) straight away, since whoever gets there first sets it up. Leave the database and the ports as they are, and check that Gitea Website URL is the address you'll really use. Then make your admin account under Administrator Account Settings at the bottom. The install can take up to a minute. Anyone who can reach it can sign up, unless you tick Only administrators can create user accounts on that page. People can see public repos without logging in, and there's a box to stop that too. Git over SSH is on port 2223 (or whichever you picked), once you've added a key in your settings. If you move Gitea to a new address later, add GITEA__server__ROOT_URL to the stack's environment variables, like https://git.example.com/ , or the SSH links and emails will keep the old one. Repos, the database and settings are all in the gitea-data volume. Gitea Actions needs a runner, which isn't included. It checks gitea.com for new versions, unless you untick that during setup. Docs: docs.gitea.com"
+  },
+  {
+    "id": "builtin-gotify",
+    "name": "Gotify",
+    "description": "Notification server for messages from your own scripts and apps, which show up straight away in the browser or on Android. Each app that sends gets its own token and icon, there's support for plugins, and it's one small container. Source: https://github.com/gotify/server",
+    "category": "Networking",
+    "icon": "cube",
+    "iconUrl": "/template-icons/gotify.png",
+    "tags": [
+      "notifications",
+      "push",
+      "messaging",
+      "automation"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  gotify:\n    image: docker.io/gotify/server:3\n    restart: unless-stopped\n    ports:\n      - \"${GOTIFY_PORT:-8610}:80\"\n    environment:\n      GOTIFY_DEFAULTUSER_NAME: ${GOTIFY_USERNAME:-admin}\n      GOTIFY_DEFAULTUSER_PASS: ${GOTIFY_PASSWORD:?Set a password}\n      GOTIFY_REGISTRATION: ${GOTIFY_SIGNUPS:-false}\n    volumes:\n      - gotify-data:/app/data\n\nvolumes:\n  gotify-data:\n",
+    "env": [
+      {
+        "key": "GOTIFY_USERNAME",
+        "label": "Username",
+        "description": "Only used the first time it starts.",
+        "default": "admin",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "GOTIFY_PASSWORD",
+        "label": "Password (required)",
+        "description": "Only used the first time it starts. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "GOTIFY_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8610",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "GOTIFY_SIGNUPS",
+        "label": "Gotify Signups",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the password before you deploy, since the stack won't start without it. Open http:// your-host :8610 (or whichever port you picked) and log in with the username (it's admin if you left that blank) and password you set. They're only used to make that account, so change your password in Gotify's own settings after that. To send something, make an app on the Apps page and copy its token, then run curl \"http:// your-host :8610/message?token= token \" -F \"title=Hello\" -F \"message=It works\" . Plenty of other apps can send to Gotify by themselves, and they just need the address and a token. There's an app for Android, but not for iPhone. Browsers only show notifications over HTTPS, and everything else works fine without it. Nobody can sign up by themselves, so add people on the Users page, or add GOTIFY_SIGNUPS to the stack's environment variables, set to true . It's all in the gotify-data volume, as one SQLite database plus any pictures and plugins. Docs: gotify.net/docs"
+  },
+  {
+    "id": "builtin-grafana",
+    "name": "Grafana",
+    "description": "Dashboards for your metrics and logs, with graphs, gauges and tables fed by Prometheus, InfluxDB, Loki, Postgres, MySQL and lots more. It can send an alert when something looks wrong, to email, Slack, Discord, Telegram or a webhook. Source: https://github.com/grafana/grafana",
+    "category": "Monitoring",
+    "icon": "cube",
+    "iconUrl": "/template-icons/grafana.svg",
+    "tags": [
+      "dashboard",
+      "metrics",
+      "monitoring",
+      "dashboard",
+      "analytics"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  grafana:\n    image: docker.io/grafana/grafana:latest\n    restart: unless-stopped\n    ports:\n      - \"${GRAFANA_PORT:-3040}:3000\"\n    environment:\n      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set a password}\n      GF_SECURITY_SECRET_KEY: ${GRAFANA_SECRET_KEY:?Set a secret key}\n      GF_SECRETS_MANAGER_ENCRYPTION_SECRET_KEY_V1_SECRET_KEY: ${GRAFANA_SECRET_KEY:?Set a secret key}\n      GF_SERVER_ROOT_URL: ${GRAFANA_ADDRESS:-}\n      GF_ANALYTICS_REPORTING_ENABLED: ${GRAFANA_USAGE_STATS:-true}\n    volumes:\n      - grafana-data:/var/lib/grafana\n    healthcheck:\n      test: wget -q -O /dev/null http://127.0.0.1:3000/api/health\n      interval: 10s\n      timeout: 5s\n      retries: 5\n      start_period: 5m\n\nvolumes:\n  grafana-data:\n",
+    "env": [
+      {
+        "key": "GRAFANA_ADMIN_PASSWORD",
+        "label": "Admin password (required)",
+        "description": "What you first log in with, as admin. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "GRAFANA_SECRET_KEY",
+        "label": "Secret key (required)",
+        "description": "Encrypts the passwords that Grafana saves for your data sources. Keep it the same, or you'll have to enter them all again. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "GRAFANA_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "3040",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "GRAFANA_ADDRESS",
+        "label": "Address you'll open it on",
+        "description": "Like https://grafana.example.com. Shared links and the links in alerts use it.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "GRAFANA_USAGE_STATS",
+        "label": "Grafana Usage Stats",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the admin password and secret key before you deploy, since the stack won't start without them. Open http:// your-host :3040 (or whichever port you picked) and log in as admin with your password. It's only used the first time that Grafana starts, so after that you change it in your profile. Nobody can see anything without logging in, and there's no sign-up page, so you add other people under Administration -- Users and access. There's nothing to look at until you tell it where your numbers are, under Connections -- Data sources. This is only Grafana, so you'll need something like Prometheus or a database already running. If it's on the same machine, use the machine's IP and not localhost , as that's the Grafana container itself. Set the address if you want to share links or get alerts, because without one their links all go to localhost:3000 . Everything lives in the grafana-data volume. Grafana sends its makers anonymous usage stats once a day, and to stop that add GRAFANA_USAGE_STATS to the stack's environment variables, set to false . It also gets a few plugins from grafana.com when it first starts, and checks there for updates. Docs: grafana.com/docs/grafana/latest"
+  },
+  {
+    "id": "builtin-healthchecks",
+    "name": "Healthchecks",
+    "description": "Keeps an eye on cron jobs, backups and anything else that runs on a schedule. Each job visits its own link when it finishes, and if one goes quiet, you get a message by email, Slack, Discord, ntfy, a webhook and plenty more. Source: https://github.com/healthchecks/healthchecks",
+    "category": "Monitoring",
+    "icon": "cube",
+    "iconUrl": "/template-icons/healthchecks.png",
+    "tags": [
+      "cron",
+      "uptime",
+      "monitoring",
+      "automation"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  healthchecks:\n    image: docker.io/healthchecks/healthchecks:latest\n    restart: unless-stopped\n    command:\n      - bash\n      - -c\n      - |\n        set -e\n        ./manage.py migrate\n        ./manage.py shell -c 'from django.contrib.auth.models import User; exit(not User.objects.filter(is_superuser=True).exists())' ||\n          ./manage.py createsuperuser --email \"$$HEALTHCHECKS_EMAIL\" --password \"$$HEALTHCHECKS_PASSWORD\"\n        unset HEALTHCHECKS_EMAIL HEALTHCHECKS_PASSWORD\n        exec ./run.sh\n    ports:\n      - \"${HEALTHCHECKS_PORT:-8570}:8000\"\n    environment:\n      HEALTHCHECKS_EMAIL: ${HEALTHCHECKS_EMAIL:-admin@example.com}\n      HEALTHCHECKS_PASSWORD: ${HEALTHCHECKS_PASSWORD:?Set a password}\n      SITE_ROOT: ${HEALTHCHECKS_URL:?Set the address you'll open it on}\n      SECRET_KEY: ${HEALTHCHECKS_SECRET_KEY:?Set a secret key}\n      DB: sqlite\n      DB_NAME: /data/hc.sqlite\n      DEBUG: \"False\"\n      REGISTRATION_OPEN: \"False\"\n      SITE_NAME: Healthchecks\n      INTEGRATIONS_ALLOW_PRIVATE_IPS: ${HEALTHCHECKS_LAN_ACCESS:-False}\n      APPRISE_ENABLED: \"True\"\n      EMAIL_HOST: ${HEALTHCHECKS_SMTP_HOST:-localhost}\n      EMAIL_PORT: ${HEALTHCHECKS_SMTP_PORT:-587}\n      EMAIL_HOST_USER: ${HEALTHCHECKS_SMTP_USERNAME:-}\n      EMAIL_HOST_PASSWORD: ${HEALTHCHECKS_SMTP_PASSWORD:-}\n      DEFAULT_FROM_EMAIL: ${HEALTHCHECKS_SMTP_FROM:-healthchecks@example.org}\n    volumes:\n      - healthchecks-data:/data\n    healthcheck:\n      interval: 10s\n      start_period: 2m\n\nvolumes:\n  healthchecks-data:\n",
+    "env": [
+      {
+        "key": "HEALTHCHECKS_URL",
+        "label": "Address you'll open it on (required)",
+        "description": "The full address that goes in your browser, like http://192.168.1.10:8570 or https://checks.example.com.",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": false
+      },
+      {
+        "key": "HEALTHCHECKS_EMAIL",
+        "label": "Your email",
+        "description": "What you'll log in with.",
+        "default": "admin@example.com",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "HEALTHCHECKS_PASSWORD",
+        "label": "Password (required)",
+        "description": "Only used the first time it starts. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "HEALTHCHECKS_SECRET_KEY",
+        "label": "Secret key (required)",
+        "description": "If it ever changes, you'll have to log in again. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "HEALTHCHECKS_LAN_ACCESS",
+        "label": "Let it reach your own network?",
+        "description": "For sending alerts to something that you host yourself, like ntfy or Gotify.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "HEALTHCHECKS_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8570",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "HEALTHCHECKS_SMTP_HOST",
+        "label": "Healthchecks Smtp Host",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "HEALTHCHECKS_SMTP_PORT",
+        "label": "Healthchecks Smtp Port",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "HEALTHCHECKS_SMTP_USERNAME",
+        "label": "Healthchecks Smtp Username",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "HEALTHCHECKS_SMTP_PASSWORD",
+        "label": "Healthchecks Smtp Password",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": true
+      },
+      {
+        "key": "HEALTHCHECKS_SMTP_FROM",
+        "label": "Healthchecks Smtp From",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the address you'll open it on , password and secret key before you deploy, since the stack won't start without them. The address has to be exactly what you'll type in your browser, with the http:// or https:// and the port if there is one, like http://192.168.1.10:8570 . The links that your jobs visit are made from it, and it turns away anyone who comes in on another host name. So pick one that your other machines can reach, and not localhost . Open http:// your-host :8570 (or whichever port you picked) and log in with your email (it's admin@example.com if you left that blank) and password. They're only used to make that account, so to change your password after that, go to Account -- Site Administration -- Change password. There's no sign-up page. Add a check, then put its link at the end of your job, like curl -fsS link . Then pick where the alerts go under Integrations. Telegram and a few others need keys that aren't set up here. It can't send any email until you give it a server to use, so until then there's no email alerts, login links or invites, and it can't send the codes that Account Settings asks for. To set one up, add HEALTHCHECKS_SMTP_HOST , HEALTHCHECKS_SMTP_PORT , HEALTHCHECKS_SMTP_USERNAME , HEALTHCHECKS_SMTP_PASSWORD and HEALTHCHECKS_SMTP_FROM to the stack's environment variables. It's all in the healthchecks-data volume, as one SQLite database. It works fine over plain http. If you put it behind a reverse proxy, make sure it sends X-Forwarded-Proto , or you won't be able to log in. Docs: healthchecks.io/docs/self_hosted"
+  },
+  {
+    "id": "builtin-homarr",
+    "name": "Homarr",
+    "description": "Start page for everything you host. You build it by dragging things around in the browser, and it has widgets that show what's going on in apps like Jellyfin, Sonarr, Pi-hole and Home Assistant. Source: https://github.com/homarr-labs/homarr",
+    "category": "Other",
+    "icon": "cube",
+    "iconUrl": "/template-icons/homarr.png",
+    "tags": [
+      "dashboard",
+      "homepage",
+      "dashboard"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  homarr:\n    image: ghcr.io/homarr-labs/homarr:v2\n    restart: unless-stopped\n    ports:\n      - \"${HOMARR_PORT:-7575}:7575\"\n    environment:\n      SECRET_ENCRYPTION_KEY: ${HOMARR_SECRET:?Set an encryption key}\n    volumes:\n      - homarr-data:/appdata\n    healthcheck:\n      interval: 10s\n\nvolumes:\n  homarr-data:\n",
+    "env": [
+      {
+        "key": "HOMARR_SECRET",
+        "label": "Encryption key (required)",
+        "description": "Locks up the passwords and API keys you give Homarr. Keep it the same when you redeploy, or it can't read them. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "HOMARR_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "7575",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the encryption key before you deploy, since the stack won't start without it. Open http:// your-host :7575 (or whichever port you picked) and press Get started. Whoever gets there first makes the admin account, so do it straight away. After that you need a login to see anything, unless you make a board public, and new people can only join if you add or invite them under Manage -- Users. The setup helps you add your apps and makes a first board from them. When it asks for an app's address, use your host's IP or name and not localhost , which is the Homarr container itself. It can't see your other containers, so the setup says that Docker is unavailable and you add your apps by hand. That's on purpose, since anything that can use the Docker socket has full control of your host. It sends anonymous usage stats to homarr.dev, unless you turn that off on the first page of the setup, or later in the settings. The Assistant is on to begin with too, and what you ask it goes to homarr.dev as well, but you can switch it off or use your own provider. App icons load from jsDelivr. Your boards, users and settings are all in the homarr-data volume. If you back it up, keep the encryption key with it. Docs: homarr.dev/docs/getting-started"
+  },
+  {
+    "id": "builtin-immich",
+    "name": "Immich",
+    "description": "Photo and video library that backs up your phone by itself, a lot like Google Photos: a timeline, albums, sharing, a map, faces, and search by what's in the picture. It has apps for Android and iOS, and the AI all runs on your own machine. Source: https://github.com/immich-app/immich",
+    "category": "Media",
+    "icon": "cube",
+    "iconUrl": "/template-icons/immich.svg",
+    "tags": [
+      "photos",
+      "backup",
+      "photos",
+      "backup",
+      "ai"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  immich:\n    image: ghcr.io/immich-app/immich-server:v4\n    restart: unless-stopped\n    ports:\n      - \"${IMMICH_WEB_PORT:-2283}:2283\"\n    environment:\n      DB_HOSTNAME: postgres\n      DB_USERNAME: immich\n      DB_DATABASE_NAME: immich\n      DB_PASSWORD: ${IMMICH_DB_PASSWORD:?Set a database password}\n      REDIS_HOSTNAME: valkey\n      IMMICH_CONFIG_MACHINE_LEARNING_URLS: ${IMMICH_ML_ADDRESS:-http://machine-learning:3003}\n      TZ: ${IMMICH_TZ:-UTC}\n    volumes:\n      - immich-photos:/data\n      - immich-cache:/cache\n    healthcheck:\n      interval: 10s\n      start_period: 5m\n    depends_on:\n      postgres:\n        condition: service_healthy\n      valkey:\n        condition: service_healthy\n\n  machine-learning:\n    image: ghcr.io/immich-app/immich-machine-learning:v4\n    restart: unless-stopped\n    volumes:\n      - immich-models:/cache\n\n  postgres:\n    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0\n    restart: unless-stopped\n    shm_size: 128mb\n    environment:\n      POSTGRES_DB: immich\n      POSTGRES_USER: immich\n      POSTGRES_PASSWORD: ${IMMICH_DB_PASSWORD:?Set a database password}\n      POSTGRES_INITDB_ARGS: --data-checksums\n    volumes:\n      - immich-db:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U immich -d immich\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n      start_period: 1m\n\n  valkey:\n    image: docker.io/valkey/valkey:9-alpine\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD\", \"valkey-cli\", \"ping\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  immich-photos:\n  immich-cache:\n  immich-models:\n  immich-db:\n",
+    "env": [
+      {
+        "key": "IMMICH_DB_PASSWORD",
+        "label": "Database password (required)",
+        "description": "Only used between Immich and its database, and the database keeps the first one, so don't change it later. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "IMMICH_WEB_PORT",
+        "label": "Host port for the web UI and the phone app",
+        "description": "",
+        "default": "2283",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "IMMICH_TZ",
+        "label": "Timezone",
+        "description": "Like Europe/London. Used for photos that don't say which timezone they were taken in.",
+        "default": "UTC",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "IMMICH_ML_ADDRESS",
+        "label": "Immich Ml Address",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the database password before you deploy, since the stack won't start without it. Open http:// your-host :2283 (or whichever port you picked) straight away, as whoever gets there first makes the admin account. Nobody else can sign up after that, so you add people yourself under Administration -- Users. In the phone app, use that same address as the server, then pick which albums to back up. Immich wants at least 6 GB of RAM, and 8 GB is better. When the first photos go in it downloads about 3.5 GB of AI models, so searching by what's in the picture, and finding faces, takes a while to get going. With only 4 GB of RAM, turn that off under Administration -- Settings -- Machine Learning Settings. If you've got a faster machine to run that part on, add IMMICH_ML_ADDRESS to the stack's environment variables. Your photos and videos are in the immich-photos volume, and the albums, faces and accounts are in immich-db . It saves a copy of the database in with the photos each night, so immich-photos is the one to back up. Do keep a second copy somewhere, as this shouldn't be the only place your photos are. Plain http is fine at home. To use it when you're out, put it behind a proxy with HTTPS, and make sure that it allows big uploads. Setup asks whether to load the map from immich.cloud and to check there for new versions. Docs: docs.immich.app"
+  },
+  {
+    "id": "builtin-influxdb",
+    "name": "InfluxDB 2",
+    "description": "Database for anything you measure over time, like temperatures, energy use or how busy a server is. It has a web page for exploring your data, drawing graphs and setting up alerts, and it works with Home Assistant, Telegraf and Grafana. Source: https://github.com/influxdata/influxdb",
+    "category": "Database",
+    "icon": "cube",
+    "iconUrl": "/template-icons/influxdb.png",
+    "tags": [
+      "metrics",
+      "timeseries",
+      "database",
+      "monitoring"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  influxdb:\n    image: docker.io/library/influxdb:2\n    restart: unless-stopped\n    ports:\n      - \"${INFLUXDB_PORT:-8086}:8086\"\n    environment:\n      INFLUXD_REPORTING_DISABLED: ${INFLUXDB_REPORTING_DISABLED:-false}\n    volumes:\n      - influxdb-data:/var/lib/influxdb2\n      - influxdb-config:/etc/influxdb2\n    healthcheck:\n      test: curl -fsS -o /dev/null http://127.0.0.1:8086/health\n      interval: 10s\n      timeout: 5s\n      retries: 5\n      start_period: 5m\n\nvolumes:\n  influxdb-data:\n  influxdb-config:\n",
+    "env": [
+      {
+        "key": "INFLUXDB_PORT",
+        "label": "Host port for the web UI and API",
+        "description": "",
+        "default": "8086",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "INFLUXDB_REPORTING_DISABLED",
+        "label": "Influxdb Reporting Disabled",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :8086 (or whichever port you picked) and press Get Started to make your account, an organisation ( home will do) and your first bucket, which is where your readings go. Do that straight away, as until then anyone who opens the page could do it first. Nobody can sign up after that. Next it shows you a token that can do anything, and it only shows it once, so save it somewhere safe. Whatever sends in your readings, like Home Assistant or Telegraf, needs a token too, and you can make each one its own under Load Data -- API Tokens. It'll also ask for this address and the names of your organisation and bucket. If it's running in Docker on the same machine, use the machine's IP and not localhost . Your bucket keeps everything forever, unless you tell it to delete older readings under Load Data -- Buckets. Your data's in the influxdb-data volume, and influxdb-config is for a config file if you ever want one. It sends its makers some usage stats every 8 hours, like how many buckets you have, but not your readings. To stop that, add INFLUXDB_REPORTING_DISABLED to the stack's environment variables, set to true . Docs: docs.influxdata.com/influxdb/v2"
+  },
+  {
+    "id": "builtin-joplin-server",
+    "name": "Joplin Server",
+    "description": "Sync server for the Joplin note-taking apps. Keeps your notes, notebooks and attachments the same on all your devices, and lets you share notebooks with other people or publish a note as a web page. Source: https://github.com/laurent22/joplin",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/joplin-server.png",
+    "tags": [
+      "notes",
+      "sync",
+      "documents",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  joplin-server:\n    image: docker.io/joplin/server:latest\n    restart: unless-stopped\n    ports:\n      - \"${JOPLIN_SERVER_PORT:-22300}:22300\"\n    environment:\n      APP_BASE_URL: ${JOPLIN_SERVER_URL:?Set the address you'll open it on}\n      DEFAULT_ADMIN_PASSWORD: ${JOPLIN_SERVER_ADMIN_PASSWORD:?Set an admin password}\n      MAX_TIME_DRIFT: ${JOPLIN_SERVER_MAX_TIME_DRIFT:-2000}\n      DB_CLIENT: pg\n      POSTGRES_HOST: db\n      POSTGRES_DATABASE: joplin\n      POSTGRES_USER: joplin\n      POSTGRES_PASSWORD: ${JOPLIN_SERVER_DB_PASSWORD:?Set a database password}\n    depends_on:\n      db:\n        condition: service_healthy\n\n  db:\n    image: docker.io/library/postgres:17-alpine\n    restart: unless-stopped\n    environment:\n      POSTGRES_DB: joplin\n      POSTGRES_USER: joplin\n      POSTGRES_PASSWORD: ${JOPLIN_SERVER_DB_PASSWORD:?Set a database password}\n    volumes:\n      - joplin-server-db:/var/lib/postgresql/data\n    healthcheck:\n      test: pg_isready -U joplin\n      interval: 5s\n      timeout: 5s\n      retries: 20\n\nvolumes:\n  joplin-server-db:\n",
+    "env": [
+      {
+        "key": "JOPLIN_SERVER_URL",
+        "label": "Address you'll open it on (required)",
+        "description": "Exactly what you'll type in the browser, port included and no slash at the end, like http://192.168.1.20:22300.",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": false
+      },
+      {
+        "key": "JOPLIN_SERVER_ADMIN_PASSWORD",
+        "label": "Admin password (required)",
+        "description": "Only used the first time it starts. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "JOPLIN_SERVER_DB_PASSWORD",
+        "label": "Database password (required)",
+        "description": "Keep it the same when you redeploy, or Joplin Server can't reach its database. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "JOPLIN_SERVER_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "22300",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "JOPLIN_SERVER_MAX_TIME_DRIFT",
+        "label": "Joplin Server Max Time Drift",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the address you'll open it on , admin password and database password before you deploy, since the stack won't start without them. The address has to be exactly what you'll type in the browser, like http://192.168.1.20:22300 : the port you're using, and no slash at the end. If it's wrong then every page just says Invalid origin , and the apps can't sync either. To fix it, change the address in the stack's environment variables and redeploy. Then open http:// your-host :22300 (or whichever port you picked) and log in as admin@localhost with your admin password. It nags you to change that until you do. There's no sign-up page, so add an account for yourself (and anyone else) under Admin -- Users, and give it a password there, as no email is set up. In the Joplin app, go to the synchronisation settings, pick Joplin Server, and put in the same address with the account you made. Your notes aren't encrypted on the server unless you turn on end-to-end encryption in the app. It checks the time with pool.ntp.org whenever it starts, and won't run if it can't, or if the clock's more than two seconds out. If your network blocks that, add JOPLIN_SERVER_MAX_TIME_DRIFT , set to 0 , to the stack's environment variables. It's free for personal use, but a business needs a licence. Everything's in the joplin-server-db volume, attachments included. Docs: github.com/laurent22/joplin"
+  },
+  {
+    "id": "builtin-karakeep",
+    "name": "Karakeep",
+    "description": "Bookmark manager for links, notes, images and PDFs. Keeps a readable copy and a screenshot of each page, searches all of the text inside them, and can tag everything for you with AI. Has browser extensions, and apps for iPhone and Android. Source: https://github.com/karakeep-app/karakeep",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/karakeep.png",
+    "tags": [
+      "bookmarks",
+      "ai",
+      "productivity",
+      "web"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  karakeep:\n    image: ghcr.io/karakeep-app/karakeep:release\n    restart: unless-stopped\n    ports:\n      - \"${KARAKEEP_PORT:-3950}:3000\"\n    environment:\n      DATA_DIR: /data\n      NEXTAUTH_URL: ${KARAKEEP_ADDRESS:-http://localhost:3950}\n      NEXTAUTH_SECRET: ${KARAKEEP_SECRET:?Set a secret}\n      DISABLE_SIGNUPS: ${KARAKEEP_CLOSE_SIGNUPS:-false}\n      MEILI_ADDR: http://meilisearch:7700\n      MEILI_MASTER_KEY: ${KARAKEEP_SEARCH_KEY:?Set a search key}\n      BROWSER_WEB_URL: http://chrome:9222\n      CRAWLER_ALLOWED_INTERNAL_HOSTNAMES: ${KARAKEEP_LAN_HOSTS:-}\n      OPENAI_API_KEY: ${KARAKEEP_OPENAI_KEY:-}\n      OPENAI_BASE_URL:\n      OLLAMA_BASE_URL:\n      INFERENCE_TEXT_MODEL:\n      INFERENCE_IMAGE_MODEL:\n    volumes:\n      - karakeep-data:/data\n    depends_on:\n      - chrome\n      - meilisearch\n\n  chrome:\n    image: ghcr.io/karakeep-app/karakeep-chrome:release\n    restart: unless-stopped\n    init: true\n    command:\n      - --disable-gpu\n      - --disable-dev-shm-usage\n      - --hide-scrollbars\n      - --disable-blink-features=AutomationControlled\n      - --window-size=1440,900\n\n  meilisearch:\n    image: docker.io/getmeili/meilisearch:v1\n    restart: unless-stopped\n    environment:\n      MEILI_MASTER_KEY: ${KARAKEEP_SEARCH_KEY:?Set a search key}\n      MEILI_NO_ANALYTICS: \"true\"\n      MEILI_UPGRADE_DB: \"true\"\n    volumes:\n      - karakeep-search:/meili_data\n\nvolumes:\n  karakeep-data:\n  karakeep-search:\n",
+    "env": [
+      {
+        "key": "KARAKEEP_SECRET",
+        "label": "Secret (required)",
+        "description": "Signs everyone's logins. Changing it logs everyone out. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "KARAKEEP_SEARCH_KEY",
+        "label": "Search key (required)",
+        "description": "Karakeep's password for its search engine, at least 16 characters. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": false
+      },
+      {
+        "key": "KARAKEEP_ADDRESS",
+        "label": "Address you'll open it on",
+        "description": "Like https://links.example.com. Links to your public lists use it.",
+        "default": "http://localhost:3950",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "KARAKEEP_OPENAI_KEY",
+        "label": "OpenAI key",
+        "description": "Only for tagging things with AI, so you can leave it blank.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "KARAKEEP_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "3950",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "KARAKEEP_CLOSE_SIGNUPS",
+        "label": "Karakeep Close Signups",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "KARAKEEP_LAN_HOSTS",
+        "label": "Karakeep Lan Hosts",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the secret and search key before you deploy, since the stack won't start without them. Open http:// your-host :3950 (or whichever port you picked) straight away and click Sign up, as the first account is the admin. After that, anyone who can open it can still sign up. To stop that, add KARAKEEP_CLOSE_SIGNUPS set to true to the stack's environment variables. You can add people yourself under Admin settings -- Users. If you give it an OpenAI key, then whatever you save gets sent to OpenAI to be tagged. To use Ollama instead, leave the key blank and add OLLAMA_BASE_URL the same way, like http://192.168.1.20:11434 , with the names of your models in INFERENCE_TEXT_MODEL and INFERENCE_IMAGE_MODEL . For anything else that works like OpenAI, it's OPENAI_BASE_URL and a key. It won't save pages from your own network unless their names or addresses are in KARAKEEP_LAN_HOSTS , like nas.local,192.168.1.20 . It comes with its own Chrome for reading pages and taking screenshots of them, so it needs about 1 GB of memory. Everything you save is in the karakeep-data volume, and karakeep-search is only the search index. It works fine over plain http, and the admin page checks GitHub for new versions. Docs: docs.karakeep.app/installation/docker"
+  },
+  {
+    "id": "builtin-libretranslate",
+    "name": "LibreTranslate",
+    "description": "Machine translation server with a page for translating text and documents, plus a JSON API for other apps to call. Runs its own models, so nothing you translate leaves the box. Source: https://github.com/LibreTranslate/LibreTranslate",
+    "category": "Development",
+    "icon": "cube",
+    "iconUrl": "/template-icons/libretranslate.png",
+    "tags": [
+      "translation",
+      "ai",
+      "tools",
+      "ai"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  libretranslate:\n    image: docker.io/libretranslate/libretranslate:latest\n    restart: unless-stopped\n    ports:\n      - \"${LIBRETRANSLATE_PORT:-5100}:5000\"\n    environment:\n      LT_LOAD_ONLY: ${LIBRETRANSLATE_LANGUAGES:-en,es,fr,de}\n      LT_UPDATE_MODELS: \"true\"\n    healthcheck:\n      test: [\"CMD-SHELL\", \"./venv/bin/python scripts/healthcheck.py\"]\n      interval: 10s\n      timeout: 4s\n      retries: 4\n      start_period: 5s\n    volumes:\n      - libretranslate-models:/home/libretranslate/.local\n\nvolumes:\n  libretranslate-models:\n",
+    "env": [
+      {
+        "key": "LIBRETRANSLATE_LANGUAGES",
+        "label": "Languages",
+        "description": "Two-letter codes, comma separated, like en,es,fr,de,it,ja. Each one is a couple of hundred MB of models to download.",
+        "default": "en,es,fr,de",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "LIBRETRANSLATE_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "5100",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :5100 (or whichever port you picked). The first start downloads models for the languages you listed, about 900 MB for the default four, so give it a minute or two before the page answers. There are no accounts, so anyone who can reach it can use it and its API (reference at /docs ). Keep it on your LAN, or see the docs for API keys and rate limits. To add languages later, change the list and update the stack, and the new ones download on the next start. Each start also checks for model updates. The models live in the libretranslate-models volume. Codes: supported languages . Docs: docs.libretranslate.com"
+  },
+  {
+    "id": "builtin-linkwarden",
+    "name": "Linkwarden",
+    "description": "Bookmark manager that keeps a screenshot, a PDF and a readable copy of every page you save. Sort links into collections, share them with other people, search all the text inside, and highlight as you read. Source: https://github.com/linkwarden/linkwarden",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/linkwarden.png",
+    "tags": [
+      "bookmarks",
+      "links",
+      "productivity",
+      "web"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  linkwarden:\n    image: ghcr.io/linkwarden/linkwarden:latest\n    restart: unless-stopped\n    ports:\n      - \"${LINKWARDEN_PORT:-8660}:3000\"\n    environment:\n      DATABASE_URL: postgresql://linkwarden:${LINKWARDEN_DB_PASSWORD:?Set a database password}@postgres:5432/linkwarden\n      AUTH_SECRET: ${LINKWARDEN_SECRET:?Set a secret}\n      MEILI_HOST: http://meilisearch:7700\n      MEILI_MASTER_KEY: ${LINKWARDEN_SEARCH_KEY:?Set a search key}\n      NEXT_PUBLIC_DISABLE_REGISTRATION: ${LINKWARDEN_CLOSE_SIGNUPS:-false}\n      ALLOW_PRIVATE_NETWORK_ACCESS: ${LINKWARDEN_LAN_ACCESS:-false}\n    volumes:\n      - linkwarden-data:/data/data\n    healthcheck:\n      start_period: 3m\n    depends_on:\n      postgres:\n        condition: service_healthy\n      meilisearch:\n        condition: service_started\n\n  meilisearch:\n    image: docker.io/getmeili/meilisearch:v1\n    restart: unless-stopped\n    environment:\n      MEILI_MASTER_KEY: ${LINKWARDEN_SEARCH_KEY:?Set a search key}\n      MEILI_NO_ANALYTICS: \"true\"\n      MEILI_UPGRADE_DB: \"true\"\n    volumes:\n      - linkwarden-search:/meili_data\n\n  postgres:\n    image: docker.io/library/postgres:17-alpine\n    restart: unless-stopped\n    environment:\n      POSTGRES_DB: linkwarden\n      POSTGRES_USER: linkwarden\n      POSTGRES_PASSWORD: ${LINKWARDEN_DB_PASSWORD:?Set a database password}\n    volumes:\n      - linkwarden-db:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U linkwarden -d linkwarden\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  linkwarden-data:\n  linkwarden-search:\n  linkwarden-db:\n",
+    "env": [
+      {
+        "key": "LINKWARDEN_SECRET",
+        "label": "Secret (required)",
+        "description": "Signs everyone's logins. Changing it logs everyone out. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "LINKWARDEN_DB_PASSWORD",
+        "label": "Database password (required)",
+        "description": "Letters and numbers only, since it goes into a database URL. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "LINKWARDEN_SEARCH_KEY",
+        "label": "Search key (required)",
+        "description": "Linkwarden's password for its search engine, at least 16 characters. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": false
+      },
+      {
+        "key": "LINKWARDEN_LAN_ACCESS",
+        "label": "Let it save pages from your own network?",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "LINKWARDEN_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8660",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "LINKWARDEN_CLOSE_SIGNUPS",
+        "label": "Linkwarden Close Signups",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the secret , database password and search key before you deploy, since the stack won't start without them. The first start takes a minute or two. Then open http:// your-host :8660 (or whichever port you picked) straight away and sign up, as the first account is the admin. Anyone else who can reach it can sign up too, so once everyone's in, add LINKWARDEN_CLOSE_SIGNUPS set to true to the stack's environment variables and redeploy. It opens each page in a browser of its own to save it, so give it a couple of GB of memory. The copies are in the linkwarden-data volume, and your links are in linkwarden-db . Site icons come from Google, and your browser checks linkwarden.app for news about new versions. Docs: docs.linkwarden.app/self-hosting/installation"
+  },
+  {
+    "id": "builtin-mealie",
+    "name": "Mealie",
+    "description": "Recipe manager and meal planner for the whole household. Paste a link and it saves just the recipe, and it can put the ingredients on a shopping list. Has cookbooks, a weekly meal plan, and separate households that can share recipes. Source: https://github.com/mealie-recipes/mealie",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/mealie.png",
+    "tags": [
+      "recipes",
+      "food",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  mealie:\n    image: ghcr.io/mealie-recipes/mealie:latest\n    restart: unless-stopped\n    ports:\n      - \"${MEALIE_PORT:-9925}:9000\"\n    environment:\n      BASE_URL: ${MEALIE_ADDRESS:-http://localhost:9925}\n      TZ: ${MEALIE_TIMEZONE:-UTC}\n      HTTP_ALLOW_LIST: ${MEALIE_LAN_HOSTS:-}\n      SMTP_HOST:\n      SMTP_PORT:\n      SMTP_AUTH_STRATEGY:\n      SMTP_FROM_EMAIL:\n      SMTP_USER:\n      SMTP_PASSWORD:\n    volumes:\n      - mealie-data:/app/data\n\nvolumes:\n  mealie-data:\n",
+    "env": [
+      {
+        "key": "MEALIE_ADDRESS",
+        "label": "Address you'll open it on",
+        "description": "Like https://recipes.example.com. Links in emails and notifications use it.",
+        "default": "http://localhost:9925",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "MEALIE_TIMEZONE",
+        "label": "Time zone",
+        "description": "Like Europe/London. Each night it marks that day's meals as made, and this decides when.",
+        "default": "UTC",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "MEALIE_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "9925",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "MEALIE_LAN_HOSTS",
+        "label": "Mealie Lan Hosts",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :9925 (or whichever port you picked) and log in as changeme@example.com with the password MyPassword . The login page shows those to everyone, so do it straight after deploying. It then asks for your own username, email and password, and the old ones stop working. It'll offer to add an AI provider too, but that's only for extras like reading recipes from photos, so you can skip it. Nobody can sign up on their own. To add someone, click on your name, then Get Invite Link, and send them the link. It can't load recipes from your own network, or send webhooks to it. To allow that, add MEALIE_LAN_HOSTS to the stack's environment variables, with names or addresses like nas.local,192.168.1.0/24 . To send invites and password resets by email, add SMTP_HOST and SMTP_FROM_EMAIL the same way, along with SMTP_USER and SMTP_PASSWORD if your mail server needs a login. It uses port 587, so for port 465 set SMTP_PORT to 465 and SMTP_AUTH_STRATEGY to SSL . Everything's in the mealie-data volume. It works over plain http, but it can only keep your screen on while you cook if it's on HTTPS. The Site Settings page checks GitHub for new versions. Docs: docs.mealie.io/documentation/getting-started/installation/installation-checklist"
+  },
+  {
+    "id": "builtin-memos",
+    "name": "Memos",
+    "description": "Note-taking app for quick thoughts, which you write in Markdown and look back through as a timeline. Has tags, search, attachments and an API, and you pick which notes stay private and which ones anyone can see. Source: https://github.com/usememos/memos",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/memos.png",
+    "tags": [
+      "notes",
+      "memo",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  memos:\n    image: docker.io/neosmemo/memos:stable\n    restart: unless-stopped\n    ports:\n      - \"${MEMOS_WEB_PORT:-5230}:5230\"\n    environment:\n      MEMOS_INSTANCE_URL: ${MEMOS_ADDRESS:-}\n    volumes:\n      - memos-data:/var/opt/memos\n\nvolumes:\n  memos-data:\n",
+    "env": [
+      {
+        "key": "MEMOS_WEB_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "5230",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "MEMOS_ADDRESS",
+        "label": "Memos Address",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :5230 (or whichever port you picked) and make your account, which will be the admin. Sign-ups stay open after that, so to stop anyone else joining, tick Disallow user registration under Settings -- System and save. Notes are private unless you pick something else when you write them. Even the public ones need a login to read, until you tick Allow public access on that same page. Everything's in the memos-data volume, attachments included, and it works fine over plain http. If you set up email under Settings -- Notifications, add MEMOS_ADDRESS to the stack's environment variables too, or the emails won't have links in them. The Map page gets its map from OpenFreeMap, and place names from OpenStreetMap. Docs: usememos.com/docs"
+  },
+  {
+    "id": "builtin-miniflux",
+    "name": "Miniflux",
+    "description": "RSS reader that's all about the text. Fetches full articles, strips trackers, has filters, keyboard shortcuts and search, saves to apps like Wallabag and linkding, and works with phone apps that support Fever or Google Reader. Source: https://github.com/miniflux/v2",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/miniflux.png",
+    "tags": [
+      "rss",
+      "reader",
+      "productivity",
+      "media"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  miniflux:\n    image: docker.io/miniflux/miniflux:latest\n    restart: unless-stopped\n    ports:\n      - \"${MINIFLUX_PORT:-8470}:8080\"\n    environment:\n      DATABASE_URL: postgres://miniflux:${MINIFLUX_DB_PASSWORD:?Set a database password}@postgres:5432/miniflux?sslmode=disable\n      RUN_MIGRATIONS: \"1\"\n      CREATE_ADMIN: \"1\"\n      ADMIN_USERNAME: ${MINIFLUX_USERNAME:-admin}\n      ADMIN_PASSWORD: ${MINIFLUX_PASSWORD:?Set a password}\n      BASE_URL: ${MINIFLUX_ADDRESS:-http://localhost:8470}\n      FETCHER_ALLOW_PRIVATE_NETWORKS: ${MINIFLUX_LAN_ACCESS:-false}\n      INTEGRATION_ALLOW_PRIVATE_NETWORKS: ${MINIFLUX_LAN_ACCESS:-false}\n    healthcheck:\n      test: [\"CMD\", \"/usr/bin/miniflux\", \"-healthcheck\", \"auto\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n      start_period: 30s\n    depends_on:\n      postgres:\n        condition: service_healthy\n\n  postgres:\n    image: docker.io/library/postgres:17-alpine\n    restart: unless-stopped\n    environment:\n      POSTGRES_DB: miniflux\n      POSTGRES_USER: miniflux\n      POSTGRES_PASSWORD: ${MINIFLUX_DB_PASSWORD:?Set a database password}\n    volumes:\n      - miniflux-db:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U miniflux -d miniflux\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  miniflux-db:\n",
+    "env": [
+      {
+        "key": "MINIFLUX_USERNAME",
+        "label": "Username",
+        "description": "",
+        "default": "admin",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "MINIFLUX_PASSWORD",
+        "label": "Password (required)",
+        "description": "At least 6 characters. Only used the first time it starts. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "MINIFLUX_DB_PASSWORD",
+        "label": "Database password (required)",
+        "description": "Letters and numbers only, since it goes into a database URL. Keep it the same when you redeploy, or Miniflux can't reach its database. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "MINIFLUX_ADDRESS",
+        "label": "Address you'll open it on",
+        "description": "Like https://feeds.example.com. Phone apps need it to load some of the pictures.",
+        "default": "http://localhost:8470",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "MINIFLUX_LAN_ACCESS",
+        "label": "Let it reach your own network?",
+        "description": "For feeds from something like RSS-Bridge, or saving to an app that you host yourself.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "MINIFLUX_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8470",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the password and database password before you deploy, since the stack won't start without them. Open http:// your-host :8470 (or whichever port you picked) and log in with your username (it's admin if you left that blank) and password. They're only used to make that account, so change the password under Settings -- Authentication after that. If you change the username here later on, you'll get a second admin. There's no sign-up page, and you add other people under Settings -- Users. Times are in UTC until you pick a time zone in the settings. It checks for new posts by itself, and you can bring your feeds from another reader with Feeds -- Import. For a phone app, turn on Fever or Google Reader under Settings -- Integrations and pick a username and password for it there. Fill in the address too, or some of the pictures won't load in the app. Feeds and other apps on your own network are blocked, unless you allow them when you deploy it. Read posts are removed after 60 days and unread ones after 180, but starred ones are kept. Everything's in the miniflux-db volume, and it works fine over plain http. Docs: miniflux.app/docs"
+  },
+  {
+    "id": "builtin-n8n",
+    "name": "n8n",
+    "description": "Workflow automation, a lot like Zapier. You join up steps on a canvas to move things between your apps, run them on a schedule or when something happens, and drop in code or AI where you need it. Source: https://github.com/n8n-io/n8n",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/n8n.svg",
+    "tags": [
+      "automation",
+      "workflow",
+      "automation",
+      "development"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  n8n:\n    image: docker.io/n8nio/n8n:stable\n    restart: unless-stopped\n    ports:\n      - \"${N8N_WEB_PORT:-5678}:5678\"\n    environment:\n      N8N_EDITOR_BASE_URL: ${N8N_ADDRESS:-}\n      N8N_WEBHOOK_URL: ${N8N_ADDRESS:-}\n      GENERIC_TIMEZONE: ${N8N_TIMEZONE:-UTC}\n      TZ: ${N8N_TIMEZONE:-UTC}\n      N8N_DIAGNOSTICS_ENABLED: ${N8N_USAGE_STATS:-true}\n      N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-false}\n      N8N_PROXY_HOPS: ${N8N_PROXY_HOPS:-0}\n      N8N_RUNNERS_MODE: external\n      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0\n      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?Set a runner token}\n    volumes:\n      - n8n-data:/home/node/.n8n\n\n  runners:\n    image: docker.io/n8nio/runners:stable\n    restart: unless-stopped\n    environment:\n      GENERIC_TIMEZONE: ${N8N_TIMEZONE:-UTC}\n      N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679\n      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?Set a runner token}\n    depends_on:\n      - n8n\n\nvolumes:\n  n8n-data:\n",
+    "env": [
+      {
+        "key": "N8N_RUNNERS_AUTH_TOKEN",
+        "label": "Runner token (required)",
+        "description": "Lets n8n talk to the container that runs your code steps. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "N8N_ADDRESS",
+        "label": "Address you'll open it on",
+        "description": "Like https://n8n.example.com. It goes in the webhook links that you give to other apps, which say localhost if this is blank.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "N8N_TIMEZONE",
+        "label": "Time zone",
+        "description": "Like Europe/London. Schedules run on this.",
+        "default": "UTC",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "N8N_USAGE_STATS",
+        "label": "Usage stats",
+        "description": "Sends the n8n developers details of how it's used.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "N8N_WEB_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "5678",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "N8N_SECURE_COOKIE",
+        "label": "N8N Secure Cookie",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "N8N_PROXY_HOPS",
+        "label": "N8N Proxy Hops",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the runner token before you deploy, since the stack won't start without it. Open http:// your-host :5678 (or whichever port you picked) and make your account, which will be the owner. There are no sign-ups after that, you invite people under Settings. Webhook links say localhost until you fill in the address, so do that if other apps need to reach your workflows. It's also what services like Google send you back to when you connect them, and most of those want a proper domain with HTTPS. If you've got that, add N8N_SECURE_COOKIE to the stack's environment variables, set to true , and N8N_PROXY_HOPS , set to 1 . Your workflows and saved logins are all in the n8n-data volume, along with the key that unlocks them, so back that up. Code steps can use JavaScript or Python, and run in a container of their own. Always update the two containers together, as they need to be on the same version. It's free to use for yourself or inside your own company, but you can't sell it on as a service. Docs: docs.n8n.io/hosting"
+  },
+  {
+    "id": "builtin-nextcloud",
+    "name": "Nextcloud",
+    "description": "File sync and sharing that you run yourself, with apps for your computer and phone. You can add a calendar, contacts, notes, tasks, chat and lots more from its app store. It comes with MariaDB, a cache and a container for the background jobs. Source: https://github.com/nextcloud/server",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/nextcloud.svg",
+    "tags": [
+      "cloud",
+      "files",
+      "cloud",
+      "file sharing",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "x-nextcloud: &nextcloud\n  image: docker.io/library/nextcloud:35\n  restart: unless-stopped\n  environment:\n    MYSQL_HOST: db\n    MYSQL_DATABASE: nextcloud\n    MYSQL_USER: nextcloud\n    MYSQL_PASSWORD: ${NEXTCLOUD_DB_PASSWORD:?Set a database password}\n    REDIS_HOST: valkey\n    APACHE_DISABLE_REWRITE_IP: \"1\"\n    TRUSTED_PROXIES: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16\n    OVERWRITEHOST: ${NEXTCLOUD_DOMAIN:-}\n    OVERWRITEPROTOCOL: ${NEXTCLOUD_DOMAIN:+https}\n    OVERWRITECLIURL: ${NEXTCLOUD_DOMAIN:+https://}${NEXTCLOUD_DOMAIN:-}\n  volumes:\n    - nextcloud-data:/var/www/html\n\nservices:\n  nextcloud:\n    <<: *nextcloud\n    ports:\n      - \"${NEXTCLOUD_PORT:-8810}:80\"\n    healthcheck:\n      test: curl -fsS http://127.0.0.1/status.php\n      interval: 10s\n      timeout: 5s\n      retries: 5\n      start_period: 5m\n    depends_on:\n      db:\n        condition: service_healthy\n      valkey:\n        condition: service_healthy\n\n  cron:\n    <<: *nextcloud\n    entrypoint: /cron.sh\n    depends_on:\n      nextcloud:\n        condition: service_healthy\n\n  db:\n    image: docker.io/library/mariadb:11.4\n    restart: unless-stopped\n    command: --transaction-isolation=READ-COMMITTED\n    environment:\n      MARIADB_DATABASE: nextcloud\n      MARIADB_USER: nextcloud\n      MARIADB_PASSWORD: ${NEXTCLOUD_DB_PASSWORD:?Set a database password}\n      MARIADB_RANDOM_ROOT_PASSWORD: \"1\"\n    volumes:\n      - nextcloud-db:/var/lib/mysql\n    healthcheck:\n      test: mariadb-admin ping -h 127.0.0.1 -u nextcloud -p\"$$MARIADB_PASSWORD\"\n      interval: 5s\n      timeout: 5s\n      retries: 20\n\n  valkey:\n    image: docker.io/valkey/valkey:9-alpine\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD\", \"valkey-cli\", \"ping\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  nextcloud-data:\n  nextcloud-db:\n",
+    "env": [
+      {
+        "key": "NEXTCLOUD_DB_PASSWORD",
+        "label": "Database password (required)",
+        "description": "Only used between Nextcloud and its database, and they both keep the first one, so don't change it later. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "NEXTCLOUD_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8810",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "NEXTCLOUD_DOMAIN",
+        "label": "Nextcloud Domain",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the database password before you deploy, since the stack won't start without it. Open http:// your-host :8810 (or whichever port you picked) straight away, as whoever gets there first makes the admin account. Pick a username and password, leave the database part how it is, and click Install. That takes up to a minute, then it offers you a few extras like Calendar and Contacts, which you can skip. Nobody can sign up themselves, so you add other people under Accounts. It only answers on the address that you set it up on. To move it to your own domain later, put it behind a proxy with HTTPS, then add NEXTCLOUD_DOMAIN to the stack's environment variables, with just the name in it, like cloud.example.com . After that the old address sends you to the new one. The proxy has to be on a private address for Nextcloud to trust it, which it will be at home. The admin page lists some warnings to start with. The ones about HTTPS are for when you've got it on a domain, and the rest are optional. Your files, settings and any apps you add are in the nextcloud-data volume, and nextcloud-db has the accounts, shares and calendars, so back up both. Nextcloud can only go up one major version at a time, so update it at least a couple of times a year. Docs: docs.nextcloud.com/server/latest/user_manual/en"
+  },
+  {
+    "id": "builtin-nocodb",
+    "name": "NocoDB",
+    "description": "Turns a database into something that looks and works like a spreadsheet, a lot like Airtable. Has grid, kanban, calendar and gallery views, forms, dashboards, automations and an API, and can sit on top of a database you've already got. Source: https://github.com/nocodb/nocodb",
+    "category": "Database",
+    "icon": "cube",
+    "iconUrl": "/template-icons/nocodb.png",
+    "tags": [
+      "spreadsheet",
+      "database",
+      "database",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  nocodb:\n    image: docker.io/nocodb/nocodb:latest\n    restart: unless-stopped\n    ports:\n      - \"${NOCODB_PORT:-8370}:8080\"\n    environment:\n      NC_ALLOW_LOCAL_EXTERNAL_DBS: ${NOCODB_LAN_ACCESS:-false}\n      NC_ALLOW_LOCAL_HOOKS: ${NOCODB_LAN_ACCESS:-false}\n      NC_SITE_URL: ${NOCODB_URL:-}\n      NC_DISABLE_TELE: ${NOCODB_TELEMETRY_OFF:-}\n      NC_DISABLE_ERR_REPORTS: ${NOCODB_TELEMETRY_OFF:-}\n    volumes:\n      - nocodb-data:/usr/app/data\n\nvolumes:\n  nocodb-data:\n",
+    "env": [
+      {
+        "key": "NOCODB_LAN_ACCESS",
+        "label": "Connect to things on your own network",
+        "description": "Needed for a database or webhook on a private address, and anyone with an account can use it.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "NOCODB_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8370",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "NOCODB_URL",
+        "label": "Nocodb Url",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "NOCODB_TELEMETRY_OFF",
+        "label": "Nocodb Telemetry Off",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :8370 (or whichever port you picked) and make your account, which will be the admin. Sign-ups stay open after that, so unless you want that, open the admin panel from the menu under your name, go to Settings and tick Allow signup only using invite url. Your tables are kept in SQLite, in the nocodb-data volume, along with anything you upload. You can connect a Postgres or MySQL database of your own too. If it's on your own network, then pick Yes for that when you deploy it, or NocoDB will refuse to connect. To send emails, like invites and password resets, it needs to know its own address. So add NOCODB_URL to the stack's environment variables, like https://nocodb.example.com , then set up email under Setup in the admin panel. It sends anonymous usage stats and error reports to its developers. Add NOCODB_TELEMETRY_OFF , set to true , to stop that. It works fine over plain http, and takes about 1 GB of memory. Docs: nocodb.com/docs/self-hosting"
+  },
+  {
+    "id": "builtin-ntfy",
+    "name": "ntfy",
+    "description": "Push notification server that you send to with a plain web request, so it works from any script, cron job or app. Has apps for Android and iPhone, a web app, attachments, buttons, priorities and scheduled messages. Source: https://github.com/binwiederhier/ntfy",
+    "category": "Networking",
+    "icon": "cube",
+    "iconUrl": "/template-icons/ntfy.png",
+    "tags": [
+      "notifications",
+      "push",
+      "messaging",
+      "automation"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  ntfy:\n    image: docker.io/binwiederhier/ntfy:v2\n    restart: unless-stopped\n    entrypoint: [\"/bin/sh\", \"-c\"]\n    command:\n      - |\n        set -e\n        if [ -n \"$$NTFY_BASE_URL\" ]; then export NTFY_ATTACHMENT_CACHE_DIR=/var/lib/ntfy/attachments; fi\n        touch /var/lib/ntfy/user.db\n        NTFY_PASSWORD=\"$$NTFY_ADMIN_PASSWORD\" ntfy user add --role=admin --ignore-exists admin\n        exec ntfy serve\n    ports:\n      - \"${NTFY_PORT:-8440}:80\"\n    environment:\n      NTFY_ADMIN_PASSWORD: ${NTFY_ADMIN_PASSWORD:?Set a password}\n      NTFY_AUTH_DEFAULT_ACCESS: ${NTFY_AUTH_DEFAULT_ACCESS:-deny-all}\n      NTFY_BASE_URL: ${NTFY_BASE_URL:-}\n      NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL:-}\n      NTFY_BEHIND_PROXY: ${NTFY_BEHIND_PROXY:-false}\n      NTFY_ENABLE_LOGIN: \"true\"\n      NTFY_AUTH_FILE: /var/lib/ntfy/user.db\n      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db\n    volumes:\n      - ntfy-data:/var/lib/ntfy\n\nvolumes:\n  ntfy-data:\n",
+    "env": [
+      {
+        "key": "NTFY_ADMIN_PASSWORD",
+        "label": "Admin password (required)",
+        "description": "Only used the first time it starts. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "NTFY_AUTH_DEFAULT_ACCESS",
+        "label": "What people can do without logging in",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "NTFY_BASE_URL",
+        "label": "Address you'll open it on",
+        "description": "Like https://ntfy.example.com, with no slash on the end. Attachments are off without it.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "NTFY_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8440",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "NTFY_UPSTREAM_BASE_URL",
+        "label": "Ntfy Upstream Base Url",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "NTFY_BEHIND_PROXY",
+        "label": "Ntfy Behind Proxy",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the admin password before you deploy, since the stack won't start without it. Open http:// your-host :8440 (or whichever port you picked) and log in as admin , with the password you set. In the phone app, add this address as the default server in the settings, then log in there too. Anything you send to http:// your-host :8440/backups goes to everyone who's subscribed to backups , and you can call that part whatever you like. Nobody can read or send anything without logging in, unless you change that when you deploy it. There's no page for adding people, so run ntfy user add sam in the container's console, then ntfy access sam backups read-write to let them use a topic. Attachments only work once you've filled in the address. For notifications to arrive straight away on an iPhone, you also need to add NTFY_UPSTREAM_BASE_URL to the stack's environment variables, set to https://ntfy.sh . That server then gets told that there's a new message, but not what's in it. Browsers only show notifications over HTTPS, but the phone apps are fine without it. If it's behind a proxy, set NTFY_BEHIND_PROXY to true . Messages are kept for 12 hours and attachments for 3, in the ntfy-data volume. Docs: docs.ntfy.sh/config"
+  },
+  {
+    "id": "builtin-open-webui",
+    "name": "Open WebUI",
+    "description": "Chat interface for AI models, whether they're running on your own machine with Ollama or come from OpenAI and anything compatible. It has accounts, chat with your documents, web search, voice, and tools you can add. Source: https://github.com/open-webui/open-webui",
+    "category": "Development",
+    "icon": "cube",
+    "iconUrl": "/template-icons/open-webui.png",
+    "tags": [
+      "ai",
+      "chat",
+      "ai",
+      "chat",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  open-webui:\n    image: ghcr.io/open-webui/open-webui:latest\n    restart: unless-stopped\n    ports:\n      - \"${OPEN_WEBUI_PORT:-3090}:8080\"\n    environment:\n      WEBUI_SECRET_KEY: ${OPEN_WEBUI_SECRET_KEY:?Set a secret key}\n      OLLAMA_BASE_URL: http://host.docker.internal:11434\n      CORS_ALLOW_ORIGIN:\n    extra_hosts:\n      - host.docker.internal:host-gateway\n    volumes:\n      - open-webui-data:/app/backend/data\n    healthcheck:\n      interval: 10s\n      start_period: 5m\n\nvolumes:\n  open-webui-data:\n",
+    "env": [
+      {
+        "key": "OPEN_WEBUI_SECRET_KEY",
+        "label": "Secret key (required)",
+        "description": "Signs the logins. If it changes, everyone has to log in again. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "OPEN_WEBUI_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "3090",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the secret key before you deploy, since the stack won't start without it. It's a big image (about 6 GB), so give it a while. Then open http:// your-host :3090 (or whichever port you picked) straight away, as whoever gets there first makes the admin account. Nobody else can sign up after that, so you add people under Settings -- Users. If Ollama's on the same machine then it finds it by itself, as long as Ollama listens on more than localhost. For one on another machine, or a key for OpenAI and so on, go to Settings -- Connections. Your chats get sent to whichever AI you pick. Everything lives in the open-webui-data volume. It checks for new versions by itself. The logs warn you to set CORS_ALLOW_ORIGIN . You can add that to the stack's environment variables, as the exact address you open it on, but then you can't chat from any other address. Docs: docs.openwebui.com"
+  },
+  {
+    "id": "builtin-paperless-ai",
+    "name": "Paperless-AI",
+    "description": "AI sidekick for Paperless-ngx that reads each new document and fills in its title, tags, correspondent, type and date, plus a chat for asking questions across your whole archive. Works with OpenAI, Claude, Ollama and other compatible APIs. Source: https://github.com/clusterzx/paperless-ai",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/paperless-ai.png",
+    "tags": [
+      "documents",
+      "ai",
+      "documents",
+      "ai"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  paperless-ai:\n    image: docker.io/clusterzx/paperless-ai:latest\n    restart: unless-stopped\n    ports:\n      - \"${PAPERLESS_AI_PORT:-3900}:3000\"\n    volumes:\n      - paperless-ai-data:/app/data\n\nvolumes:\n  paperless-ai-data:\n",
+    "env": [
+      {
+        "key": "PAPERLESS_AI_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "3900",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :3900 (or whichever port you picked) straight away, since whoever gets to the setup wizard first makes the login. It asks for your Paperless-ngx address and an API token (in Paperless, your profile -- API Auth Token), then an AI provider. Use the host's IP rather than localhost for Paperless or a local Ollama, as localhost means the container itself. Out of the box it works through your WHOLE archive every 30 minutes, so with a paid API you'll want \"Only process documents with specific tags\" switched on first. Settings, history and the search index live in the paperless-ai-data volume, along with a 130 MB embedding model it downloads from Hugging Face the first time it indexes. Docs: github.com/clusterzx/paperless-ai"
+  },
+  {
+    "id": "builtin-paperless-ngx",
+    "name": "Paperless-ngx",
+    "description": "Document manager that reads your scans and PDFs, so that you can search for anything in them. Sorts them by sender, type and tags, learns how you file things, and can pick up new ones from a folder or your email. Source: https://github.com/paperless-ngx/paperless-ngx",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/paperless-ngx.jpg",
+    "tags": [
+      "documents",
+      "ocr",
+      "documents",
+      "productivity"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  paperless-ngx:\n    image: ghcr.io/paperless-ngx/paperless-ngx:latest\n    restart: unless-stopped\n    ports:\n      - \"${PAPERLESS_WEB_PORT:-8010}:8000\"\n    environment:\n      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:?Set a secret key}\n      PAPERLESS_DBENGINE: postgresql\n      PAPERLESS_DBHOST: postgres\n      PAPERLESS_DBPASS: ${PAPERLESS_DB_PASSWORD:?Set a database password}\n      PAPERLESS_REDIS: redis://valkey:6379\n      PAPERLESS_TIME_ZONE: ${PAPERLESS_TZ:-UTC}\n      PAPERLESS_OCR_LANGUAGE: ${PAPERLESS_LANGUAGE:-eng}\n      PAPERLESS_OCR_LANGUAGES: ${PAPERLESS_EXTRA_LANGUAGES:-}\n      PAPERLESS_URL: ${PAPERLESS_ADDRESS:-}\n      PAPERLESS_PROXY_SSL_HEADER: '[\"HTTP_X_FORWARDED_PROTO\", \"https\"]'\n    volumes:\n      - paperless-data:/usr/src/paperless/data\n      - paperless-media:/usr/src/paperless/media\n      - paperless-consume:/usr/src/paperless/consume\n      - paperless-export:/usr/src/paperless/export\n    healthcheck:\n      interval: 10s\n      start_period: 5m\n    depends_on:\n      postgres:\n        condition: service_healthy\n      valkey:\n        condition: service_healthy\n\n  postgres:\n    image: docker.io/library/postgres:17-alpine\n    restart: unless-stopped\n    environment:\n      POSTGRES_DB: paperless\n      POSTGRES_USER: paperless\n      POSTGRES_PASSWORD: ${PAPERLESS_DB_PASSWORD:?Set a database password}\n    volumes:\n      - paperless-db:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U paperless -d paperless\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\n  valkey:\n    image: docker.io/valkey/valkey:9-alpine\n    restart: unless-stopped\n    volumes:\n      - paperless-queue:/data\n    healthcheck:\n      test: [\"CMD\", \"valkey-cli\", \"ping\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  paperless-data:\n  paperless-media:\n  paperless-consume:\n  paperless-export:\n  paperless-db:\n  paperless-queue:\n",
+    "env": [
+      {
+        "key": "PAPERLESS_SECRET_KEY",
+        "label": "Secret key (required)",
+        "description": "Signs the logins. Changing it logs everyone out. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "PAPERLESS_DB_PASSWORD",
+        "label": "Database password (required)",
+        "description": "Keep it the same when you redeploy, or Paperless can't reach its database. Generate one with: openssl rand -hex 32",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "PAPERLESS_LANGUAGE",
+        "label": "Language of your documents",
+        "description": "A three letter code, like eng, deu, fra, ita or spa. Put a + between them if you've got more than one, like eng+deu.",
+        "default": "eng",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "PAPERLESS_TZ",
+        "label": "Time zone",
+        "description": "Like Europe/London",
+        "default": "UTC",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "PAPERLESS_WEB_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8010",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "PAPERLESS_EXTRA_LANGUAGES",
+        "label": "Paperless Extra Languages",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "PAPERLESS_ADDRESS",
+        "label": "Paperless Address",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the secret key and database password before you deploy, since the stack won't start without them. Give it a few minutes to start, then open http:// your-host :8010 (or whichever port you picked) and make your account, which will be the admin. Sign-ups close after that, and you add other people under Users Groups. Upload documents in the browser, or put them in the paperless-consume volume and they'll get picked up from there. The originals are kept in the paperless-media volume, and what it knows about them is in paperless-db , so back up both. It can read English, German, French, Italian and Spanish already. For any others, add PAPERLESS_EXTRA_LANGUAGES to the stack's environment variables, with their codes, like pol , and then put the same code in PAPERLESS_LANGUAGE too. It downloads them each time it starts. It works fine over plain http, or behind a proxy with HTTPS. It can't read Word or Excel files, as that needs two more services. It takes about 1 GB of memory. Docs: docs.paperless-ngx.com"
+  },
+  {
+    "id": "builtin-pgadmin",
+    "name": "pgAdmin",
+    "description": "The usual admin tool for PostgreSQL. Browse your databases, edit rows, write queries and see how they run, and take backups or restore them, for as many servers as you like. Source: https://github.com/pgadmin-org/pgadmin4",
+    "category": "Database",
+    "icon": "cube",
+    "iconUrl": "/template-icons/pgadmin.png",
+    "tags": [
+      "postgres",
+      "admin",
+      "database",
+      "development"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  pgadmin:\n    image: docker.io/dpage/pgadmin4:9\n    restart: unless-stopped\n    ports:\n      - \"${PGADMIN_PORT:-8850}:8080\"\n    environment:\n      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@example.com}\n      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?Set a password}\n      PGADMIN_LISTEN_PORT: \"8080\"\n    volumes:\n      - pgadmin-data:/var/lib/pgadmin\n\nvolumes:\n  pgadmin-data:\n",
+    "env": [
+      {
+        "key": "PGADMIN_EMAIL",
+        "label": "Email",
+        "description": "What you log in with, and where password resets get sent. You can't change it later.",
+        "default": "admin@example.com",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "PGADMIN_PASSWORD",
+        "label": "Password (required)",
+        "description": "At least 6 characters. Only used the first time it starts. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "PGADMIN_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8850",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the password before you deploy, since the stack won't start without it. The first start takes about half a minute. Then open http:// your-host :8850 (or whichever port you picked) and log in with the email and password you set. They're only used the first time. You can change the password in pgAdmin after that, but not the email. Password resets are emailed straight from your server, so they might not get through. If yours never turns up, run /venv/bin/python3 /pgadmin4/setup.py update-user email --password new password in the container's console. It doesn't come with a database, so add yours with Add New Server. For the host, use your server's IP address or name, as localhost is pgAdmin's own container. The database has to have its port open to the network, or be on the same Docker network as pgAdmin. Nobody can sign up by themselves, so add people under User Management, in the menu at the top right. Your servers, saved passwords and backups are in the pgadmin-data volume. It gets your picture from Gravatar, and checks pgadmin.org for new versions. Docs: pgadmin.org/docs/pgadmin4/latest/container_deployment.html"
+  },
+  {
+    "id": "builtin-rustfs",
+    "name": "RustFS",
+    "description": "S3-compatible object storage written in Rust, an open-source alternative to MinIO, with a web console for browsing buckets and managing users, policies and access keys. Source: https://github.com/rustfs/rustfs",
+    "category": "Other",
+    "icon": "cube",
+    "iconUrl": "/template-icons/rustfs.svg",
+    "tags": [
+      "storage",
+      "s3",
+      "storage",
+      "cloud"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  rustfs:\n    image: docker.io/rustfs/rustfs:latest\n    restart: unless-stopped\n    ports:\n      - \"${RUSTFS_CONSOLE_PORT:-9011}:9001\"\n      - \"${RUSTFS_API_PORT:-9010}:9000\"\n    environment:\n      RUSTFS_ACCESS_KEY: ${RUSTFS_ADMIN_USER:-admin}\n      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Set a secret key}\n      RUSTFS_OBS_LOG_DIRECTORY: \"\"\n    volumes:\n      - rustfs-data:/data\n\nvolumes:\n  rustfs-data:\n",
+    "env": [
+      {
+        "key": "RUSTFS_ADMIN_USER",
+        "label": "Admin user (access key)",
+        "description": "",
+        "default": "admin",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "RUSTFS_SECRET_KEY",
+        "label": "Admin password (secret key) (required)",
+        "description": "To change it later, change it here and redeploy. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "RUSTFS_API_PORT",
+        "label": "Host port for the S3 API",
+        "description": "",
+        "default": "9010",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "RUSTFS_CONSOLE_PORT",
+        "label": "Host port for the web console",
+        "description": "",
+        "default": "9011",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the admin password (secret key) before you deploy, since the stack won't start without it. Open the console at http:// your-host :9011 (or whichever port you picked) and log in with the admin user as the account ( admin unless you changed it) and the secret key as the key. S3 clients and SDKs go to http:// your-host :9010 , with path-style addressing and region us-east-1 . Buckets start private. Rather than hand the admin's keys to other apps, make them their own user under Users. Changing the secret key in the stack's environment variables and redeploying changes the admin's password, and other users carry on as they were. Everything lives in the rustfs-data volume, as a single drive with no redundancy, so back it up like any other data. Docs: docs.rustfs.com/installation/docker"
+  },
+  {
+    "id": "builtin-searxng",
+    "name": "SearXNG",
+    "description": "Metasearch engine that sends your searches to lots of others and puts the results on one page, without any tracking or ads. Covers the web, images, videos, news, maps, code and more, and AI apps can use it to search the web. Source: https://github.com/searxng/searxng",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/searxng.png",
+    "tags": [
+      "search",
+      "privacy",
+      "web",
+      "tools"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  searxng:\n    image: docker.io/searxng/searxng:latest\n    restart: unless-stopped\n    ports:\n      - \"${SEARXNG_WEB_PORT:-8460}:8080\"\n    environment:\n      SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT:-}\n    volumes:\n      - searxng-config:/etc/searxng\n      - searxng-cache:/var/cache/searxng\n\nvolumes:\n  searxng-config:\n  searxng-cache:\n",
+    "env": [
+      {
+        "key": "SEARXNG_CONTACT",
+        "label": "Contact address",
+        "description": "Like mailto:you@example.com. Wikipedia, Wikidata and OpenStreetMap won't answer without one, and there's a link to it on every page.",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "SEARXNG_WEB_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8460",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :8460 (or whichever port you picked) and search. There's no login, so anyone who can reach it can use it, and the search engines might start blocking your server if a lot of people do. The contact address is sent to Wikipedia, Wikidata and OpenStreetMap, as they want to know who's asking. Leave it blank and you just won't get results from those three. Whatever you change under Preferences is kept in a cookie, so it's only for the browser you're in. To change it for everyone, edit settings.yml in the searxng-config volume and restart it. That's also how you let AI apps like Open WebUI search with it. They need the results as JSON, which is off at first, so add search: {formats: [html, json]} on a line of its own at the end of that file. It asks DuckDuckGo for suggestions while you're typing, and you can turn that off under Preferences. Everything works over plain http. Docs: docs.searxng.org"
+  },
+  {
+    "id": "builtin-stirling-pdf",
+    "name": "Stirling PDF",
+    "description": "PDF toolbox with 50-odd tools for editing, merging, splitting, compressing, converting, signing, redacting and running OCR on files. It all runs on your own server, and there's an API for doing it from scripts. Source: https://github.com/Stirling-Tools/Stirling-PDF",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "/template-icons/stirling-pdf.svg",
+    "tags": [
+      "pdf",
+      "documents",
+      "documents",
+      "tools"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  stirling-pdf:\n    image: docker.io/stirlingtools/stirling-pdf:latest\n    restart: unless-stopped\n    ports:\n      - \"${STIRLING_PORT:-8360}:8080\"\n    environment:\n      SECURITY_INITIALLOGIN_USERNAME: ${STIRLING_USERNAME:-admin}\n      SECURITY_INITIALLOGIN_PASSWORD: ${STIRLING_PASSWORD:?Set a password}\n      SYSTEM_ENABLEANALYTICS: ${STIRLING_ANALYTICS:-false}\n    volumes:\n      - stirling-pdf-configs:/configs\n      - stirling-pdf-storage:/storage\n      - stirling-pdf-custom:/customFiles\n      - stirling-pdf-tessdata:/usr/share/tessdata\n\nvolumes:\n  stirling-pdf-configs:\n  stirling-pdf-storage:\n  stirling-pdf-custom:\n  stirling-pdf-tessdata:\n",
+    "env": [
+      {
+        "key": "STIRLING_USERNAME",
+        "label": "Username",
+        "description": "",
+        "default": "admin",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "STIRLING_PASSWORD",
+        "label": "Password (required)",
+        "description": "Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "STIRLING_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8360",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "STIRLING_ANALYTICS",
+        "label": "Stirling Analytics",
+        "description": "",
+        "default": "",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the password before you deploy, since the stack won't start without it. Open http:// your-host :8360 (or whichever port you picked) and log in with your username (it's admin if you left that blank) and password. They're only read on the first start, which can take a few minutes on a slow server, so change the password in the app after that. You can add up to four more people for free, and any more than that needs a paid licence. Files stay in your browser until you pick Save to server, which puts them in the stirling-pdf-storage volume. Accounts and settings are in stirling-pdf-configs , and saved signatures are in stirling-pdf-custom . OCR knows English, French, German, Portuguese and Simplified Chinese. For another language, copy its .traineddata file into the stirling-pdf-tessdata volume and restart it. Usage stats are off, unless you add STIRLING_ANALYTICS to the stack's environment variables, set to true . It works fine over plain http. Docs: docs.stirlingpdf.com"
+  },
+  {
+    "id": "builtin-syncthing",
+    "name": "Syncthing",
+    "description": "File syncing that goes straight between your devices, with no cloud in the middle. Everything's encrypted on the way, it can keep old versions of files that get changed or deleted, and there are apps for Windows, macOS, Linux and Android. Source: https://github.com/syncthing/syncthing",
+    "category": "Other",
+    "icon": "cube",
+    "iconUrl": "/template-icons/syncthing.svg",
+    "tags": [
+      "sync",
+      "files",
+      "file sharing",
+      "storage",
+      "backup"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  syncthing:\n    image: docker.io/syncthing/syncthing:2\n    hostname: syncthing\n    restart: unless-stopped\n    entrypoint: [\"/bin/entrypoint.sh\", \"/bin/sh\", \"-c\"]\n    command:\n      - |\n        set -e\n        if [ ! -f \"$$STHOMEDIR/config.xml\" ]; then\n          printf '%s\\n' \"$$SYNCTHING_PASSWORD\" | syncthing generate --gui-user=\"$$SYNCTHING_USERNAME\" --gui-password=-\n        fi\n        unset SYNCTHING_USERNAME SYNCTHING_PASSWORD\n        exec syncthing --no-browser\n    ports:\n      - \"${SYNCTHING_PORT:-8384}:8384\"\n      - \"${SYNCTHING_SYNC_PORT:-22000}:22000/tcp\"\n      - \"${SYNCTHING_SYNC_PORT:-22000}:22000/udp\"\n    environment:\n      SYNCTHING_USERNAME: ${SYNCTHING_USERNAME:-admin}\n      SYNCTHING_PASSWORD: ${SYNCTHING_PASSWORD:?Set a password}\n    volumes:\n      - syncthing-data:/var/syncthing\n    healthcheck:\n      interval: 10s\n\nvolumes:\n  syncthing-data:\n",
+    "env": [
+      {
+        "key": "SYNCTHING_USERNAME",
+        "label": "Username",
+        "description": "",
+        "default": "admin",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "SYNCTHING_PASSWORD",
+        "label": "Password (required)",
+        "description": "Only used the first time it starts. Pick a long one, or generate it with: openssl rand -hex 16",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "SYNCTHING_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "8384",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "SYNCTHING_SYNC_PORT",
+        "label": "Host port for syncing",
+        "description": "Used for both TCP and UDP.",
+        "default": "22000",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Fill in the password before you deploy, since the stack won't start without it. Open http:// your-host :8384 (or whichever port you picked) and log in with your username (it's admin if you left that blank) and password. They're only read on the first start, so change them under Actions -- Settings -- GUI after that. You'll need Syncthing on your other devices too. Add this one there with its ID, from Actions -- Show ID, then say yes when it asks about them here. They won't find it on your own network by themselves, so open its Advanced tab on each of them and put tcp:// your-server :22000 in the addresses box (or whichever sync port you picked). Without that it still works, but usually through a public relay, which is a lot slower. When you add a folder, start its path with ~/ , like ~/Photos . That's the syncthing-data volume, which has your files, settings and this device's ID in it, and Syncthing can't save anywhere else. It uses Syncthing's own servers to find your devices, and sends crash reports to its developers. You can turn those off with crashReportingEnabled under Actions -- Advanced -- Options. It asks before it sends any usage stats. Docs: docs.syncthing.net"
+  },
+  {
+    "id": "builtin-uptime-kuma",
+    "name": "Uptime Kuma",
+    "description": "Uptime monitor that checks your websites, servers, ports, DNS records, databases and more, tells you when one goes down through any of 90-odd services, and makes public status pages. Source: https://github.com/louislam/uptime-kuma",
+    "category": "Monitoring",
+    "icon": "cube",
+    "iconUrl": "/template-icons/uptime-kuma.svg",
+    "tags": [
+      "uptime",
+      "status",
+      "monitoring"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  uptime-kuma:\n    image: docker.io/louislam/uptime-kuma:2\n    restart: unless-stopped\n    ports:\n      - \"${KUMA_PORT:-3301}:3001\"\n    volumes:\n      - uptime-kuma-data:/app/data\n\nvolumes:\n  uptime-kuma-data:\n",
+    "env": [
+      {
+        "key": "KUMA_PORT",
+        "label": "Host port for the web UI",
+        "description": "",
+        "default": "3301",
+        "placeholder": "",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Open http:// your-host :3301 (or whichever port you picked) and pick a database, then make your admin account. SQLite is the simple choice, and Embedded MariaDB is there for when you've got a lot to monitor. Both need no setting up. There's only the one account, but whoever opens it first gets to make it, so do that straight away. In a monitor, localhost means the Uptime Kuma container, so use your server's IP to check something else that's running on it. Everything's in the uptime-kuma-data volume. It works over plain http, and if you put it behind a proxy then that needs to allow WebSockets. It checks its own site for new versions every two days, unless you untick Show update if available under Settings -- About. Docs: github.com/louislam/uptime-kuma/wiki"
+  },
+  {
+    "id": "builtin-vaultwarden",
+    "name": "Vaultwarden",
+    "category": "Productivity",
+    "icon": "lock",
+    "iconUrl": "",
+    "tags": [
+      "passwords",
+      "security",
+      "bitwarden"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Lightweight Bitwarden-compatible password manager server.",
+    "compose": "services:\n  vaultwarden:\n    image: docker.io/vaultwarden/server:latest\n    restart: unless-stopped\n    environment:\n      DOMAIN: \"{{DOMAIN}}\"\n      SIGNUPS_ALLOWED: \"{{SIGNUPS_ALLOWED}}\"\n    ports:\n      - \"8080:80\"\n    volumes:\n      - vaultwarden_data:/data\nvolumes:\n  vaultwarden_data:\n",
+    "env": [
+      {
+        "key": "DOMAIN",
+        "label": "Public URL",
+        "description": "Base URL users open in the browser.",
+        "default": "http://localhost:8080",
+        "placeholder": "https://vault.example.com",
+        "required": true,
+        "secret": false
+      },
+      {
+        "key": "SIGNUPS_ALLOWED",
+        "label": "Allow signups",
+        "description": "Disable after creating your account.",
+        "default": "true",
+        "placeholder": "true",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Create the first account, then set SIGNUPS_ALLOWED to false."
+  },
+  {
+    "id": "builtin-adguard-home",
+    "name": "AdGuard Home",
+    "category": "Networking",
+    "icon": "shield",
+    "iconUrl": "",
+    "tags": [
+      "dns",
+      "adblock",
+      "networking"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Network-wide DNS ad and tracker blocking.",
+    "compose": "services:\n  adguard-home:\n    image: docker.io/adguard/adguardhome:latest\n    restart: unless-stopped\n    ports:\n      - \"53:53/tcp\"\n      - \"53:53/udp\"\n      - \"3000:3000/tcp\"\n    volumes:\n      - adguard_work:/opt/adguardhome/work\n      - adguard_conf:/opt/adguardhome/conf\nvolumes:\n  adguard_work:\n  adguard_conf:\n",
+    "env": [],
+    "notes": "Port 53 requires the host port to be free and may need elevated privileges on rootless Podman."
+  },
+  {
+    "id": "builtin-jellyfin",
+    "name": "Jellyfin",
+    "category": "Media",
+    "icon": "play",
+    "iconUrl": "",
+    "tags": [
+      "media",
+      "streaming",
+      "video"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Open-source media server for movies, shows, music, and photos.",
+    "compose": "services:\n  jellyfin:\n    image: docker.io/jellyfin/jellyfin:latest\n    restart: unless-stopped\n    ports:\n      - \"8096:8096\"\n    volumes:\n      - jellyfin_config:/config\n      - jellyfin_cache:/cache\nvolumes:\n  jellyfin_config:\n  jellyfin_cache:\n",
+    "env": [],
+    "notes": "Add media libraries after first launch through the web setup wizard."
+  },
+  {
+    "id": "builtin-home-assistant",
+    "name": "Home Assistant",
+    "category": "Other",
+    "icon": "house",
+    "iconUrl": "",
+    "tags": [
+      "home",
+      "automation",
+      "smarthome"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Local home automation platform for smart home devices and dashboards.",
+    "compose": "services:\n  home-assistant:\n    image: ghcr.io/home-assistant/home-assistant:stable\n    restart: unless-stopped\n    network_mode: host\n    environment:\n      TZ: \"{{TZ}}\"\n    volumes:\n      - homeassistant_config:/config\n      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro\nvolumes:\n  homeassistant_config:\n",
+    "env": [
+      {
+        "key": "TZ",
+        "label": "Timezone",
+        "description": "IANA timezone name.",
+        "default": "UTC",
+        "placeholder": "Europe/Amsterdam",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Host networking is used for device discovery. Review host D-Bus access before deploying."
+  },
+  {
+    "id": "builtin-nginx-proxy-manager",
+    "name": "Nginx Proxy Manager",
+    "category": "Networking",
+    "icon": "globe",
+    "iconUrl": "",
+    "tags": [
+      "proxy",
+      "reverse-proxy",
+      "tls"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Web interface for managing Nginx reverse proxy hosts and TLS certificates.",
+    "compose": "services:\n  nginx-proxy-manager:\n    image: docker.io/jc21/nginx-proxy-manager:latest\n    restart: unless-stopped\n    ports:\n      - \"80:80\"\n      - \"443:443\"\n      - \"81:81\"\n    volumes:\n      - npm_data:/data\n      - npm_letsencrypt:/etc/letsencrypt\nvolumes:\n  npm_data:\n  npm_letsencrypt:\n",
+    "env": [],
+    "notes": "Ports 80 and 443 may conflict with the built-in ingress proxy; change host ports if needed."
+  },
+  {
+    "id": "builtin-beszel-agent",
+    "name": "Beszel Agent",
+    "category": "Monitoring",
+    "icon": "chart",
+    "iconUrl": "",
+    "tags": [
+      "monitoring",
+      "beszel",
+      "metrics"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Host metrics agent for a Beszel hub using the container runtime socket.",
+    "compose": "services:\n  beszel-agent:\n    image: docker.io/henrygd/beszel-agent:latest\n    restart: unless-stopped\n    network_mode: host\n    environment:\n      DOCKER_HOST: unix:///run/podman/podman.sock\n      LISTEN: \"45876\"\n      KEY: \"{{KEY}}\"\n      TOKEN: \"{{TOKEN}}\"\n      HUB_URL: \"{{HUB_URL}}\"\n    volumes:\n      - /var/run/docker.sock:/run/podman/podman.sock:ro\n      - beszel_agent_data:/var/lib/beszel-agent\nvolumes:\n  beszel_agent_data:\n",
+    "env": [
+      {
+        "key": "KEY",
+        "label": "Hub public key",
+        "description": "SSH public key from the Beszel hub.",
+        "default": "",
+        "placeholder": "ssh-ed25519 ...",
+        "required": true,
+        "secret": false
+      },
+      {
+        "key": "TOKEN",
+        "label": "Agent token",
+        "description": "Agent token generated by the hub.",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "HUB_URL",
+        "label": "Hub URL",
+        "description": "Hub websocket endpoint.",
+        "default": "http://127.0.0.1:8090",
+        "placeholder": "",
+        "required": true,
+        "secret": false
+      }
+    ],
+    "notes": "The normalizer rewrites the runtime socket source to the active rootless Podman socket while preserving the container destination."
+  }
+]

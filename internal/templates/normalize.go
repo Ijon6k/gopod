@@ -2,6 +2,7 @@ package templates
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,32 +25,12 @@ func Normalize(compose string, env map[string]string, socketPath string) (Previe
 		return res, fmt.Errorf("compose template is empty")
 	}
 
-	// Collect placeholders; render provided environment values.
-	rendered := compose
-	for key, val := range env {
-		rendered = strings.ReplaceAll(rendered, "{{"+key+"}}", val)
-	}
-	// Detect leftover placeholders.
 	seenMissing := map[string]bool{}
-	for {
-		start := strings.Index(rendered, "{{")
-		if start < 0 {
-			break
-		}
-		end := strings.Index(rendered[start+2:], "}}")
-		if end < 0 {
-			break
-		}
-		key := strings.TrimSpace(rendered[start+2 : start+2+end])
-		if key != "" && !seenMissing[key] {
-			seenMissing[key] = true
-			res.Missing = append(res.Missing, key)
-		}
-		// Avoid infinite loop if a placeholder value itself contains braces.
-		rendered = rendered[:start] + "\x00PLACEHOLDER\x00" + rendered[start+2+end+2:]
+	rendered := renderTemplateVars(compose, env, seenMissing)
+	for key := range seenMissing {
+		res.Missing = append(res.Missing, key)
 	}
 	sort.Strings(res.Missing)
-	rendered = strings.ReplaceAll(rendered, "\x00PLACEHOLDER\x00", "")
 
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(rendered), &doc); err != nil {
@@ -146,6 +127,53 @@ func normalizeService(name string, svc map[string]any, socketPath string, res *P
 			}
 		}
 	}
+}
+
+var (
+	templateVarRe = regexp.MustCompile(`\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
+	composeVarRe  = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|:\?|-|\?)([^}]*))?\}`)
+)
+
+func renderTemplateVars(compose string, env map[string]string, missing map[string]bool) string {
+	out := templateVarRe.ReplaceAllStringFunc(compose, func(match string) string {
+		parts := templateVarRe.FindStringSubmatch(match)
+		key := parts[1]
+		if val, ok := env[key]; ok && strings.TrimSpace(val) != "" {
+			return val
+		}
+		missing[key] = true
+		return ""
+	})
+	return composeVarRe.ReplaceAllStringFunc(out, func(match string) string {
+		parts := composeVarRe.FindStringSubmatch(match)
+		key, op, fallback := parts[1], parts[2], parts[3]
+		val, ok := env[key]
+		val = strings.TrimSpace(val)
+		switch op {
+		case ":?", "?":
+			if !ok || val == "" {
+				missing[key] = true
+				return ""
+			}
+			return val
+		case ":-", "-":
+			if ok && val != "" {
+				return val
+			}
+			return fallback
+		case ":+":
+			if ok && val != "" {
+				return fallback
+			}
+			return ""
+		default:
+			if !ok || val == "" {
+				missing[key] = true
+				return ""
+			}
+			return val
+		}
+	})
 }
 
 func simpleDiff(before, after string) string {

@@ -46,6 +46,7 @@ func TestNewServerUsesResolvedDBDirWhenDBPathUnset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer(Config{}) failed: %v", err)
 	}
+	t.Cleanup(func() { _ = h.Close() })
 	if h == nil {
 		t.Fatal("expected non-nil handler")
 	}

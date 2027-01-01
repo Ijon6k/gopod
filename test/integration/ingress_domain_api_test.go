@@ -50,6 +50,7 @@ func newDomainAPITestServer(t *testing.T) (http.Handler, string) {
 	if err != nil {
 		t.Fatalf("failed to create test server: %v", err)
 	}
+	t.Cleanup(func() { _ = handler.Close() })
 
 	return handler, filepath.Join(home, ".config", "gopod", "caddy", "Caddyfile")
 }

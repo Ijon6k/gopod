@@ -53,12 +53,31 @@ func (f activityRecorderFunc) Record(ctx context.Context, actor, action, resourc
 	f(ctx, actor, action, resourceType, resourceID, projectID, serviceID, status, message, ip)
 }
 
+// Server is the HTTP handler returned by NewServer. Close stops background
+// work and waits for startup reconciliation to finish so tests and graceful
+// shutdowns do not leave goroutines writing into a cleaned-up data directory.
+type Server struct {
+	http.Handler
+	cancel      context.CancelFunc
+	startupDone chan struct{}
+}
+
+// Close cancels server-owned background tasks and waits for startup reconcile.
+func (s *Server) Close() error {
+	s.cancel()
+	<-s.startupDone
+	return nil
+}
+
 // NewServer configures http.Handler with domain API routes and SPA fallback.
 // It returns an error when a hard prerequisite (the encryption master key)
 // cannot be established, so the caller can refuse to boot instead of running
 // with secrets that would silently become unreadable after a restart.
-func NewServer(cfg Config) (http.Handler, error) {
+func NewServer(cfg Config) (*Server, error) {
 	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	ctx, cancel := context.WithCancel(context.Background())
+	startupDone := make(chan struct{})
+	server := &Server{cancel: cancel, startupDone: startupDone}
 	podmanClient := podman.NewClient(cfg.PodmanSocket)
 	if podmanClient != nil {
 		if err := podmanClient.EnsureNetwork(context.Background(), "gopod-net"); err != nil {
@@ -122,7 +141,7 @@ func NewServer(cfg Config) (http.Handler, error) {
 	}
 	// Start the hourly session prune only after the hard startup checks passed:
 	// a failed init must not leave a background goroutine holding the DB open.
-	go authService.StartSessionCleanup(context.Background())
+	go authService.StartSessionCleanup(ctx)
 	keyOnDisk := crypto.KeyFromEnv()
 	if !keyOnDisk {
 		if _, statErr := os.Stat(crypto.KeyFilePath(dataDir)); statErr == nil {
@@ -143,7 +162,7 @@ func NewServer(cfg Config) (http.Handler, error) {
 		workload: workloadService,
 	})
 	_ = workloadService.ReconcileOrphanedDeployments(context.Background())
-	workloadService.StartGCScheduler(context.Background())
+	workloadService.StartGCScheduler(ctx)
 	serviceHandler := services.NewHandler(workloadService, authMiddleware)
 
 	runtimeService := runtime.NewService(podmanClient)
@@ -155,7 +174,7 @@ func NewServer(cfg Config) (http.Handler, error) {
 		}
 		return svc.ProjectID, true
 	})
-	go runtimeService.StartMetricsSampler(context.Background())
+	go runtimeService.StartMetricsSampler(ctx)
 	runtimeHandler := runtime.NewHandler(runtimeService, authMiddleware)
 	// Quadlet API responses mask env values GOPOD stores encrypted; the unit
 	// files keep the real value because systemd needs it.
@@ -222,12 +241,19 @@ func NewServer(cfg Config) (http.Handler, error) {
 	// Reconcile Caddy on startup with retry backoff so a concurrent Caddy boot
 	// has time to create its admin unix socket before we give up.
 	go func() {
+		defer close(startupDone)
 		backoffs := []time.Duration{0, 1 * time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
 		for i, delay := range backoffs {
 			if delay > 0 {
-				time.Sleep(delay)
+				timer := time.NewTimer(delay)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
 			}
-			bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			bgCtx, cancelBg := context.WithTimeout(ctx, 15*time.Second)
 			domains, err := ingressRepo.List(bgCtx, "")
 			if err == nil {
 				if i == 0 {
@@ -235,12 +261,15 @@ func NewServer(cfg Config) (http.Handler, error) {
 					ingressService.MigrateBasicAuthHashes(bgCtx, domains)
 				}
 				recErr := caddyReconciler.Reconcile(bgCtx, domains)
-				cancel()
+				cancelBg()
 				if recErr == nil {
 					return
 				}
 			} else {
-				cancel()
+				cancelBg()
+			}
+			if ctx.Err() != nil {
+				return
 			}
 		}
 	}()
@@ -266,7 +295,7 @@ func NewServer(cfg Config) (http.Handler, error) {
 		}
 		return envMap, nil
 	})
-	storageService.StartScheduler(context.Background())
+	storageService.StartScheduler(ctx)
 	storageHandler := storage.NewHandler(storageService, authMiddleware)
 
 	auditRepo := audit.NewSQLiteRepository(sqlDB)
@@ -456,7 +485,8 @@ func NewServer(cfg Config) (http.Handler, error) {
 		})
 	}
 
-	return withMiddleware(mux), nil
+	server.Handler = withMiddleware(mux)
+	return server, nil
 }
 
 // aboutHandler reports the license and provenance metadata of the running

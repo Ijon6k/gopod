@@ -67,6 +67,7 @@ func newIntegrationServer(t *testing.T, dbPath, caddyAdmin string) http.Handler 
 	if err != nil {
 		t.Fatalf("failed to create integration server: %v", err)
 	}
+	t.Cleanup(func() { _ = handler.Close() })
 	if realHome != "" {
 		_ = os.Setenv("HOME", realHome)
 	}

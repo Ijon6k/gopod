@@ -148,3 +148,50 @@ func TestStoreSaveValidatesIconURL(t *testing.T) {
 		t.Fatalf("expected https iconUrl to pass, got %v", err)
 	}
 }
+
+func TestStoreClearAndRestoreBuiltinsAndDeleteByOrigin(t *testing.T) {
+	store := newTemplateTestStore(t)
+	ctx := context.Background()
+	if err := store.SeedBuiltins(ctx); err != nil {
+		t.Fatalf("seed builtins: %v", err)
+	}
+	if _, err := store.Save(ctx, Template{
+		Name:     "Custom App",
+		Compose:  "services:\n  app:\n    image: nginx\n",
+		Category: "Other",
+		Origin:   "Team Feed",
+	}); err != nil {
+		t.Fatalf("save custom: %v", err)
+	}
+	origins, err := store.ListOrigins(ctx)
+	if err != nil || len(origins) < 2 {
+		t.Fatalf("expected multiple origins, got %v (%v)", origins, err)
+	}
+	deletedBuiltins, err := store.DeleteBySource(ctx, "builtin")
+	if err != nil || deletedBuiltins < 40 {
+		t.Fatalf("expected builtins deleted, got %d (%v)", deletedBuiltins, err)
+	}
+	// SeedBuiltins must not re-add cleared built-ins.
+	if err := store.SeedBuiltins(ctx); err != nil {
+		t.Fatalf("reseed: %v", err)
+	}
+	builtinsAfterReseed, _ := store.List(ctx, "All", "builtin", "")
+	if len(builtinsAfterReseed) != 0 {
+		t.Fatalf("expected 0 builtins after reseed, got %d", len(builtinsAfterReseed))
+	}
+	// Custom template must survive clearing built-ins.
+	customs, _ := store.List(ctx, "All", "custom", "")
+	if len(customs) != 1 {
+		t.Fatalf("expected custom template intact, got %d", len(customs))
+	}
+	// Explicit restore brings built-ins back without touching custom template.
+	restored, err := store.RestoreBuiltins(ctx)
+	if err != nil || restored != deletedBuiltins {
+		t.Fatalf("expected %d restored, got %d (%v)", deletedBuiltins, restored, err)
+	}
+	// DeleteByOrigin removes only the matching collection.
+	deletedOrigin, err := store.DeleteByOrigin(ctx, "Team Feed")
+	if err != nil || deletedOrigin != 1 {
+		t.Fatalf("expected 1 deleted for Team Feed, got %d (%v)", deletedOrigin, err)
+	}
+}

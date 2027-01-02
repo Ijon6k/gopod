@@ -1,8 +1,10 @@
 package templates
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -11,15 +13,37 @@ import (
 	"github.com/ijon6k/gopod/pkg/httputil"
 )
 
+// AuditRecorder persists template catalog audit events without coupling to internal/audit.
+type AuditRecorder interface {
+	Record(ctx context.Context, action, actor, target, category, ip, status string) error
+}
+
 // Handler exposes template catalog and normalization endpoints.
 type Handler struct {
 	store      *Store
 	middleware *auth.Middleware
 	socketPath func() string
+	audit      AuditRecorder
 }
 
 func NewHandler(store *Store, mw *auth.Middleware, socketPath func() string) *Handler {
 	return &Handler{store: store, middleware: mw, socketPath: socketPath}
+}
+
+// SetAuditRecorder attaches an optional audit recorder for template mutations.
+func (h *Handler) SetAuditRecorder(a AuditRecorder) {
+	h.audit = a
+}
+
+func (h *Handler) recordAudit(r *http.Request, action, target, status string) {
+	if h.audit == nil {
+		return
+	}
+	actor := "system"
+	if user, ok := auth.UserFromContext(r.Context()); ok && user != nil && user.Email != "" {
+		actor = user.Email
+	}
+	_ = h.audit.Record(r.Context(), action, actor, target, "templates", r.RemoteAddr, status)
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -27,9 +51,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/templates/{id}", h.middleware.RequireAuth(h.handleGet))
 	mux.HandleFunc("POST /api/templates/preview", h.middleware.RequireAuth(h.handlePreview))
 	mux.HandleFunc("POST /api/templates/import-url", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleImportURL))
+	mux.HandleFunc("POST /api/templates/restore-builtins", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleRestoreBuiltins))
 	mux.HandleFunc("POST /api/templates", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleSave))
 	mux.HandleFunc("PUT /api/templates/{id}", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleUpdate))
 	mux.HandleFunc("DELETE /api/templates/{id}", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleDelete))
+	mux.HandleFunc("DELETE /api/templates", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleDeleteBulk))
 }
 
 func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +65,15 @@ func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to list templates", http.StatusInternalServerError)
 		return
 	}
-	resp := map[string]any{"templates": items, "categories": append([]string{"All"}, Categories...)}
+	origins, err := h.store.ListOrigins(r.Context())
+	if err != nil {
+		origins = []string{}
+	}
+	resp := map[string]any{
+		"templates":  items,
+		"categories": append([]string{"All"}, Categories...),
+		"origins":    origins,
+	}
 	httputil.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -130,8 +164,9 @@ func (h *Handler) handleImportURL(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	items, sourceOrigin, err := FetchImportedURL(r.Context(), req.URL)
+	result, sourceOrigin, err := FetchImportedURLWithStats(r.Context(), req.URL)
 	if err != nil {
+		h.recordAudit(r, "template.import", strings.TrimSpace(req.URL), "failure")
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -142,6 +177,7 @@ func (h *Handler) handleImportURL(w http.ResponseWriter, r *http.Request) {
 	if origin == "" {
 		origin = "Imported"
 	}
+	items := result.Templates
 	for i := range items {
 		items[i].ID = ""
 		items[i].Source = "custom"
@@ -149,10 +185,18 @@ func (h *Handler) handleImportURL(w http.ResponseWriter, r *http.Request) {
 	}
 	saved, err := h.store.SaveBatch(r.Context(), items)
 	if err != nil {
+		h.recordAudit(r, "template.import", origin, "failure")
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	httputil.WriteJSON(w, http.StatusCreated, map[string]any{"templates": saved, "count": len(saved)})
+	h.recordAudit(r, "template.import", fmt.Sprintf("%s (%d imported, %d skipped, %d truncated)", origin, len(saved), result.Skipped, result.Truncated), "success")
+	httputil.WriteJSON(w, http.StatusCreated, map[string]any{
+		"templates": saved,
+		"count":     len(saved),
+		"skipped":   result.Skipped,
+		"truncated": result.Truncated,
+		"origin":    origin,
+	})
 }
 
 func (h *Handler) handleSave(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +215,7 @@ func (h *Handler) handleSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	h.recordAudit(r, "template.create", saved.Name, "success")
 	httputil.WriteJSON(w, http.StatusCreated, saved)
 }
 
@@ -208,6 +253,7 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	h.recordAudit(r, "template.update", saved.Name, "success")
 	httputil.WriteJSON(w, http.StatusOK, saved)
 }
 
@@ -238,7 +284,68 @@ func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	h.recordAudit(r, "template.delete", existing.Name, "success")
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (h *Handler) handleDeleteBulk(w http.ResponseWriter, r *http.Request) {
+	if h.rejectProjectScopedToken(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	source := strings.ToLower(strings.TrimSpace(q.Get("source")))
+	origin := strings.TrimSpace(q.Get("origin"))
+	if source == "builtin" {
+		if !h.isAdminRequest(r) {
+			http.Error(w, "Only administrators can clear built-in templates", http.StatusForbidden)
+			return
+		}
+		deleted, err := h.store.DeleteBySource(r.Context(), "builtin")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		h.recordAudit(r, "template.clear_builtins", fmt.Sprintf("%d removed", deleted), "success")
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "source": "builtin"})
+		return
+	}
+	if origin != "" {
+		hasBuiltins, err := h.store.OriginHasBuiltins(r.Context(), origin)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if hasBuiltins && !h.isAdminRequest(r) {
+			http.Error(w, "Only administrators can delete built-in template collections", http.StatusForbidden)
+			return
+		}
+		deleted, err := h.store.DeleteByOrigin(r.Context(), origin)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		h.recordAudit(r, "template.delete", fmt.Sprintf("origin:%s (%d removed)", origin, deleted), "success")
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "origin": origin})
+		return
+	}
+	http.Error(w, "specify source=builtin or origin=<name>", http.StatusBadRequest)
+}
+
+func (h *Handler) handleRestoreBuiltins(w http.ResponseWriter, r *http.Request) {
+	if h.rejectProjectScopedToken(w, r) {
+		return
+	}
+	if !h.isAdminRequest(r) {
+		http.Error(w, "Only administrators can restore built-in templates", http.StatusForbidden)
+		return
+	}
+	restored, err := h.store.RestoreBuiltins(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	h.recordAudit(r, "template.restore_builtins", fmt.Sprintf("%d restored", restored), "success")
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"restored": restored})
 }
 
 func decodeLimited(r *http.Request, dst any) error {

@@ -1,5 +1,52 @@
 [
   {
+    "id": "builtin-actual-budget",
+    "name": "Actual Budget",
+    "description": "Local-first personal finance and envelope budgeting app with encrypted multi-device sync, rules, schedules, and clean reports.",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "finance",
+      "budget",
+      "personal",
+      "sync"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  actual:\n    image: docker.io/actualbudget/actual-server:latest\n    restart: unless-stopped\n    ports:\n      - \"${ACTUAL_PORT:-5006}:5006\"\n    volumes:\n      - actual-data:/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"node -e \\\"fetch('http://127.0.0.1:5006').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\\\"\"]\n      interval: 30s\n      timeout: 10s\n      retries: 3\n\nvolumes:\n  actual-data:\n",
+    "env": [
+      {
+        "key": "ACTUAL_PORT",
+        "label": "Host port",
+        "description": "External port for the Actual Budget server.",
+        "default": "5006",
+        "placeholder": "5006",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Actual Budget requires HTTPS for SharedArrayBuffer in browsers. Attach a TLS domain in GOPOD Networking after deploying."
+  },
+  {
+    "id": "builtin-adguard-home",
+    "name": "AdGuard Home",
+    "category": "Networking",
+    "icon": "shield",
+    "iconUrl": "",
+    "tags": [
+      "dns",
+      "adblock",
+      "networking"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Network-wide DNS ad and tracker blocking.",
+    "compose": "services:\n  adguard-home:\n    image: docker.io/adguard/adguardhome:latest\n    restart: unless-stopped\n    ports:\n      - \"53:53/tcp\"\n      - \"53:53/udp\"\n      - \"3000:3000/tcp\"\n    volumes:\n      - adguard_work:/opt/adguardhome/work\n      - adguard_conf:/opt/adguardhome/conf\nvolumes:\n  adguard_work:\n  adguard_conf:\n",
+    "env": [],
+    "notes": "Port 53 requires the host port to be free and may need elevated privileges on rootless Podman."
+  },
+  {
     "id": "builtin-apprise",
     "name": "Apprise",
     "description": "Notification hub that passes a message on to more than a hundred services, like Telegram, Discord, Slack, ntfy and email. You save where things should go once, then any script or app can reach them all with a single web request. Source: https://github.com/caronc/apprise-api",
@@ -49,6 +96,36 @@
     "notes": "Fill in the admin password before you deploy, since the stack won't start without it. Open http:// your-host :8900 (or whichever port you picked) and log in as admin , with your admin password. Nothing works without a login, sending included. Pick New Configuration, give it a name like home , and list where your messages should go, one address to a line. Each service has its own format, and the Apprise URL Builder in the menu makes them for you. Then anything that can make a web request can use it, like curl -u admin: password -d \"body=Backup done\" http:// your-host :8900/notify/home . If you've put tags on your addresses, add tag=all or the name of a tag, or it won't send to them. So that your scripts don't all need the admin password, give a configuration its own login under Authentication. Everything's in the apprise-config volume, along with the logins for your services, so keep any backups of it private. To change the admin password, change it here and redeploy. Docs: appriseit.com/server"
   },
   {
+    "id": "builtin-bentopdf",
+    "name": "BentoPDF",
+    "description": "Privacy-first browser-based PDF toolkit for merging, splitting, compressing, converting, and editing PDFs without uploading files to external servers.",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "pdf",
+      "documents",
+      "privacy",
+      "tools"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  bentopdf:\n    image: ghcr.io/alam00000/bentopdf:latest\n    restart: unless-stopped\n    ports:\n      - \"${BENTOPDF_PORT:-8092}:8080\"\n",
+    "env": [
+      {
+        "key": "BENTOPDF_PORT",
+        "label": "Host port",
+        "description": "",
+        "default": "8092",
+        "placeholder": "8092",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Runs statelessly; all PDF processing occurs locally in your browser."
+  },
+  {
     "id": "builtin-beszel",
     "name": "Beszel",
     "description": "Server monitoring that's light and quick to set up. A small agent on each server sends back its CPU, memory, disks, network, temperatures and Docker containers, and you get history, charts and alerts. Source: https://github.com/henrygd/beszel",
@@ -77,6 +154,51 @@
       }
     ],
     "notes": "Open http:// your-host :8630 (or whichever port you picked) straight away, since whoever gets there first makes the admin account. This is only the hub, so it won't show anything until there's an agent on each server you want to watch, this one included. Click Add System, and it gives you a compose file or a command to run on that server, with the key already in it. Alerts can go to ntfy, Gotify, Discord and plenty more, under Settings -- Notifications. The links in them go to http://localhost:8090 until you add BESZEL_HUB_APP_URL to the stack's environment variables, set to the address you open it on. The history and settings are in the beszel-data volume. Docs: beszel.dev/guide/getting-started"
+  },
+  {
+    "id": "builtin-beszel-agent",
+    "name": "Beszel Agent",
+    "category": "Monitoring",
+    "icon": "chart",
+    "iconUrl": "",
+    "tags": [
+      "monitoring",
+      "beszel",
+      "metrics"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Host metrics agent for a Beszel hub using the container runtime socket.",
+    "compose": "services:\n  beszel-agent:\n    image: docker.io/henrygd/beszel-agent:latest\n    restart: unless-stopped\n    network_mode: host\n    environment:\n      DOCKER_HOST: unix:///run/podman/podman.sock\n      LISTEN: \"45876\"\n      KEY: \"{{KEY}}\"\n      TOKEN: \"{{TOKEN}}\"\n      HUB_URL: \"{{HUB_URL}}\"\n    volumes:\n      - /var/run/docker.sock:/run/podman/podman.sock:ro\n      - beszel_agent_data:/var/lib/beszel-agent\nvolumes:\n  beszel_agent_data:\n",
+    "env": [
+      {
+        "key": "KEY",
+        "label": "Hub public key",
+        "description": "SSH public key from the Beszel hub.",
+        "default": "",
+        "placeholder": "ssh-ed25519 ...",
+        "required": true,
+        "secret": false
+      },
+      {
+        "key": "TOKEN",
+        "label": "Agent token",
+        "description": "Agent token generated by the hub.",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "HUB_URL",
+        "label": "Hub URL",
+        "description": "Hub websocket endpoint.",
+        "default": "http://127.0.0.1:8090",
+        "placeholder": "",
+        "required": true,
+        "secret": false
+      }
+    ],
+    "notes": "The normalizer rewrites the runtime socket source to the active rootless Podman socket while preserving the container destination."
   },
   {
     "id": "builtin-changedetection",
@@ -321,6 +443,36 @@
     "notes": "Fill in the secret and database password before you deploy, since the stack won't start without them. Open http:// your-host :8560 (or whichever port you picked) straight away and make your workspace, as the first person there becomes its owner. It can take a few minutes to start if your disk is slow. Nobody can sign up after that, so add people under Settings -- Members. If you haven't set up email, use Copy link next to their invite and send it to them yourself. That link starts with the address you filled in. To send invites and password resets by email, add MAIL_DRIVER set to smtp to the stack's environment variables, along with MAIL_FROM_ADDRESS , SMTP_HOST , SMTP_PORT , SMTP_USERNAME and SMTP_PASSWORD . If it's port 465, you'll need SMTP_SECURE set to true as well. Some things need a paid licence, like templates, and they're greyed out without one. The draw.io editor loads from embed.diagrams.net. Once a day it sends its developers how many users, spaces and pages you've got. Add DOCMOST_TELEMETRY_OFF set to true the same way to stop that. Pages are in the docmost-db volume, and attachments are in docmost-storage . It works fine over plain http. Docs: docmost.com/docs"
   },
   {
+    "id": "builtin-dozzle",
+    "name": "Dozzle",
+    "description": "Real-time container log viewer with fast filtering, search, regex highlighting, and minimal resource usage.",
+    "category": "Monitoring",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "logs",
+      "monitoring",
+      "containers",
+      "observability"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  dozzle:\n    image: docker.io/amir20/dozzle:latest\n    restart: unless-stopped\n    ports:\n      - \"${DOZZLE_PORT:-8888}:8080\"\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock:ro\n",
+    "env": [
+      {
+        "key": "DOZZLE_PORT",
+        "label": "Host port",
+        "description": "",
+        "default": "8888",
+        "placeholder": "8888",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "GOPOD automatically rewrites /var/run/docker.sock to your rootless Podman socket during normalization. Protect Dozzle behind authentication."
+  },
+  {
     "id": "builtin-excalidraw",
     "name": "Excalidraw",
     "description": "Whiteboard for quick diagrams, wireframes and sketches, in a hand-drawn style. Has shapes, arrows that stick to things, text, images and libraries of ready-made parts, and exports to PNG, SVG or a file that you can open again. Source: https://github.com/excalidraw/excalidraw",
@@ -349,6 +501,36 @@
       }
     ],
     "notes": "Open http:// your-host :8490 (or whichever port you picked) and start drawing. There's no login, and nothing's kept on your server. Your drawing is saved in your browser, so it won't be there in another one, or if you clear your browsing data. Save anything you want to keep as a file, from the menu in the top left. Live collaboration and shareable links go through Excalidraw's own servers, not yours. They're encrypted, but over plain http you just get an error, so you'd need HTTPS for those. The page gets its fonts from Excalidraw's servers, and tells Simple Analytics each time it's opened. There's no setting to turn that off, but an ad blocker can. Docs: docs.excalidraw.com"
+  },
+  {
+    "id": "builtin-filebrowser",
+    "name": "FileBrowser",
+    "description": "Lightweight web-based file manager for uploading, editing, sharing, and organizing files inside a persistent volume.",
+    "category": "Productivity",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "files",
+      "storage",
+      "upload",
+      "sharing"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  filebrowser:\n    image: docker.io/filebrowser/filebrowser:latest\n    restart: unless-stopped\n    ports:\n      - \"${FILEBROWSER_PORT:-8089}:80\"\n    volumes:\n      - filebrowser-files:/srv\n      - filebrowser-db:/database\n      - filebrowser-config:/config\n\nvolumes:\n  filebrowser-files:\n  filebrowser-db:\n  filebrowser-config:\n",
+    "env": [
+      {
+        "key": "FILEBROWSER_PORT",
+        "label": "Host port",
+        "description": "",
+        "default": "8089",
+        "placeholder": "8089",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Check container logs on first start for the generated admin password."
   },
   {
     "id": "builtin-forgejo",
@@ -711,6 +893,33 @@
     "notes": "Fill in the encryption key before you deploy, since the stack won't start without it. Open http:// your-host :7575 (or whichever port you picked) and press Get started. Whoever gets there first makes the admin account, so do it straight away. After that you need a login to see anything, unless you make a board public, and new people can only join if you add or invite them under Manage -- Users. The setup helps you add your apps and makes a first board from them. When it asks for an app's address, use your host's IP or name and not localhost , which is the Homarr container itself. It can't see your other containers, so the setup says that Docker is unavailable and you add your apps by hand. That's on purpose, since anything that can use the Docker socket has full control of your host. It sends anonymous usage stats to homarr.dev, unless you turn that off on the first page of the setup, or later in the settings. The Assistant is on to begin with too, and what you ask it goes to homarr.dev as well, but you can switch it off or use your own provider. App icons load from jsDelivr. Your boards, users and settings are all in the homarr-data volume. If you back it up, keep the encryption key with it. Docs: homarr.dev/docs/getting-started"
   },
   {
+    "id": "builtin-home-assistant",
+    "name": "Home Assistant",
+    "category": "Other",
+    "icon": "house",
+    "iconUrl": "",
+    "tags": [
+      "home",
+      "automation",
+      "smarthome"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Local home automation platform for smart home devices and dashboards.",
+    "compose": "services:\n  home-assistant:\n    image: ghcr.io/home-assistant/home-assistant:stable\n    restart: unless-stopped\n    network_mode: host\n    environment:\n      TZ: \"{{TZ}}\"\n    volumes:\n      - homeassistant_config:/config\n      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro\nvolumes:\n  homeassistant_config:\n",
+    "env": [
+      {
+        "key": "TZ",
+        "label": "Timezone",
+        "description": "IANA timezone name.",
+        "default": "UTC",
+        "placeholder": "Europe/Amsterdam",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Host networking is used for device discovery. Review host D-Bus access before deploying."
+  },
+  {
     "id": "builtin-immich",
     "name": "Immich",
     "description": "Photo and video library that backs up your phone by itself, a lot like Google Photos: a timeline, albums, sharing, a map, faces, and search by what's in the picture. It has apps for Android and iOS, and the AI all runs on your own machine. Source: https://github.com/immich-app/immich",
@@ -806,6 +1015,53 @@
       }
     ],
     "notes": "Open http:// your-host :8086 (or whichever port you picked) and press Get Started to make your account, an organisation ( home will do) and your first bucket, which is where your readings go. Do that straight away, as until then anyone who opens the page could do it first. Nobody can sign up after that. Next it shows you a token that can do anything, and it only shows it once, so save it somewhere safe. Whatever sends in your readings, like Home Assistant or Telegraf, needs a token too, and you can make each one its own under Load Data -- API Tokens. It'll also ask for this address and the names of your organisation and bucket. If it's running in Docker on the same machine, use the machine's IP and not localhost . Your bucket keeps everything forever, unless you tell it to delete older readings under Load Data -- Buckets. Your data's in the influxdb-data volume, and influxdb-config is for a config file if you ever want one. It sends its makers some usage stats every 8 hours, like how many buckets you have, but not your readings. To stop that, add INFLUXDB_REPORTING_DISABLED to the stack's environment variables, set to true . Docs: docs.influxdata.com/influxdb/v2"
+  },
+  {
+    "id": "builtin-it-tools",
+    "name": "IT-Tools",
+    "description": "Collection of handy online tools for developers and sysadmins: encoders, hash generators, JWT decoders, regex testers, cron helpers, and formatters running entirely in your browser.",
+    "category": "Development",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "developer",
+      "utilities",
+      "tools",
+      "converters"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  it-tools:\n    image: ghcr.io/corentinth/it-tools:latest\n    restart: unless-stopped\n    ports:\n      - \"${IT_TOOLS_PORT:-8086}:80\"\n",
+    "env": [
+      {
+        "key": "IT_TOOLS_PORT",
+        "label": "Host port",
+        "description": "External port mapped to the web interface.",
+        "default": "8086",
+        "placeholder": "8086",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "No persistent storage required. Open the UI directly after deploying or attach a domain through GOPOD Networking."
+  },
+  {
+    "id": "builtin-jellyfin",
+    "name": "Jellyfin",
+    "category": "Media",
+    "icon": "play",
+    "iconUrl": "",
+    "tags": [
+      "media",
+      "streaming",
+      "video"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Open-source media server for movies, shows, music, and photos.",
+    "compose": "services:\n  jellyfin:\n    image: docker.io/jellyfin/jellyfin:latest\n    restart: unless-stopped\n    ports:\n      - \"8096:8096\"\n    volumes:\n      - jellyfin_config:/config\n      - jellyfin_cache:/cache\nvolumes:\n  jellyfin_config:\n  jellyfin_cache:\n",
+    "env": [],
+    "notes": "Add media libraries after first launch through the web setup wizard."
   },
   {
     "id": "builtin-joplin-server",
@@ -956,6 +1212,63 @@
       }
     ],
     "notes": "Fill in the secret and search key before you deploy, since the stack won't start without them. Open http:// your-host :3950 (or whichever port you picked) straight away and click Sign up, as the first account is the admin. After that, anyone who can open it can still sign up. To stop that, add KARAKEEP_CLOSE_SIGNUPS set to true to the stack's environment variables. You can add people yourself under Admin settings -- Users. If you give it an OpenAI key, then whatever you save gets sent to OpenAI to be tagged. To use Ollama instead, leave the key blank and add OLLAMA_BASE_URL the same way, like http://192.168.1.20:11434 , with the names of your models in INFERENCE_TEXT_MODEL and INFERENCE_IMAGE_MODEL . For anything else that works like OpenAI, it's OPENAI_BASE_URL and a key. It won't save pages from your own network unless their names or addresses are in KARAKEEP_LAN_HOSTS , like nas.local,192.168.1.20 . It comes with its own Chrome for reading pages and taking screenshots of them, so it needs about 1 GB of memory. Everything you save is in the karakeep-data volume, and karakeep-search is only the search index. It works fine over plain http, and the admin page checks GitHub for new versions. Docs: docs.karakeep.app/installation/docker"
+  },
+  {
+    "id": "builtin-kener",
+    "name": "Kener",
+    "description": "Modern self-hosted status page and uptime monitor with incidents, maintenance windows, latency graphs, and flexible alert triggers.",
+    "category": "Monitoring",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "status",
+      "uptime",
+      "monitoring",
+      "incidents"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  kener:\n    image: docker.io/rajnandan1/kener:latest\n    restart: unless-stopped\n    ports:\n      - \"${KENER_PORT:-3008}:3000\"\n    environment:\n      TZ: ${KENER_TZ:-UTC}\n      ORIGIN: ${KENER_ORIGIN:-http://localhost:3008}\n      KENER_SECRET_KEY: ${KENER_SECRET_KEY:?Set a secret key}\n    volumes:\n      - kener-data:/app/database\n      - kener-uploads:/app/uploads\n\nvolumes:\n  kener-data:\n  kener-uploads:\n",
+    "env": [
+      {
+        "key": "KENER_ORIGIN",
+        "label": "Public origin URL",
+        "description": "Full origin URL such as https://status.example.com.",
+        "default": "http://localhost:3008",
+        "placeholder": "https://status.example.com",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "KENER_SECRET_KEY",
+        "label": "Secret key",
+        "description": "Random secret for session signing (openssl rand -hex 32).",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "KENER_PORT",
+        "label": "Host port",
+        "description": "",
+        "default": "3008",
+        "placeholder": "3008",
+        "required": false,
+        "secret": false
+      },
+      {
+        "key": "KENER_TZ",
+        "label": "Timezone",
+        "description": "IANA timezone such as UTC or Asia/Jakarta.",
+        "default": "UTC",
+        "placeholder": "UTC",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "After deploying, set ORIGIN to your public HTTPS domain if you attach one via GOPOD Networking."
   },
   {
     "id": "builtin-libretranslate",
@@ -1166,6 +1479,36 @@
     "notes": "Open http:// your-host :5230 (or whichever port you picked) and make your account, which will be the admin. Sign-ups stay open after that, so to stop anyone else joining, tick Disallow user registration under Settings -- System and save. Notes are private unless you pick something else when you write them. Even the public ones need a login to read, until you tick Allow public access on that same page. Everything's in the memos-data volume, attachments included, and it works fine over plain http. If you set up email under Settings -- Notifications, add MEMOS_ADDRESS to the stack's environment variables too, or the emails won't have links in them. The Map page gets its map from OpenFreeMap, and place names from OpenStreetMap. Docs: usememos.com/docs"
   },
   {
+    "id": "builtin-metube",
+    "name": "MeTube",
+    "description": "Self-hosted web GUI for yt-dlp allowing you to download videos and audio playlists from hundreds of sites with live progress tracking.",
+    "category": "Media",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "media",
+      "video",
+      "downloader",
+      "yt-dlp"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  metube:\n    image: ghcr.io/alexta69/metube:latest\n    restart: unless-stopped\n    ports:\n      - \"${METUBE_PORT:-8087}:8081\"\n    environment:\n      DOWNLOAD_DIR: /downloads\n      AUDIO_DOWNLOAD_DIR: /downloads/audio\n    volumes:\n      - metube-downloads:/downloads\n\nvolumes:\n  metube-downloads:\n",
+    "env": [
+      {
+        "key": "METUBE_PORT",
+        "label": "Host port",
+        "description": "",
+        "default": "8087",
+        "placeholder": "8087",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Put MeTube behind GOPOD Basic Auth or a private network if you expose it publicly."
+  },
+  {
     "id": "builtin-miniflux",
     "name": "Miniflux",
     "description": "RSS reader that's all about the text. Fetches full articles, strips trackers, has filters, keyboard shortcuts and search, saves to apps like Wallabag and linkding, and works with phone apps that support Fever or Google Reader. Source: https://github.com/miniflux/v2",
@@ -1325,6 +1668,36 @@
     "notes": "Fill in the runner token before you deploy, since the stack won't start without it. Open http:// your-host :5678 (or whichever port you picked) and make your account, which will be the owner. There are no sign-ups after that, you invite people under Settings. Webhook links say localhost until you fill in the address, so do that if other apps need to reach your workflows. It's also what services like Google send you back to when you connect them, and most of those want a proper domain with HTTPS. If you've got that, add N8N_SECURE_COOKIE to the stack's environment variables, set to true , and N8N_PROXY_HOPS , set to 1 . Your workflows and saved logins are all in the n8n-data volume, along with the key that unlocks them, so back that up. Code steps can use JavaScript or Python, and run in a container of their own. Always update the two containers together, as they need to be on the same version. It's free to use for yourself or inside your own company, but you can't sell it on as a service. Docs: docs.n8n.io/hosting"
   },
   {
+    "id": "builtin-navidrome",
+    "name": "Navidrome",
+    "description": "Fast, modern self-hosted music server and streamer compatible with Subsonic/Airsonic clients across desktop and mobile.",
+    "category": "Media",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "music",
+      "audio",
+      "streaming",
+      "media"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  navidrome:\n    image: docker.io/deluan/navidrome:latest\n    restart: unless-stopped\n    ports:\n      - \"${NAVIDROME_PORT:-4533}:4533\"\n    environment:\n      ND_SCANSCHEDULE: 1h\n      ND_LOGLEVEL: info\n    volumes:\n      - navidrome-data:/data\n      - navidrome-music:/music:ro\n\nvolumes:\n  navidrome-data:\n  navidrome-music:\n",
+    "env": [
+      {
+        "key": "NAVIDROME_PORT",
+        "label": "Host port",
+        "description": "",
+        "default": "4533",
+        "placeholder": "4533",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Upload or bind-mount your audio library into the navidrome-music volume and create the admin account on first visit."
+  },
+  {
     "id": "builtin-nextcloud",
     "name": "Nextcloud",
     "description": "File sync and sharing that you run yourself, with apps for your computer and phone. You can add a calendar, contacts, notes, tasks, chat and lots more from its app store. It comes with MariaDB, a cache and a container for the background jobs. Source: https://github.com/nextcloud/server",
@@ -1372,6 +1745,23 @@
       }
     ],
     "notes": "Fill in the database password before you deploy, since the stack won't start without it. Open http:// your-host :8810 (or whichever port you picked) straight away, as whoever gets there first makes the admin account. Pick a username and password, leave the database part how it is, and click Install. That takes up to a minute, then it offers you a few extras like Calendar and Contacts, which you can skip. Nobody can sign up themselves, so you add other people under Accounts. It only answers on the address that you set it up on. To move it to your own domain later, put it behind a proxy with HTTPS, then add NEXTCLOUD_DOMAIN to the stack's environment variables, with just the name in it, like cloud.example.com . After that the old address sends you to the new one. The proxy has to be on a private address for Nextcloud to trust it, which it will be at home. The admin page lists some warnings to start with. The ones about HTTPS are for when you've got it on a domain, and the rest are optional. Your files, settings and any apps you add are in the nextcloud-data volume, and nextcloud-db has the accounts, shares and calendars, so back up both. Nextcloud can only go up one major version at a time, so update it at least a couple of times a year. Docs: docs.nextcloud.com/server/latest/user_manual/en"
+  },
+  {
+    "id": "builtin-nginx-proxy-manager",
+    "name": "Nginx Proxy Manager",
+    "category": "Networking",
+    "icon": "globe",
+    "iconUrl": "",
+    "tags": [
+      "proxy",
+      "reverse-proxy",
+      "tls"
+    ],
+    "origin": "GOPOD Catalog",
+    "description": "Web interface for managing Nginx reverse proxy hosts and TLS certificates.",
+    "compose": "services:\n  nginx-proxy-manager:\n    image: docker.io/jc21/nginx-proxy-manager:latest\n    restart: unless-stopped\n    ports:\n      - \"80:80\"\n      - \"443:443\"\n      - \"81:81\"\n    volumes:\n      - npm_data:/data\n      - npm_letsencrypt:/etc/letsencrypt\nvolumes:\n  npm_data:\n  npm_letsencrypt:\n",
+    "env": [],
+    "notes": "Ports 80 and 443 may conflict with the built-in ingress proxy; change host ports if needed."
   },
   {
     "id": "builtin-nocodb",
@@ -1919,6 +2309,54 @@
     "notes": "Fill in the password before you deploy, since the stack won't start without it. Open http:// your-host :8384 (or whichever port you picked) and log in with your username (it's admin if you left that blank) and password. They're only read on the first start, so change them under Actions -- Settings -- GUI after that. You'll need Syncthing on your other devices too. Add this one there with its ID, from Actions -- Show ID, then say yes when it asks about them here. They won't find it on your own network by themselves, so open its Advanced tab on each of them and put tcp:// your-server :22000 in the addresses box (or whichever sync port you picked). Without that it still works, but usually through a public relay, which is a lot slower. When you add a folder, start its path with ~/ , like ~/Photos . That's the syncthing-data volume, which has your files, settings and this device's ID in it, and Syncthing can't save anywhere else. It uses Syncthing's own servers to find your devices, and sends crash reports to its developers. You can turn those off with crashReportingEnabled under Actions -- Advanced -- Options. It asks before it sends any usage stats. Docs: docs.syncthing.net"
   },
   {
+    "id": "builtin-umami",
+    "name": "Umami",
+    "description": "Privacy-focused web analytics alternative without cookies or cross-site tracking. Lightweight dashboard backed by PostgreSQL.",
+    "category": "Monitoring",
+    "icon": "cube",
+    "iconUrl": "",
+    "tags": [
+      "analytics",
+      "privacy",
+      "metrics",
+      "web"
+    ],
+    "version": "1.0.0",
+    "source": "builtin",
+    "origin": "GOPOD Catalog",
+    "compose": "services:\n  umami:\n    image: ghcr.io/umami-software/umami:postgresql-latest\n    restart: unless-stopped\n    ports:\n      - \"${UMAMI_PORT:-3009}:3000\"\n    environment:\n      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD:?Set a database password}@db:5432/umami\n      DATABASE_TYPE: postgresql\n      APP_SECRET: ${UMAMI_APP_SECRET:?Set an app secret}\n    depends_on:\n      db:\n        condition: service_healthy\n\n  db:\n    image: docker.io/library/postgres:16-alpine\n    restart: unless-stopped\n    environment:\n      POSTGRES_DB: umami\n      POSTGRES_USER: umami\n      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD:?Set a database password}\n    volumes:\n      - umami-db:/var/lib/postgresql/data\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U umami -d umami\"]\n      interval: 10s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  umami-db:\n",
+    "env": [
+      {
+        "key": "UMAMI_DB_PASSWORD",
+        "label": "Database password",
+        "description": "Password for the bundled PostgreSQL instance.",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "UMAMI_APP_SECRET",
+        "label": "App secret",
+        "description": "Random string used to sign tokens (openssl rand -hex 32).",
+        "default": "",
+        "placeholder": "",
+        "required": true,
+        "secret": true
+      },
+      {
+        "key": "UMAMI_PORT",
+        "label": "Host port",
+        "description": "",
+        "default": "3009",
+        "placeholder": "3009",
+        "required": false,
+        "secret": false
+      }
+    ],
+    "notes": "Default first login is admin / umami. Change the password immediately after signing in."
+  },
+  {
     "id": "builtin-uptime-kuma",
     "name": "Uptime Kuma",
     "description": "Uptime monitor that checks your websites, servers, ports, DNS records, databases and more, tells you when one goes down through any of 90-odd services, and makes public status pages. Source: https://github.com/louislam/uptime-kuma",
@@ -1984,126 +2422,51 @@
     "notes": "Create the first account, then set SIGNUPS_ALLOWED to false."
   },
   {
-    "id": "builtin-adguard-home",
-    "name": "AdGuard Home",
-    "category": "Networking",
-    "icon": "shield",
+    "id": "builtin-vikunja",
+    "name": "Vikunja",
+    "description": "Open-source task and project manager with lists, Kanban boards, Gantt views, reminders, CalDAV sync, and team sharing.",
+    "category": "Productivity",
+    "icon": "cube",
     "iconUrl": "",
     "tags": [
-      "dns",
-      "adblock",
-      "networking"
+      "tasks",
+      "kanban",
+      "todo",
+      "project"
     ],
+    "version": "1.0.0",
+    "source": "builtin",
     "origin": "GOPOD Catalog",
-    "description": "Network-wide DNS ad and tracker blocking.",
-    "compose": "services:\n  adguard-home:\n    image: docker.io/adguard/adguardhome:latest\n    restart: unless-stopped\n    ports:\n      - \"53:53/tcp\"\n      - \"53:53/udp\"\n      - \"3000:3000/tcp\"\n    volumes:\n      - adguard_work:/opt/adguardhome/work\n      - adguard_conf:/opt/adguardhome/conf\nvolumes:\n  adguard_work:\n  adguard_conf:\n",
-    "env": [],
-    "notes": "Port 53 requires the host port to be free and may need elevated privileges on rootless Podman."
-  },
-  {
-    "id": "builtin-jellyfin",
-    "name": "Jellyfin",
-    "category": "Media",
-    "icon": "play",
-    "iconUrl": "",
-    "tags": [
-      "media",
-      "streaming",
-      "video"
-    ],
-    "origin": "GOPOD Catalog",
-    "description": "Open-source media server for movies, shows, music, and photos.",
-    "compose": "services:\n  jellyfin:\n    image: docker.io/jellyfin/jellyfin:latest\n    restart: unless-stopped\n    ports:\n      - \"8096:8096\"\n    volumes:\n      - jellyfin_config:/config\n      - jellyfin_cache:/cache\nvolumes:\n  jellyfin_config:\n  jellyfin_cache:\n",
-    "env": [],
-    "notes": "Add media libraries after first launch through the web setup wizard."
-  },
-  {
-    "id": "builtin-home-assistant",
-    "name": "Home Assistant",
-    "category": "Other",
-    "icon": "house",
-    "iconUrl": "",
-    "tags": [
-      "home",
-      "automation",
-      "smarthome"
-    ],
-    "origin": "GOPOD Catalog",
-    "description": "Local home automation platform for smart home devices and dashboards.",
-    "compose": "services:\n  home-assistant:\n    image: ghcr.io/home-assistant/home-assistant:stable\n    restart: unless-stopped\n    network_mode: host\n    environment:\n      TZ: \"{{TZ}}\"\n    volumes:\n      - homeassistant_config:/config\n      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro\nvolumes:\n  homeassistant_config:\n",
+    "compose": "services:\n  vikunja:\n    image: docker.io/vikunja/vikunja:latest\n    restart: unless-stopped\n    ports:\n      - \"${VIKUNJA_PORT:-3456}:3456\"\n    environment:\n      VIKUNJA_SERVICE_PUBLICURL: ${VIKUNJA_PUBLIC_URL:-http://localhost:3456}\n      VIKUNJA_DATABASE_TYPE: sqlite\n      VIKUNJA_DATABASE_PATH: /app/vikunja/files/vikunja.db\n      VIKUNJA_SERVICE_JWTSECRET: ${VIKUNJA_JWT_SECRET:?Set a JWT secret}\n    volumes:\n      - vikunja-files:/app/vikunja/files\n\nvolumes:\n  vikunja-files:\n",
     "env": [
       {
-        "key": "TZ",
-        "label": "Timezone",
-        "description": "IANA timezone name.",
-        "default": "UTC",
-        "placeholder": "Europe/Amsterdam",
+        "key": "VIKUNJA_PUBLIC_URL",
+        "label": "Public URL",
+        "description": "Full URL used for invite links and API redirects.",
+        "default": "http://localhost:3456",
+        "placeholder": "https://tasks.example.com",
         "required": false,
-        "secret": false
-      }
-    ],
-    "notes": "Host networking is used for device discovery. Review host D-Bus access before deploying."
-  },
-  {
-    "id": "builtin-nginx-proxy-manager",
-    "name": "Nginx Proxy Manager",
-    "category": "Networking",
-    "icon": "globe",
-    "iconUrl": "",
-    "tags": [
-      "proxy",
-      "reverse-proxy",
-      "tls"
-    ],
-    "origin": "GOPOD Catalog",
-    "description": "Web interface for managing Nginx reverse proxy hosts and TLS certificates.",
-    "compose": "services:\n  nginx-proxy-manager:\n    image: docker.io/jc21/nginx-proxy-manager:latest\n    restart: unless-stopped\n    ports:\n      - \"80:80\"\n      - \"443:443\"\n      - \"81:81\"\n    volumes:\n      - npm_data:/data\n      - npm_letsencrypt:/etc/letsencrypt\nvolumes:\n  npm_data:\n  npm_letsencrypt:\n",
-    "env": [],
-    "notes": "Ports 80 and 443 may conflict with the built-in ingress proxy; change host ports if needed."
-  },
-  {
-    "id": "builtin-beszel-agent",
-    "name": "Beszel Agent",
-    "category": "Monitoring",
-    "icon": "chart",
-    "iconUrl": "",
-    "tags": [
-      "monitoring",
-      "beszel",
-      "metrics"
-    ],
-    "origin": "GOPOD Catalog",
-    "description": "Host metrics agent for a Beszel hub using the container runtime socket.",
-    "compose": "services:\n  beszel-agent:\n    image: docker.io/henrygd/beszel-agent:latest\n    restart: unless-stopped\n    network_mode: host\n    environment:\n      DOCKER_HOST: unix:///run/podman/podman.sock\n      LISTEN: \"45876\"\n      KEY: \"{{KEY}}\"\n      TOKEN: \"{{TOKEN}}\"\n      HUB_URL: \"{{HUB_URL}}\"\n    volumes:\n      - /var/run/docker.sock:/run/podman/podman.sock:ro\n      - beszel_agent_data:/var/lib/beszel-agent\nvolumes:\n  beszel_agent_data:\n",
-    "env": [
-      {
-        "key": "KEY",
-        "label": "Hub public key",
-        "description": "SSH public key from the Beszel hub.",
-        "default": "",
-        "placeholder": "ssh-ed25519 ...",
-        "required": true,
         "secret": false
       },
       {
-        "key": "TOKEN",
-        "label": "Agent token",
-        "description": "Agent token generated by the hub.",
+        "key": "VIKUNJA_JWT_SECRET",
+        "label": "JWT secret",
+        "description": "Random secret used to sign auth tokens (openssl rand -hex 32).",
         "default": "",
         "placeholder": "",
         "required": true,
         "secret": true
       },
       {
-        "key": "HUB_URL",
-        "label": "Hub URL",
-        "description": "Hub websocket endpoint.",
-        "default": "http://127.0.0.1:8090",
-        "placeholder": "",
-        "required": true,
+        "key": "VIKUNJA_PORT",
+        "label": "Host port",
+        "description": "",
+        "default": "3456",
+        "placeholder": "3456",
+        "required": false,
         "secret": false
       }
     ],
-    "notes": "The normalizer rewrites the runtime socket source to the active rootless Podman socket while preserving the container destination."
+    "notes": "Uses embedded SQLite stored in vikunja-files so you can back up everything from one volume."
   }
 ]

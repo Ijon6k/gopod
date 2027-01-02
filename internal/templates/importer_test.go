@@ -59,12 +59,12 @@ func TestFetchImportedURLWithClient(t *testing.T) {
 			Request:    r,
 		}, nil
 	})}
-	items, origin, err := fetchImportedURLWithClient(context.Background(), "https://templates.example.com/catalog.json", client)
+	res, origin, err := fetchImportedURLWithClient(context.Background(), "https://templates.example.com/catalog.json", client)
 	if err != nil {
 		t.Fatalf("fetch failed: %v", err)
 	}
-	if len(items) != 1 || items[0].Name != "Demo" || origin != "templates.example.com" {
-		t.Fatalf("unexpected result: items=%+v origin=%q", items, origin)
+	if len(res.Templates) != 1 || res.Templates[0].Name != "Demo" || origin != "templates.example.com" {
+		t.Fatalf("unexpected result: items=%+v origin=%q", res.Templates, origin)
 	}
 }
 
@@ -120,17 +120,62 @@ func TestBlockedImportIPBlocksCGNATAndReservedRanges(t *testing.T) {
 	}
 }
 
-func TestParseImportedJSONEnforcesTemplateCountLimit(t *testing.T) {
+func TestParseImportedJSONTruncatesOverLimit(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("[")
-	for i := 0; i <= maxImportTemplates; i++ {
+	for i := 0; i <= maxImportTemplates+2; i++ {
 		if i > 0 {
 			b.WriteString(",")
 		}
 		b.WriteString(`{"name":"App","compose":"services: {}"}`)
 	}
 	b.WriteString("]")
-	if _, err := ParseImportedJSON([]byte(b.String()), "example.com"); err == nil {
-		t.Fatal("expected import over max template limit to fail")
+	res, err := ParseImportedJSONWithStats([]byte(b.String()), "example.com")
+	if err != nil {
+		t.Fatalf("expected graceful truncation, got %v", err)
+	}
+	if len(res.Templates) != maxImportTemplates || res.Truncated != 3 {
+		t.Fatalf("unexpected stats: len=%d truncated=%d skipped=%d", len(res.Templates), res.Truncated, res.Skipped)
+	}
+}
+
+func TestParseImportedJSONSupportsPortainerV2V3(t *testing.T) {
+	data := []byte(`{
+		"version": "2",
+		"templates": [
+			{
+				"type": 1,
+				"title": "Whoami Demo",
+				"description": "Tiny HTTP echo server",
+				"image": "docker.io/traefik/whoami:latest",
+				"categories": ["Networking"],
+				"logo": "https://cdn.example.com/whoami.png",
+				"ports": ["8088:80/tcp"],
+				"volumes": [{"container": "/data"}],
+				"env": [{"name": "WHOAMI_NAME", "label": "Server name", "default": "gopod"}],
+				"restart_policy": "always"
+			},
+			{
+				"type": 3,
+				"title": "External Repo Stack",
+				"repository": {"url": "https://github.com/example/stack"}
+			}
+		]
+	}`)
+	res, err := ParseImportedJSONWithStats(data, "portainer.example.com")
+	if err != nil {
+		t.Fatalf("portainer parse failed: %v", err)
+	}
+	if len(res.Templates) != 1 || res.Skipped != 1 {
+		t.Fatalf("expected 1 imported and 1 skipped, got %d imported / %d skipped", len(res.Templates), res.Skipped)
+	}
+	got := res.Templates[0]
+	if got.Name != "Whoami Demo" || got.Category != "Networking" || got.IconURL != "https://cdn.example.com/whoami.png" {
+		t.Fatalf("unexpected metadata: %+v", got)
+	}
+	for _, want := range []string{`image: "docker.io/traefik/whoami:latest"`, `restart: "always"`, `"8088:80/tcp"`, `"whoami-demo-data:/data"`, `WHOAMI_NAME: "${WHOAMI_NAME:-gopod}"`, "whoami-demo-data:"} {
+		if !strings.Contains(got.Compose, want) {
+			t.Fatalf("synthesized compose missing %q:\n%s", want, got.Compose)
+		}
 	}
 }

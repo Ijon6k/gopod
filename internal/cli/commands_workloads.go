@@ -126,6 +126,11 @@ const usageServices = `Usage: gopod services <subcommand> [args] [flags]
   validate [file] [--service id] [--type auto|compose|quadlet|kubernetes]
   diagnose <serviceId>                    Runtime, network, and deployment diagnosis
   exec <serviceId> [--container c] [--timeout N] -- <command...>
+  schedules list <serviceId>              List scheduled cron jobs
+  schedules create <serviceId> --name n --cron expr [--container c] [--timeout N] -- <command...>
+  schedules update <serviceId> --schedule id [--name n] [--cron expr] [--enabled|--disabled] [-- <command...>]
+  schedules delete <serviceId> --schedule id
+  schedules run <serviceId> --schedule id
 
 Create/update source flags:
   --source-type t --image img --git-repo url --branch b --github-app id
@@ -154,9 +159,9 @@ func runServices(e *env, args []string) error {
 	var githubApp, githubOwner, githubRepo, composePath, composeFile, composeYaml, quadletFile, quadletConfig string
 	var dockerfilePath, gitCredential, sshKey, buildType, buildPath, publishDir string
 	var installCmd, buildCmd, startCmd, command, entrypoint string
-	var validateFile, container string
+	var validateFile, container, cronExpr, scheduleID string
 	var port, hostPort, timeout int
-	var volumes, spaOutput, autoDeploy, noEnv bool
+	var volumes, spaOutput, autoDeploy, noEnv, schedEnabled, schedDisabled bool
 	var fs *flag.FlagSet
 	pos, err := subFlags("services", head, func(f *flag.FlagSet) {
 		fs = f
@@ -201,6 +206,10 @@ func runServices(e *env, args []string) error {
 		f.BoolVar(&spaOutput, "spa-output", false, "treat static output as SPA")
 		f.BoolVar(&autoDeploy, "auto-deploy", false, "enable auto deploy on webhook")
 		f.BoolVar(&noEnv, "no-env", false, "do not copy environment variables when cloning")
+		f.StringVar(&cronExpr, "cron", "", "5-field cron expression for scheduled jobs")
+		f.StringVar(&scheduleID, "schedule", "", "schedule ID for update/delete/run")
+		f.BoolVar(&schedEnabled, "enabled", false, "enable schedule")
+		f.BoolVar(&schedDisabled, "disabled", false, "disable schedule")
 	})
 	if err != nil {
 		return err
@@ -328,6 +337,37 @@ func runServices(e *env, args []string) error {
 			a["targetProjectId"] = project
 		}
 		return e.action("services_clone", a)
+	case "schedules":
+		if len(rest) < 2 {
+			return errors.New("usage: gopod services schedules <list|create|update|delete|run> <serviceId> [flags] [-- command...]")
+		}
+		subVerb := strings.ToLower(strings.TrimSpace(rest[0]))
+		sid := rest[1]
+		a := map[string]any{"action": subVerb, "serviceId": sid}
+		if scheduleID != "" {
+			a["scheduleId"] = scheduleID
+		}
+		if name != "" {
+			a["name"] = name
+		}
+		if cronExpr != "" {
+			a["cron"] = cronExpr
+		}
+		if container != "" {
+			a["containerName"] = container
+		}
+		if set["timeout"] {
+			a["timeoutSec"] = timeout
+		}
+		if len(execTail) > 0 {
+			a["argv"] = execTail
+		}
+		if schedEnabled {
+			a["enabled"] = true
+		} else if schedDisabled {
+			a["enabled"] = false
+		}
+		return e.action("services_schedules", a)
 	case "deploy", "start", "stop", "restart", "cancel", "rollback":
 		if err := need(); err != nil {
 			return err

@@ -33,6 +33,7 @@ import (
 	"github.com/ijon6k/gopod/internal/podman"
 	"github.com/ijon6k/gopod/internal/projects"
 	"github.com/ijon6k/gopod/internal/runtime"
+	"github.com/ijon6k/gopod/internal/schedules"
 	"github.com/ijon6k/gopod/internal/services"
 	"github.com/ijon6k/gopod/internal/storage"
 	"github.com/ijon6k/gopod/internal/templates"
@@ -63,11 +64,15 @@ type Server struct {
 	http.Handler
 	cancel      context.CancelFunc
 	startupDone chan struct{}
+	stopSched   func()
 }
 
 // Close cancels server-owned background tasks and waits for startup reconcile.
 func (s *Server) Close() error {
 	s.cancel()
+	if s.stopSched != nil {
+		s.stopSched()
+	}
 	<-s.startupDone
 	return nil
 }
@@ -391,6 +396,21 @@ func NewServer(cfg Config) (*Server, error) {
 	auth.RegisterAdminRoutes(mux, authMiddleware, accessChecker)
 	projectHandler.RegisterRoutes(mux)
 	serviceHandler.RegisterRoutes(mux)
+	schedulesStore := schedules.NewStore(sqlDB)
+	schedulesService := schedules.NewService(schedulesStore, runtimeService, func(rCtx context.Context, serviceID string) (string, error) {
+		svc, err := serviceRepo.Get(rCtx, serviceID)
+		if err != nil || svc == nil {
+			return "", schedules.ErrNotFound
+		}
+		return svc.ProjectID, nil
+	})
+	schedulesService.SetAuditRecorder(auditService)
+	schedulesService.SetNotifier(notifService)
+	if err := schedulesService.Start(ctx); err != nil {
+		log.Printf("[WARN] Failed to start service scheduler: %v", err)
+	}
+	server.stopSched = schedulesService.Stop
+	schedules.NewHandler(schedulesService, authMiddleware).RegisterRoutes(mux)
 	runtimeHandler.RegisterRoutes(mux)
 	dnsRepo := dns.NewSQLiteRepository(sqlDB)
 	dnsService := dns.NewService(dnsRepo)
@@ -418,6 +438,7 @@ func NewServer(cfg Config) (*Server, error) {
 	actionRegistry := actions.NewRegistry(actions.Deps{
 		Projects:         projectService,
 		Services:         workloadService,
+		Schedules:        schedulesService,
 		Ingress:          ingressService,
 		Runtime:          runtimeService,
 		Storage:          storageService,

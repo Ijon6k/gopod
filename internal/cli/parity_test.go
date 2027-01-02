@@ -439,4 +439,10 @@ func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
 	if code != cli.ExitOK || action != "runtime_action" || payload["kind"] != "network" || payload["action"] != "connect" || payload["id"] != "app-net" || payload["container"] != "api-1" {
 		t.Fatalf("runtime network connect code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"invite", "create", "dev@example.com", "--role", "member", "--hours", "48"}, &payload, &action)
+	if code != cli.ExitOK || action != "auth_invitations_manage" || payload["action"] != "create" || payload["email"] != "dev@example.com" || payload["role"] != "member" || payload["expiresInHours"] != float64(48) {
+		t.Fatalf("invite create code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
 }

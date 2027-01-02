@@ -285,6 +285,47 @@ func runMFA(e *env, args []string) error {
 	}
 }
 
+const usageInvite = `Usage: gopod invite <list|create|revoke> [args] [flags]
+
+  list                                           List pending, accepted, and expired invitations
+  create <email> [--role member|admin] [--hours N]  Create a single-use invitation link (default 72h)
+  revoke <invitationId>                          Revoke a pending invitation
+`
+
+func runInvite(e *env, args []string) error {
+	var role string
+	var hours int
+	pos, err := subFlags("invite", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&role, "role", "member", "role assigned on acceptance: member or admin")
+		fs.IntVar(&hours, "hours", 72, "link validity in hours (1-168)")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	switch verb {
+	case "list", "":
+		return e.action("auth_invitations_manage", map[string]any{"action": "list"})
+	case "create":
+		if err := requireArgs(rest, 1, "gopod invite create <email> [--role member|admin] [--hours N]"); err != nil {
+			return err
+		}
+		return e.action("auth_invitations_manage", map[string]any{
+			"action":         "create",
+			"email":          rest[0],
+			"role":           role,
+			"expiresInHours": hours,
+		})
+	case "revoke", "delete":
+		if err := requireArgs(rest, 1, "gopod invite revoke <invitationId>"); err != nil {
+			return err
+		}
+		return e.action("auth_invitations_manage", map[string]any{"action": "revoke", "id": rest[0]})
+	default:
+		return fmt.Errorf("unknown invite subcommand %q", verb)
+	}
+}
+
 const usageRepo = `Usage: gopod repo <apps|repos|branches|compose|tree|file> [args] [flags]
 
   apps                                   List configured GitHub Apps

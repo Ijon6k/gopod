@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Service, ServiceSecretMount, EnvVar } from '$lib/types';
-	import { Input, Select, Radio, CodeEditor, CopyButton } from '$lib/components/ui';
+	import { Input, Select, Radio, CopyButton } from '$lib/components/ui';
+	import CodeEditor from '$lib/components/ui/CodeEditor.svelte';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
 	import { errorToastOptions } from '$lib/utils/toast';

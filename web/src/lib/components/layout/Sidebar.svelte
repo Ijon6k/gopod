@@ -89,8 +89,10 @@
 				title="GOPOD Dashboard"
 			>
 				<img
-					src="/logo.png"
+					src="/logo-96.webp"
 					alt=""
+					width="28"
+					height="28"
 					draggable="false"
 					class="h-7 w-7 shrink-0 rounded-md select-none"
 				/>
@@ -115,8 +117,10 @@
 				aria-label="Expand sidebar"
 			>
 				<img
-					src="/logo.png"
+					src="/logo-96.webp"
 					alt=""
+					width="28"
+					height="28"
 					draggable="false"
 					class="h-7 w-7 shrink-0 rounded-md select-none"
 				/>

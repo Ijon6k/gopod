@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Service } from '$lib/types';
-	import { Button, CodeEditor } from '$lib/components/ui';
+	import { Button } from '$lib/components/ui';
+	import CodeEditor from '$lib/components/ui/CodeEditor.svelte';
 	import { FileCode, ShieldCheck, SpinnerGap, Check, WarningCircle } from 'phosphor-svelte';
 
 	interface Props {

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { TimeSeriesPoint } from '$lib/types';
-	import { AreaChart } from '$lib/components/ui';
+	import AreaChart from '$lib/components/ui/AreaChart.svelte';
 	import { formatMemory, formatRateBps } from '$lib/utils/format';
 	import { server } from '$lib/data';
 

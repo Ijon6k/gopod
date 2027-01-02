@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Button, Modal, CodeEditor } from '$lib/components/ui';
+	import { Button, Modal } from '$lib/components/ui';
+	import CodeEditor from '$lib/components/ui/CodeEditor.svelte';
 	import type { QuadletUnit } from '$lib/types';
 
 	interface Props {

@@ -800,6 +800,19 @@ func (s *WorkloadService) ListDeployments(ctx context.Context, serviceID string)
 	return s.repo.ListDeployments(ctx, serviceID)
 }
 
+// ListAllDeployments returns recent deployment runs across all services.
+func (s *WorkloadService) ListAllDeployments(ctx context.Context, limit int) ([]Deployment, error) {
+	if s.repo == nil {
+		return []Deployment{}, nil
+	}
+	if lister, ok := s.repo.(interface {
+		ListAllDeployments(context.Context, int) ([]Deployment, error)
+	}); ok {
+		return lister.ListAllDeployments(ctx, limit)
+	}
+	return []Deployment{}, nil
+}
+
 // DeleteDeployment deletes a completed/failed deployment record from persistence.
 func (s *WorkloadService) DeleteDeployment(ctx context.Context, id string) error {
 	if s.repo == nil {

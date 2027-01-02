@@ -379,6 +379,24 @@ func (r *SQLiteRepository) ListDeployments(ctx context.Context, serviceID string
 	return scanDeployments(rows)
 }
 
+func (r *SQLiteRepository) ListAllDeployments(ctx context.Context, limit int) ([]Deployment, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	rows, err := r.db.QueryContext(ctx,
+		"SELECT "+deploymentSelectCols+" FROM deployments ORDER BY started_at DESC LIMIT ?",
+		limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanDeployments(rows)
+}
+
 // NextDeploymentNumber returns the highest deployment number of a service
 // plus one. It is the only correct source for sequence logic: the UI-facing
 // ListDeployments stays capped at 50 rows, which would freeze numbering at 51.

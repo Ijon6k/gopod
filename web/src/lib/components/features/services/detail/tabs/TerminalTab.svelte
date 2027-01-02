@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Service, Workload } from '$lib/types';
-	import { TerminalView } from '$lib/components/ui';
+	import TerminalView from '$lib/components/ui/TerminalView.svelte';
 	import { dataStore } from '$lib/data';
 	import { parseComposeWorkloads } from '$lib/parsers/compose';
 

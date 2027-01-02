@@ -208,6 +208,37 @@ func (h *Handler) handleStreamDeploymentLogs(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+func (h *Handler) handleListAllDeployments(w http.ResponseWriter, r *http.Request) {
+	limit := 100
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+	deployments, err := h.service.ListAllDeployments(r.Context(), limit)
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if h.middleware != nil {
+		restrictedProj, allowedProj := h.middleware.AllowedProjectSet(r)
+		if restrictedProj {
+			filtered := make([]Deployment, 0, len(deployments))
+			for _, dep := range deployments {
+				if allowedProj[dep.ProjectID] && h.middleware.CanAccessService(r, dep.ProjectID, dep.ServiceID) {
+					filtered = append(filtered, redactDeploymentSnapshot(dep))
+				}
+			}
+			httputil.WriteJSON(w, http.StatusOK, filtered)
+			return
+		}
+	}
+	for i := range deployments {
+		deployments[i] = redactDeploymentSnapshot(deployments[i])
+	}
+	httputil.WriteJSON(w, http.StatusOK, deployments)
+}
+
 func (h *Handler) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, ok := h.ensureServiceAccess(w, r, id); !ok {

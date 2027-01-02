@@ -11,6 +11,7 @@ export class RuntimeDomainStore {
 	quadlets = $state<QuadletUnit[]>([]);
 	/** True while the first fetchRuntimeData of the session is in flight. */
 	loading = $state(false);
+	private inFlightFetch: Promise<void> | null = null;
 
 	/** True only until the first successful batch arrives; used for skeletons. */
 	get hasLoadedOnce() {
@@ -165,6 +166,16 @@ export class RuntimeDomainStore {
 	}
 
 	async fetchRuntimeData() {
+		if (this.inFlightFetch) {
+			return this.inFlightFetch;
+		}
+		this.inFlightFetch = this.doFetchRuntimeData().finally(() => {
+			this.inFlightFetch = null;
+		});
+		return this.inFlightFetch;
+	}
+
+	private async doFetchRuntimeData() {
 		this.loading = true;
 		try {
 			const [podsData, imagesData, volumesData, networksData, quadletsData] = await Promise.all([

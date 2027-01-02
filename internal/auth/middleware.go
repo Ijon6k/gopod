@@ -318,6 +318,10 @@ func (m *Middleware) guard(allowQueryToken bool, next http.HandlerFunc) http.Han
 			return
 		}
 
+		if m.authService != nil {
+			m.authService.RefreshSessionIfNeeded(w, r, session)
+		}
+
 		r = ApplyRequestMeta(r.WithContext(WithUser(r.Context(), user)), user, nil)
 		next(w, r)
 	}

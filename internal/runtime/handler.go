@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -89,6 +90,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/volumes/prune", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePruneVolumes))
 	mux.HandleFunc("DELETE /api/volumes/{name}", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleVolumeDelete))
 	mux.HandleFunc("GET /api/networks", h.middleware.RequirePermission(auth.PermissionAccessRuntime, h.handleListNetworks))
+	mux.HandleFunc("POST /api/networks", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleNetworkCreate))
+	mux.HandleFunc("POST /api/networks/{name}/connect", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleNetworkConnect))
+	mux.HandleFunc("POST /api/networks/{name}/disconnect", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleNetworkDisconnect))
 	mux.HandleFunc("DELETE /api/networks/{name}", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleNetworkRemove))
 	mux.HandleFunc("POST /api/system/prune", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePruneSystem))
 	mux.HandleFunc("GET /api/system/df", h.middleware.RequirePermission(auth.PermissionAccessRuntime, h.handleGetDiskUsage))
@@ -547,6 +551,59 @@ func (h *Handler) handleNetworkRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Network removed", "name": name})
+}
+
+func (h *Handler) handleNetworkCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name     string `json:"name"`
+		Internal bool   `json:"internal"`
+		Subnet   string `json:"subnet"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if err := h.service.CreateNetwork(r.Context(), req.Name, req.Internal, req.Subnet); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusCreated, map[string]any{"message": "Network created", "name": req.Name})
+}
+
+func (h *Handler) handleNetworkConnect(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req struct {
+		Container string `json:"container"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if err := h.service.ConnectNetwork(r.Context(), name, req.Container); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"message": "Container connected", "network": name, "container": req.Container})
+}
+
+func (h *Handler) handleNetworkDisconnect(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req struct {
+		Container string `json:"container"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if err := h.service.DisconnectNetwork(r.Context(), name, req.Container); err != nil {
+		if errors.Is(err, ErrManagedNetwork) {
+			httputil.WriteError(w, http.StatusConflict, err.Error())
+			return
+		}
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"message": "Container disconnected", "network": name, "container": req.Container})
 }
 
 func (h *Handler) handlePruneSystem(w http.ResponseWriter, r *http.Request) {

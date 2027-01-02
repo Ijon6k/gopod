@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -283,6 +284,26 @@ func (s *Service) RemoveNetwork(ctx context.Context, name string) error {
 		return ErrManagedNetwork
 	}
 	return s.client.RemoveNetwork(ctx, name)
+}
+
+// CreateNetwork creates a user-defined Podman bridge network.
+func (s *Service) CreateNetwork(ctx context.Context, name string, internal bool, subnet string) error {
+	return s.client.CreateNetwork(ctx, name, internal, subnet)
+}
+
+// ConnectNetwork attaches a container to a Podman network.
+func (s *Service) ConnectNetwork(ctx context.Context, network, container string) error {
+	return s.client.ConnectNetwork(ctx, network, container)
+}
+
+// DisconnectNetwork detaches a container from a Podman network.
+// Disconnecting control-plane/proxy containers from gopod-net is refused.
+func (s *Service) DisconnectNetwork(ctx context.Context, network, container string) error {
+	lower := strings.ToLower(strings.TrimSpace(container))
+	if network == "gopod-net" && (lower == "gopod" || lower == "gopod-caddy") {
+		return ErrManagedNetwork
+	}
+	return s.client.DisconnectNetwork(ctx, network, container)
 }
 
 // PruneSystem cleans up stopped containers, dangling images, and networks, and resets failed systemd units.

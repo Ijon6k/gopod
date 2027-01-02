@@ -118,7 +118,7 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	setSessionCookie(w, r, token, 30*86400)
+	setSessionCookie(w, r, token, SessionCookieMaxAge)
 	httputil.WriteJSON(w, http.StatusCreated, AuthResponse{User: user})
 }
 
@@ -178,7 +178,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	setSessionCookie(w, r, token, 30*86400)
+	setSessionCookie(w, r, token, SessionCookieMaxAge)
 	httputil.WriteJSON(w, http.StatusOK, AuthResponse{User: user})
 }
 
@@ -206,7 +206,7 @@ func (h *Handler) handleLoginMFA(w http.ResponseWriter, r *http.Request) {
 	if h.limiter != nil {
 		h.limiter.ResetWithAccount(r, "mfa")
 	}
-	setSessionCookie(w, r, token, 30*86400)
+	setSessionCookie(w, r, token, SessionCookieMaxAge)
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"user":         user,
 		"usedRecovery": usedRecovery,

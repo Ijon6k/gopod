@@ -143,6 +143,48 @@ func ExtractToken(r *http.Request) string {
 	return ""
 }
 
+const (
+	// SessionTTL is the sliding session lifetime (3 days).
+	SessionTTL = 3 * 24 * time.Hour
+	// SessionUpdateAge is the minimum age before an active request extends the session.
+	SessionUpdateAge = 24 * time.Hour
+	// SessionCookieMaxAge mirrors SessionTTL in seconds for cookie Max-Age.
+	SessionCookieMaxAge = 3 * 24 * 60 * 60
+)
+
+// RefreshSessionIfNeeded extends the session TTL in SQLite and refreshes the
+// gopod_session cookie when at least SessionUpdateAge has elapsed since issue
+// or the last renewal (sliding 3-day window).
+func (s *Service) RefreshSessionIfNeeded(w http.ResponseWriter, r *http.Request, sess *Session) {
+	if s == nil || s.repo == nil || sess == nil || sess.ExpiresAt.IsZero() {
+		return
+	}
+	now := time.Now()
+	// Renew once remaining lifetime drops below (SessionTTL - SessionUpdateAge),
+	// i.e. >= 24h elapsed since issue/last extension.
+	if !now.Add(SessionTTL - SessionUpdateAge).After(sess.ExpiresAt) {
+		return
+	}
+	tok := ExtractTokenHeader(r)
+	if tok == "" {
+		return
+	}
+	newExp := now.Add(SessionTTL)
+	ext, ok := s.repo.(interface {
+		ExtendSession(ctx context.Context, token string, expiresAt time.Time) error
+	})
+	if !ok {
+		return
+	}
+	if err := ext.ExtendSession(r.Context(), tok, newExp); err != nil {
+		return
+	}
+	sess.ExpiresAt = newExp
+	if c, err := r.Cookie("gopod_session"); err == nil && c.Value != "" {
+		setSessionCookie(w, r, c.Value, SessionCookieMaxAge)
+	}
+}
+
 // GetSessionUser resolves the session and associated user from cookie or
 // bearer credentials only.
 func (s *Service) GetSessionUser(r *http.Request) (*Session, *User, error) {
@@ -247,7 +289,7 @@ func (s *Service) SetupAdminWithMeta(ctx context.Context, name, email, password,
 		IPAddress:  strings.TrimSpace(ipAddr),
 		UserAgent:  SanitizeUserAgent(userAgent),
 		LastSeenAt: now,
-		ExpiresAt:  now.Add(30 * 24 * time.Hour),
+		ExpiresAt:  now.Add(SessionTTL),
 		CreatedAt:  now,
 	}
 
@@ -385,7 +427,7 @@ func (s *Service) completeLoginSession(ctx context.Context, user *User, ipAddr, 
 		IPAddress:  cleanIP,
 		UserAgent:  SanitizeUserAgent(userAgent),
 		LastSeenAt: now,
-		ExpiresAt:  now.Add(30 * 24 * time.Hour),
+		ExpiresAt:  now.Add(SessionTTL),
 		CreatedAt:  now,
 	}
 

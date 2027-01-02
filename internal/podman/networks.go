@@ -152,3 +152,75 @@ func (c *Client) RemoveNetwork(ctx context.Context, name string) error {
 	}
 	return nil
 }
+
+func validatePodmanArg(kind, val string) (string, error) {
+	v := strings.TrimSpace(val)
+	if v == "" {
+		return "", fmt.Errorf("%s is required", kind)
+	}
+	if strings.HasPrefix(v, "-") {
+		return "", fmt.Errorf("invalid %s %q: must not start with '-'", kind, v)
+	}
+	return v, nil
+}
+
+// CreateNetwork creates a user-defined Podman bridge network.
+func (c *Client) CreateNetwork(ctx context.Context, name string, internal bool, subnet string) error {
+	cleanName, err := validatePodmanArg("network name", name)
+	if err != nil {
+		return err
+	}
+	args := []string{"network", "create"}
+	if internal {
+		args = append(args, "--internal")
+	}
+	if cleanSubnet := strings.TrimSpace(subnet); cleanSubnet != "" {
+		if strings.HasPrefix(cleanSubnet, "-") {
+			return fmt.Errorf("invalid subnet %q", cleanSubnet)
+		}
+		args = append(args, "--subnet", cleanSubnet)
+	}
+	args = append(args, "--", cleanName)
+	cmd := exec.CommandContext(ctx, "podman", args...)
+	c.SetupCmdEnv(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to create network %s: %s (%w)", cleanName, strings.TrimSpace(string(out)), err)
+	}
+	return nil
+}
+
+// ConnectNetwork attaches a container to a Podman network.
+func (c *Client) ConnectNetwork(ctx context.Context, network, container string) error {
+	cleanNet, err := validatePodmanArg("network name", network)
+	if err != nil {
+		return err
+	}
+	cleanCtr, err := validatePodmanArg("container", container)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "podman", "network", "connect", "--", cleanNet, cleanCtr)
+	c.SetupCmdEnv(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to connect %s to %s: %s (%w)", cleanCtr, cleanNet, strings.TrimSpace(string(out)), err)
+	}
+	return nil
+}
+
+// DisconnectNetwork detaches a container from a Podman network.
+func (c *Client) DisconnectNetwork(ctx context.Context, network, container string) error {
+	cleanNet, err := validatePodmanArg("network name", network)
+	if err != nil {
+		return err
+	}
+	cleanCtr, err := validatePodmanArg("container", container)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "podman", "network", "disconnect", "--", cleanNet, cleanCtr)
+	c.SetupCmdEnv(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to disconnect %s from %s: %s (%w)", cleanCtr, cleanNet, strings.TrimSpace(string(out)), err)
+	}
+	return nil
+}

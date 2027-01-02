@@ -3,7 +3,7 @@ package templates
 import "time"
 
 // Categories is the fixed catalog category order.
-var Categories = []string{"Monitoring", "Media", "Networking", "Database", "Productivity", "Development", "Other"}
+var Categories = []string{"Monitoring", "Media", "Networking", "Database", "Productivity", "Development", "AI", "Security", "Automation", "Gaming", "Other"}
 
 // EnvVar describes a template environment variable rendered into compose {{KEY}} placeholders.
 type EnvVar struct {

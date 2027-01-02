@@ -55,7 +55,7 @@ Each imported collection is stored under its **Origin** label so multiple source
 | `iconUrl` | `icon_url`, `logo`, `logoUrl` | Must be `https://...` or root-relative `/template-icons/...` |
 | `icon` | `iconName` | Fallback icon key |
 | `origin` | `collection`, `sourceName` | Defaults to the import hostname or `"Custom"` |
-| `category` | `category`, `categories[]` | One of: `Monitoring`, `Media`, `Networking`, `Database`, `Productivity`, `Development`, `Other` (auto-inferred when omitted) |
+| `category` | `category`, `categories[]` | One of: `Monitoring`, `Media`, `Networking`, `Database`, `Productivity`, `Development`, `AI`, `Security`, `Automation`, `Gaming`, `Other` (auto-inferred when omitted) |
 | `env` | `env[]` or `env{}` map | Array supports `key`/`name`/`variable`, `label`/`title`, `description`/`desc`/`help`, `default`/`defaultValue`/`value`, `placeholder`, `required`, `secret` |
 
 ---

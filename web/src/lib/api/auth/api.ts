@@ -6,7 +6,11 @@ import type {
 	SetupPayload,
 	LoginPayload,
 	SessionSummary,
-	MFASetupResponse
+	MFASetupResponse,
+	Invitation,
+	CreateInvitationPayload,
+	CreateInvitationResponse,
+	InvitationPreview
 } from './types';
 
 export const authApi = {
@@ -80,6 +84,41 @@ export const authApi = {
 	async revokeOtherSessions(): Promise<{ success: boolean; revokedCount: number }> {
 		const res = await apiClient.post<{ success: boolean; revokedCount: number }>(
 			'/auth/sessions/revoke-others'
+		);
+		return res.data;
+	},
+
+	async listInvitations(): Promise<Invitation[]> {
+		const res = await apiClient.get<{ invitations: Invitation[] }>('/auth/invitations');
+		return res.data.invitations ?? [];
+	},
+
+	async createInvitation(payload: CreateInvitationPayload): Promise<CreateInvitationResponse> {
+		const res = await apiClient.post<CreateInvitationResponse>('/auth/invitations', payload);
+		return res.data;
+	},
+
+	async revokeInvitation(id: string): Promise<{ deleted: boolean; id: string }> {
+		const res = await apiClient.delete<{ deleted: boolean; id: string }>(
+			`/auth/invitations/${encodeURIComponent(id)}`
+		);
+		return res.data;
+	},
+
+	async previewInvitation(token: string): Promise<InvitationPreview> {
+		const res = await apiClient.get<InvitationPreview>(
+			`/auth/invitations/${encodeURIComponent(token)}`
+		);
+		return res.data;
+	},
+
+	async acceptInvitation(
+		token: string,
+		payload: { name: string; password: string }
+	): Promise<AuthResponse> {
+		const res = await apiClient.post<AuthResponse>(
+			`/auth/invitations/${encodeURIComponent(token)}/accept`,
+			payload
 		);
 		return res.data;
 	}

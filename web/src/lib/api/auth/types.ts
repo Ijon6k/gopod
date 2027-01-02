@@ -77,3 +77,38 @@ export interface LoginPayload {
 	email: string;
 	password: string;
 }
+
+export interface Invitation {
+	id: string;
+	email: string;
+	role: 'admin' | 'member';
+	permissions: UserPermissions;
+	projectScopes: ProjectScope[];
+	invitedBy: string;
+	status: 'pending' | 'accepted' | 'expired';
+	expiresAt: string;
+	acceptedAt?: string;
+	createdAt: string;
+}
+
+export interface CreateInvitationPayload {
+	email: string;
+	role: 'admin' | 'member';
+	permissions?: UserPermissions;
+	projectScopes?: ProjectScope[];
+	expiresInHours?: number;
+}
+
+export interface CreateInvitationResponse {
+	invitation: Invitation;
+	token: string;
+	invitePath: string;
+}
+
+export interface InvitationPreview {
+	email: string;
+	role: 'admin' | 'member';
+	expiresAt: string;
+	status: 'pending' | 'accepted' | 'expired';
+	valid: boolean;
+}

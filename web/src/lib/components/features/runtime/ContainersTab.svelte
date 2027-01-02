@@ -1,9 +1,15 @@
 <script lang="ts">
-	import { StatusBadge, DataTable, MountPath, RowActionsMenu } from '$lib/components/ui';
+	import { Button, StatusBadge, DataTable, MountPath, RowActionsMenu } from '$lib/components/ui';
 	import ManagedBadge from './ManagedBadge.svelte';
+	import RuntimeFilterBar from './RuntimeFilterBar.svelte';
 	import { dataStore } from '$lib/stores/data.svelte';
 	import type { RuntimeRowActions } from './runtime-actions.svelte';
-	import { isGopodManaged, parsePorts } from './runtime-helpers';
+	import {
+		filterAndSortContainers,
+		isGopodManaged,
+		parsePorts,
+		type SortDir
+	} from './runtime-helpers';
 	import { formatTimeAgo } from '$lib/utils/format';
 	import type { Container } from '$lib/types';
 
@@ -16,6 +22,20 @@
 	}
 
 	let { rows, loading = false, actions, onViewLogs, onOpenTerminal }: Props = $props();
+
+	let search = $state('');
+	let filterValue = $state('all');
+	let sortValue = $state('name');
+	let sortDir = $state<SortDir>('asc');
+
+	let filteredRows = $derived(
+		filterAndSortContainers(rows, search, filterValue, sortValue, sortDir)
+	);
+
+	function resetFilters() {
+		search = '';
+		filterValue = 'all';
+	}
 </script>
 
 {#snippet managedName(name: string, labels?: Record<string, string> | null)}
@@ -27,24 +47,59 @@
 	</div>
 {/snippet}
 
-<DataTable
-	columns={[
-		{ key: 'name', label: 'Name', render: containerName },
-		{ key: 'projectName', label: 'Project' },
-		{ key: 'serviceName', label: 'Service' },
-		{ key: 'image', label: 'Image', mono: true },
-		{ key: 'status', label: 'Status', render: containerStatus },
-		{ key: 'ports', label: 'Ports', render: containerPorts },
-		{ key: 'startedAt', label: 'Started', render: startedCell }
+<RuntimeFilterBar
+	bind:search
+	searchPlaceholder="Search name, image, ID, service..."
+	bind:filterValue
+	filterOptions={[
+		{ label: 'All statuses', value: 'all' },
+		{ label: 'Running', value: 'running' },
+		{ label: 'Stopped', value: 'stopped' },
+		{ label: 'Managed', value: 'managed' },
+		{ label: 'External', value: 'external' }
 	]}
-	{rows}
-	keyExtractor={(c) => c.id}
-	pageSize={10}
-	itemName="containers"
-	{loading}
-	stickyActions={true}
-	actions={containerActions}
+	bind:sortValue
+	sortOptions={[
+		{ label: 'Sort: Name', value: 'name' },
+		{ label: 'Sort: Status', value: 'status' },
+		{ label: 'Sort: Created', value: 'created' },
+		{ label: 'Sort: Service', value: 'service' }
+	]}
+	bind:sortDir
+	totalCount={rows.length}
+	filteredCount={filteredRows.length}
+	onReset={resetFilters}
 />
+
+{#if !loading && rows.length > 0 && filteredRows.length === 0}
+	<div
+		class="flex flex-col items-center gap-2 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-8 text-center"
+	>
+		<p class="m-0 text-[13px] text-[var(--text-secondary)]">
+			No containers match the current search or filter.
+		</p>
+		<Button variant="secondary" size="sm" onclick={resetFilters}>Clear filters</Button>
+	</div>
+{:else}
+	<DataTable
+		columns={[
+			{ key: 'name', label: 'Name', render: containerName },
+			{ key: 'projectName', label: 'Project' },
+			{ key: 'serviceName', label: 'Service' },
+			{ key: 'image', label: 'Image', mono: true },
+			{ key: 'status', label: 'Status', render: containerStatus },
+			{ key: 'ports', label: 'Ports', render: containerPorts },
+			{ key: 'startedAt', label: 'Started', render: startedCell }
+		]}
+		rows={filteredRows}
+		keyExtractor={(c) => c.id}
+		pageSize={10}
+		itemName="containers"
+		{loading}
+		stickyActions={true}
+		actions={containerActions}
+	/>
+{/if}
 
 {#snippet containerName(row: Container)}
 	{@render managedName(row.name, row.labels)}

@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"context"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -156,5 +157,50 @@ func TestGenerateCaddyfile_PodUpstreamResolution(t *testing.T) {
 	// 4. Standalone service should dial standalone-app:3000
 	if !strings.Contains(caddyfile, "reverse_proxy standalone-app:3000") {
 		t.Errorf("expected caddyfile to contain reverse_proxy standalone-app:3000, got:\n%s", caddyfile)
+	}
+}
+
+func TestTrafficExcludeDashboard(t *testing.T) {
+	svc := &Service{}
+	now := time.Now().Format(time.RFC3339)
+
+	logs := []AccessLogItem{
+		{ID: "1", Timestamp: now, Host: "gopod.seise.my.id", URI: "/settings", Status: 200, ServiceID: ""},
+		{ID: "2", Timestamp: now, Host: "GOPOD.SEISE.MY.ID:443", URI: "/networking/traffic", Status: 200, ServiceID: "gopod"},
+		{ID: "3", Timestamp: now, Host: "gopod.seise.my.id", URI: "/templates", Status: 200, ServiceID: ""},
+		{ID: "4", Timestamp: now, Host: "gopod.seise.my.id", URI: "/projects/abc", Status: 200, ServiceID: "gopod"},
+		{ID: "5", Timestamp: now, Host: "gopod.seise.my.id", URI: "/sw.js", Status: 200, ServiceID: ""},
+		{ID: "6", Timestamp: now, Host: "portal.seise.my.id", URI: "/settings", Status: 200, ServiceID: "svc-1"},
+		{ID: "7", Timestamp: now, Host: "gopod.seise.my.id", URI: "/custom-svc", Status: 200, ServiceID: "svc-2"},
+	}
+
+	req := httptest.NewRequest("GET", "http://127.0.0.1:8080/api/traffic/requests", nil)
+	req.Header.Set("X-Forwarded-Host", "gopod.seise.my.id, proxy.internal")
+	req.Header.Set("Origin", "https://panel.example.com")
+
+	hosts := collectDashboardHosts(req)
+	if len(hosts) != 3 || hosts[0] != "127.0.0.1:8080" || hosts[1] != "gopod.seise.my.id" || hosts[2] != "panel.example.com" {
+		t.Fatalf("unexpected collected dashboard hosts: %#v", hosts)
+	}
+
+	// ExcludeDashboard: true must hide all SPA routes and assets on the dashboard host
+	filtered := svc.filterLogs(logs, TrafficFilter{
+		ExcludeDashboard: true,
+		DashboardHosts:   hosts,
+	})
+	if len(filtered) != 2 {
+		t.Fatalf("expected 2 non-dashboard logs, got %d: %#v", len(filtered), filtered)
+	}
+	if filtered[0].ID != "6" || filtered[1].ID != "7" {
+		t.Fatalf("unexpected retained logs: %#v", filtered)
+	}
+
+	// ExcludeDashboard: false must return all entries
+	all := svc.filterLogs(logs, TrafficFilter{
+		ExcludeDashboard: false,
+		DashboardHosts:   hosts,
+	})
+	if len(all) != len(logs) {
+		t.Fatalf("expected all %d logs when ExcludeDashboard=false, got %d", len(logs), len(all))
 	}
 }

@@ -462,23 +462,22 @@ func (s *Service) filterLogs(logs []AccessLogItem, filter TrafficFilter) []Acces
 		"::1":       true,
 	}
 	if s.reconciler != nil {
-		if pd := hostWithoutPort(s.reconciler.GetPanelSettings().Domain); pd != "" {
+		if pd := strings.ToLower(hostWithoutPort(s.reconciler.GetPanelSettings().Domain)); pd != "" {
 			dashboardHosts[pd] = true
 		}
 	}
 	for _, dh := range filter.DashboardHosts {
-		if clean := hostWithoutPort(dh); clean != "" {
+		if clean := strings.ToLower(hostWithoutPort(dh)); clean != "" {
 			dashboardHosts[clean] = true
 		}
 	}
 
 	for _, l := range logs {
 		if filter.ExcludeDashboard {
-			// Exclude GOPOD control plane and internal telemetry polling requests
-			// (including requests routed through a configured panel domain or tunnel).
-			isDashboardHost := dashboardHosts[hostWithoutPort(l.Host)]
-			isApiOrInternal := strings.HasPrefix(l.URI, "/api/") || l.URI == "/" || strings.HasPrefix(l.URI, "/_app/") || strings.HasPrefix(l.URI, "/favicon")
-			if isDashboardHost && (l.ServiceID == "" || l.ServiceID == "gopod") && isApiOrInternal {
+			// Exclude GOPOD control plane requests (including SPA routes and
+			// assets routed through a configured panel domain or tunnel).
+			isDashboardHost := dashboardHosts[strings.ToLower(hostWithoutPort(l.Host))]
+			if isDashboardHost && (l.ServiceID == "" || l.ServiceID == "gopod") {
 				continue
 			}
 		}

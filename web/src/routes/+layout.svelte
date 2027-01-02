@@ -32,7 +32,7 @@
 
 		// Case 2: Cluster initialized but user is not authenticated
 		if (!authenticated) {
-			if (pathname !== '/login') {
+			if (pathname !== '/login' && !pathname.startsWith('/invite/')) {
 				goto('/login', { replace: true });
 			}
 			return;
@@ -129,7 +129,7 @@
 	<meta name="description" content="Self-hosted container management dashboard powered by Podman" />
 </svelte:head>
 
-{#if !initialCheckDone && page.url.pathname !== '/login' && page.url.pathname !== '/setup'}
+{#if !initialCheckDone && page.url.pathname !== '/login' && page.url.pathname !== '/setup' && !page.url.pathname.startsWith('/invite/')}
 	<div class="flex h-screen w-screen items-center justify-center bg-[var(--bg-canvas)]">
 		<div class="flex flex-col items-center gap-3">
 			<div
@@ -138,6 +138,8 @@
 			<span class="font-mono text-xs text-[var(--text-tertiary)]">Verifying cluster session…</span>
 		</div>
 	</div>
+{:else if page.url.pathname.startsWith('/invite/')}
+	{@render children()}
 {:else}
 	<AppShell>
 		{@render children()}

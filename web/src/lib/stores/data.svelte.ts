@@ -49,6 +49,15 @@ export class DataStore {
 	private storageStore = new StorageDomainStore();
 	private telemetryStore = new TelemetryDomainStore();
 
+	constructor() {
+		this.projectsStore.onRuntimeChange = () => {
+			void this.refreshRuntime();
+		};
+		this.runtimeStore.onRuntimeChange = () => {
+			void this.refreshRuntime();
+		};
+	}
+
 	// ── Reactive Getters ──
 	get projects(): Project[] {
 		return this.projectsStore.projects;
@@ -607,9 +616,10 @@ export class DataStore {
 		}
 	}
 
-	/** Refresh pods + containers from live runtime so drift banners reflect reality. */
+	/** Refresh pods + containers from live runtime so drift banners and tabs reflect reality. */
 	async refreshRuntime() {
 		await Promise.allSettled([this.fetchLiveStats(), this.runtimeStore.fetchRuntimeData()]);
+		this.lastFetchedAt['runtime'] = Date.now();
 	}
 
 	// Pure resolution lives in ./container-meta; this facade feeds it the

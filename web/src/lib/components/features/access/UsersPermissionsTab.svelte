@@ -337,6 +337,9 @@
 					projectScopes: scopes
 				});
 				users = users.map((u) => (u.id === updated.id ? updated : u));
+				if (updated.id === authStore.user?.id) {
+					await authStore.checkStatus();
+				}
 				toast.add({
 					title: 'Permissions updated',
 					description: `Saved role and capabilities for ${updated.name}.`,

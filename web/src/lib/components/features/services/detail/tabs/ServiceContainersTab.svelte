@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import type { Service, Container } from '$lib/types';
 	import {
 		Button,
@@ -38,7 +39,7 @@
 		if (!id) return false;
 		if (c.serviceId === id) return true;
 		const labels = c.labels ?? {};
-		if (labels['gopod.service'] === id) return true;
+		if (labels['io.gopod.service'] === id || labels['gopod.service'] === id) return true;
 		if (labels['com.docker.compose.project'] === id) return true;
 		if (labels['com.docker.compose.project'] === svc.name && svc.projectId === c.projectId) {
 			return true;
@@ -50,6 +51,10 @@
 		}
 		return false;
 	}
+
+	onMount(() => {
+		void dataStore.fetchLiveStats();
+	});
 
 	let serviceContainers = $derived.by(() => {
 		const seen = new Set<string>();

@@ -63,6 +63,7 @@
 
 	$effect(() => {
 		if (open) {
+			void authStore.checkStatus().catch(() => {});
 			formName = '';
 			const defaultPreset = (
 				allowedPresets.includes('observer') ? 'observer' : allowedPresets[0] || 'custom'

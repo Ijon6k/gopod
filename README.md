@@ -18,29 +18,30 @@
 | <img src="preview/projects.png" width="100%" alt="Project view: services, status, domains and recent deployments"/> | <img src="preview/service-compose.png" width="100%" alt="Service view: deploy actions and inline compose editor"/> |
 | <img src="preview/topology.png" width="100%" alt="Topology graph: pods, containers and Caddy ingress"/>             | <img src="preview/monitoring.png" width="100%" alt="Monitoring: host metrics and the workload tree"/>              |
 
-## Background
+## Credits & Background
 
-There are good self-hosted PaaS platforms already. [Dokploy](https://github.com/Dokploy/dokploy) proved that this category can feel effortless, and this project borrows many of its workflows on purpose. To be equally clear about what GOPOD is not: it is an independent implementation. It shares no code, runtime, or build with Dokploy, and there is no affiliation or endorsement in either direction.
+Self-hosted PaaS exists today because projects like [Dokploy](https://github.com/Dokploy/dokploy) proved that deploying and managing your own servers can feel genuinely effortless. GOPOD draws heavily on Dokploy as a reference for product workflows, session ergonomics, RBAC concepts, and self-hosted UX — full respect to the Dokploy team and community. To be transparent: GOPOD is an independent, ground-up Go + Svelte implementation; it shares no code, runtime, or build with Dokploy, and there is no affiliation or endorsement in either direction.
 
-The user interface is built on [Kumo](https://github.com/cloudflare/kumo-svelte), Cloudflare's internal design system, published as open source. Credit where it belongs; the visual language is theirs, the application code is not.
+The user interface is built on [Kumo](https://github.com/cloudflare/kumo-svelte), Cloudflare's open-source design system. Credit where it belongs — the visual language is theirs, the application code is not.
 
-The technical reason GOPOD exists: almost every self-hosted PaaS is built on the rootful Docker daemon (`/var/run/docker.sock`). That one dependency buys you a root-privileged daemon, a single point of failure in `dockerd`, and an idle memory footprint that is awkward to carry on a 1–2 GB VPS. None of them treat Podman's native features as first-class. GOPOD does the opposite: it talks to the rootless Podman socket as the primary interface, and treats `systemd --user` as the supervisor of record.
+The technical reason GOPOD exists: most self-hosted PaaS platforms depend on the rootful Docker daemon (`/var/run/docker.sock`), which brings a root-privileged daemon, a single point of failure in `dockerd`, and an idle memory footprint that is heavy on a 1–2 GB VPS. GOPOD talks directly to the rootless Podman socket as its primary runtime and uses `systemd --user` (Quadlet) as the supervisor of record.
 
 ## What GOPOD does
 
 - **Rootless Podman as the engine** — everything goes through the libpod REST API on the user socket (`/run/user/$UID/podman/podman.sock`). No root daemon, no `dockerd`.
-- **Quadlet, first-class** — services can be declarative `.container` / `.pod` units supervised by `systemd --user`, edited from a structured UI, with restart-on-boot for free.
-- **Podman pods** — group related containers into real pods sharing a network namespace and localhost.
+- **Quadlet, first-class** — services can be declarative `.container` / `.pod` units supervised by `systemd --user`, edited from a structured UI, with restart-on-boot built in.
+- **Podman pods & networking** — group related containers into real pods sharing a network namespace and localhost, plus manage custom Podman networks (create, connect, disconnect).
 - **Docker Compose stacks** — inline compose editor and Git-backed compose deployment, with Netavark networking on `gopod-net` or optional Podman pod encapsulation.
 - **Kube manifests** — `podman kube play` for declarative YAML workloads.
-- **Git-based & static applications** — build from a Git repo with Dockerfile, Railpack, Nixpacks, or Static SPA builders, or upload Static Drop (`.zip`) bundles, with GitHub App integration, signed webhooks, rollback snapshots, and optional fresh-volume rollouts.
-- **Managed databases** — templated engine images (Postgres, MySQL, MariaDB, MongoDB, Redis) with native dump/restore.
-- **Storage & disaster recovery** — volume snapshots, scheduled backups, S3 destinations, and encrypted instance self-backups.
-- **Caddy ingress** — per-service domains with automatic Let's Encrypt TLS, custom path prefixes, basic auth, WebSocket pass-through, panel domain lock, and DNS verification driven through the Caddy admin Unix socket.
-- **Operate, watch, debug** — live CPU/RAM/storage telemetry over SSE, 7-day SQLite historical metrics, per-workload resource tree, interactive topology graph, streaming build and container logs, browser exec/terminal, Discord/Telegram notifications, self-updater, and an audit log.
-- **Centralized credentials & RBAC** — reusable Git SSH deploy keys, personal access tokens, private registry credentials, and role-based access control (`/access`) with per-project and per-service scoping.
+- **Git-based & static applications** — build from Git repos with Dockerfile, Railpack, Nixpacks, or Static SPA builders, or upload Static Drop (`.zip`) bundles, with GitHub App / Git provider integration, signed webhooks, rollback snapshots, and optional fresh-volume rollouts.
+- **Curated templates catalog** — 200+ ready-to-deploy Compose templates with preserved `${VAR}` environment references, plus support for adding or removing your own external template sources.
+- **Managed databases & scheduled jobs** — templated engine images (Postgres, MySQL, MariaDB, MongoDB, Redis) with native dump/restore, plus per-service cron jobs for scheduled in-container commands.
+- **Storage & disaster recovery** — volume snapshots, scheduled backups, S3-compatible destinations, and encrypted instance self-backups.
+- **Caddy ingress & DNS** — per-service domains with automatic Let's Encrypt TLS (or HTTP-only for Cloudflare Tunnel / LAN setups), custom path prefixes, basic auth, WebSocket pass-through, vendor-agnostic DNS providers, and DNS validation through the Caddy admin socket.
+- **Operate, watch, debug** — live CPU/RAM/storage telemetry over SSE, 7-day SQLite historical metrics, per-workload resource tree, interactive HTML5 Canvas (pan, pinch-to-zoom, drag, and multi-domain route tracing), streaming build and container logs, browser exec/terminal, Discord/Telegram notifications, self-updater, and an audit log.
+- **Centralized credentials, invitations & strict RBAC** — reusable Git SSH deploy keys, PATs, registry credentials, single-use invitation links, 3-day sliding sessions, optional TOTP MFA, and strict backend-enforced project/service scoping across runtime APIs, metrics, and logs.
 - **Scoped API tokens, MCP server & CLI** — manage everything from the Web UI, a single-binary cross-platform CLI (`gopod`), or AI clients over Streamable HTTP MCP (`/api/mcp`), backed by SHA-256 hashed scoped tokens and live permission switching. See [docs/api-mcp-cli.md](docs/api-mcp-cli.md).
-- **Small by construction** — one Go binary with embedded SQLite plus two small containers; it idles well under ~100 MB, which is what makes a 1–2 GB VPS realistic.
+- **Small by construction** — one Go binary with embedded SQLite plus Caddy; it idles well under ~100 MB, which makes a 1–2 GB VPS realistic.
 
 ## Known limitations
 
@@ -206,6 +207,7 @@ gopod/
 │   ├── db/                   # SQLite connection, migrations, seed
 │   ├── deployer/             # deployment engine (image, compose, pod, quadlet, buildpacks)
 │   ├── deploylog/            # streaming deployment log manager
+│   ├── dns/                  # vendor-agnostic DNS provider integrations
 │   ├── gc/                   # garbage collection preview & execution
 │   ├── githubapp/            # GitHub App manifest & installation tokens
 │   ├── ingress/              # Caddy route generation + reconciliation
@@ -215,10 +217,12 @@ gopod/
 │   ├── projects/             # project CRUD & RBAC
 │   ├── quadlet/              # Quadlet unit parser, validator & path helpers
 │   ├── runtime/              # exec/streams, metrics, runtime inventory
+│   ├── schedules/            # per-service cron job scheduler
 │   ├── server/               # router, middleware, static SPA
 │   ├── services/             # service CRUD, handlers, webhooks
 │   ├── storage/              # volume snapshots, DB dumps, S3 & self-backups
 │   ├── systemd/              # systemd user D-Bus & journal helpers
+│   ├── templates/            # curated Compose catalog & external sources
 │   └── updater/              # self-update executor (Quadlet, container, binary)
 ├── pkg/                      # reusable crypto & HTTP utilities
 ├── web/                      # SvelteKit 2 + Svelte 5 (runes), Tailwind 4, Bun (embedded via web/embed.go)
@@ -244,8 +248,21 @@ Security reports should go through [SECURITY.md](SECURITY.md) — private adviso
 Where your data and credentials live:
 
 - All application state is in a local SQLite file (`./data/gopod.db` by default).
-- Git keys, PATs, and registry credentials are stored server-side and never shipped to other users of the instance.
+- Git keys, PATs, and registry credentials are stored server-side and encrypted at rest.
+- Runtime APIs enforce strict project/service scoping for non-admin users; host-level endpoints (images, networks, disk usage, control-plane containers) are admin-only.
 - The server maintains a strict query-token policy: session tokens are accepted only from headers, except where a browser API cannot set headers (two SSE endpoints and the exec websocket).
+
+### Host-side administrator password recovery
+
+If an administrator is locked out, reset the password directly against the local SQLite database (no API token required; all active sessions are revoked immediately):
+
+```bash
+# Inside the GOPOD container (interactive hidden prompt)
+podman exec -it gopod gopod reset-password --email admin@example.com
+
+# Direct binary or generate a one-time random password
+gopod reset-password --email admin@example.com --generate
+```
 
 ## License
 

@@ -314,8 +314,8 @@ export class DataStore {
 	updateDomain(domain: Domain) {
 		return this.projectsStore.updateDomain(domain);
 	}
-	deleteDomain(id: string) {
-		return this.projectsStore.deleteDomain(id);
+	deleteDomain(id: string, deleteDnsRecord = false) {
+		return this.projectsStore.deleteDomain(id, deleteDnsRecord);
 	}
 	revalidateDomain(id: string) {
 		return this.projectsStore.revalidateDomain(id);

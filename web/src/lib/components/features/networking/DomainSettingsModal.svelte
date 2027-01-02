@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { DNSCheckResult, Domain } from '$lib/types';
+	import type { DNSProviderSummary } from '$lib/api/dns/types';
+	import { api } from '$lib/api';
 	import { services } from '$lib/data';
 	import {
 		Banner,
@@ -39,6 +41,17 @@
 	let basicAuth = $state(false);
 	let basicAuthUser = $state('admin');
 	let basicAuthPass = $state('');
+	let dnsProviders = $state<DNSProviderSummary[]>([]);
+	let autoSyncDns = $state(false);
+	let dnsProviderId = $state('');
+	let dnsTargetIp = $state('');
+	let dnsProxied = $state(false);
+
+	const dnsProviderOptions = $derived([
+		{ label: '— Select DNS provider —', value: '' },
+		...dnsProviders.map((p) => ({ label: `${p.name} (${p.providerType})`, value: p.id }))
+	]);
+	const selectedDnsProvider = $derived(dnsProviders.find((p) => p.id === dnsProviderId) ?? null);
 
 	let selectedService = $derived(services.find((s) => s.id === selectedServiceId));
 	// Edited rules can reference a service that has since been deleted; the
@@ -112,6 +125,10 @@
 			basicAuthUser = domain.basicAuthUser || 'admin';
 			basicAuthPass = '';
 			dnsCheckResult = domain.dnsCheck || null;
+			dnsProviderId = domain.dnsProviderId || '';
+			dnsProxied = !!domain.dnsProxied;
+			autoSyncDns = false;
+			dnsTargetIp = '';
 		} else {
 			hostname = '';
 			selectedServiceId = services[0]?.id || '';
@@ -126,6 +143,20 @@
 			basicAuthUser = 'admin';
 			basicAuthPass = '';
 			dnsCheckResult = null;
+			dnsProviderId = '';
+			dnsProxied = false;
+			autoSyncDns = false;
+			dnsTargetIp = '';
+		}
+		if (open) {
+			api.dns
+				.listSummaries()
+				.then((list) => {
+					dnsProviders = list;
+				})
+				.catch(() => {
+					dnsProviders = [];
+				});
 		}
 	});
 
@@ -193,7 +224,12 @@
 			// Empty password on an existing domain keeps the stored hash (backend rule).
 			basicAuthPass: basicAuth && basicAuthPass.trim() ? basicAuthPass : undefined,
 			// Keep the optimistic UI state truthful until the next data refresh.
-			hasBasicAuth: basicAuth ? domain?.hasBasicAuth || !!basicAuthPass.trim() : undefined
+			hasBasicAuth: basicAuth ? domain?.hasBasicAuth || !!basicAuthPass.trim() : undefined,
+			dnsProviderId: dnsProviderId || undefined,
+			dnsRecordId: domain?.dnsRecordId,
+			dnsProxied: selectedDnsProvider?.providerType === 'cloudflare' ? dnsProxied : false,
+			autoSyncDns: autoSyncDns && !!dnsProviderId,
+			dnsTargetIp: autoSyncDns && dnsTargetIp.trim() ? dnsTargetIp.trim() : undefined
 		};
 
 		onsave(updated);
@@ -363,6 +399,47 @@
 			</div>
 		{/if}
 	</div>
+
+	{#if dnsProviders.length > 0}
+		<div
+			class="flex flex-col gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-3"
+		>
+			<div class="flex items-center justify-between">
+				<div class="flex flex-col">
+					<span class="text-xs font-medium text-[var(--text-primary)]"> Auto-sync DNS record </span>
+					<span class="text-[11px] text-[var(--text-tertiary)]">
+						Create or update the DNS record at your configured provider on save
+					</span>
+				</div>
+				<Switch bind:checked={autoSyncDns} size="sm" aria-label="Auto-sync DNS record" />
+			</div>
+
+			{#if autoSyncDns}
+				<div
+					class="grid grid-cols-1 gap-2 border-t border-[var(--border-subtle)] pt-2.5 sm:grid-cols-2"
+				>
+					<Field label="DNS provider">
+						<Select bind:value={dnsProviderId} items={dnsProviderOptions} />
+					</Field>
+					<Field label="Target IP (optional)">
+						<Input
+							bind:value={dnsTargetIp}
+							placeholder="Defaults to host public IP"
+							class="font-mono text-xs"
+						/>
+					</Field>
+				</div>
+				{#if selectedDnsProvider?.providerType === 'cloudflare'}
+					<div class="flex items-center justify-between pt-1">
+						<span class="text-[11px] text-[var(--text-secondary)]">
+							Cloudflare Proxy (orange cloud)
+						</span>
+						<Switch bind:checked={dnsProxied} size="sm" aria-label="Cloudflare proxy" />
+					</div>
+				{/if}
+			{/if}
+		</div>
+	{/if}
 
 	{#snippet footer()}
 		<Button variant="secondary" size="sm" disabled={saving} onclick={onclose}>Cancel</Button>

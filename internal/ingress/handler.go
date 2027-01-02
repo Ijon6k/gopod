@@ -24,6 +24,8 @@ type Handler struct {
 type domainPayload struct {
 	Domain
 	BasicAuthPass string `json:"basicAuthPass"`
+	AutoSyncDNS   bool   `json:"autoSyncDns"`
+	DNSTargetIP   string `json:"dnsTargetIp"`
 }
 
 func (p *domainPayload) UnmarshalJSON(data []byte) error {
@@ -182,6 +184,12 @@ func (h *Handler) handleCreateDomain(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if p.AutoSyncDNS && created.DNSProviderID != "" {
+		if syncErr := h.service.SyncDomainDNS(r.Context(), created, p.DNSTargetIP); syncErr != nil {
+			httputil.WriteError(w, http.StatusBadGateway, "Domain saved, but DNS sync failed: "+syncErr.Error())
+			return
+		}
+	}
 	if reval, rerr := h.service.RevalidateDomain(r.Context(), created.ID); rerr == nil && reval != nil {
 		created = reval
 	}
@@ -214,6 +222,14 @@ func (h *Handler) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if d.DNSProviderID == "" && existing.DNSProviderID != "" {
+		d.DNSProviderID = existing.DNSProviderID
+		d.DNSRecordID = existing.DNSRecordID
+	}
+	if d.DNSRecordID == "" && existing.DNSRecordID != "" && d.DNSProviderID == existing.DNSProviderID {
+		d.DNSRecordID = existing.DNSRecordID
+	}
+
 	updated, err := h.service.UpdateDomain(r.Context(), d)
 	if err != nil {
 		if errors.Is(err, ErrValidation) {
@@ -222,6 +238,12 @@ func (h *Handler) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		}
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if p.AutoSyncDNS && updated.DNSProviderID != "" {
+		if syncErr := h.service.SyncDomainDNS(r.Context(), updated, p.DNSTargetIP); syncErr != nil {
+			httputil.WriteError(w, http.StatusBadGateway, "Domain updated, but DNS sync failed: "+syncErr.Error())
+			return
+		}
 	}
 	if reval, rerr := h.service.RevalidateDomain(r.Context(), updated.ID); rerr == nil && reval != nil {
 		updated = reval
@@ -234,7 +256,8 @@ func (h *Handler) handleDeleteDomain(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.ensureDomainAccess(w, r, id, true); !ok {
 		return
 	}
-	if err := h.service.DeleteDomain(r.Context(), id); err != nil {
+	deleteDNS := r.URL.Query().Get("deleteDnsRecord") == "true" || r.URL.Query().Get("deleteDnsRecord") == "1"
+	if err := h.service.DeleteDomainWithOptions(r.Context(), id, deleteDNS); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

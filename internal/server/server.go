@@ -25,6 +25,7 @@ import (
 	"github.com/ijon6k/gopod/internal/auth"
 	"github.com/ijon6k/gopod/internal/credentials"
 	"github.com/ijon6k/gopod/internal/db"
+	"github.com/ijon6k/gopod/internal/dns"
 	"github.com/ijon6k/gopod/internal/githubapp"
 	"github.com/ijon6k/gopod/internal/ingress"
 	mcpserver "github.com/ijon6k/gopod/internal/mcp"
@@ -388,7 +389,13 @@ func NewServer(cfg Config) (*Server, error) {
 	projectHandler.RegisterRoutes(mux)
 	serviceHandler.RegisterRoutes(mux)
 	runtimeHandler.RegisterRoutes(mux)
+	dnsRepo := dns.NewSQLiteRepository(sqlDB)
+	dnsService := dns.NewService(dnsRepo)
+	dnsService.SetAuditRecorder(auditService)
+	dnsHandler := dns.NewHandler(dnsService, authMiddleware)
+	ingressService.SetDNSSyncer(dnsService)
 	ingressHandler.RegisterRoutes(mux)
+	dnsHandler.RegisterRoutes(mux)
 	credentialsHandler.RegisterRoutes(mux)
 	githubAppHandler.RegisterRoutes(mux)
 	storageHandler.RegisterRoutes(mux)
@@ -412,6 +419,7 @@ func NewServer(cfg Config) (*Server, error) {
 		Runtime:          runtimeService,
 		Storage:          storageService,
 		Credentials:      credentialsService,
+		DNS:              dnsService,
 		GitHubApps:       githubAppService,
 		Notifications:    notifService,
 		Audit:            auditService,

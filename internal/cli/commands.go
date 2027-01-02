@@ -263,6 +263,7 @@ func init() {
 		{name: "env", summary: "List, set, remove, or reveal environment variables", usage: usageEnv, run: runEnv},
 		{name: "quadlet", summary: "Preview, validate, promote, demote, or reload Quadlet units", usage: usageQuadlet, run: runQuadlet},
 		{name: "domains", summary: "Manage ingress domains and DNS validation", usage: usageDomains, run: runDomains},
+		{name: "dns", summary: "Manage vendor-agnostic DNS providers", usage: usageDNS, run: runDNS},
 		{name: "caddy", summary: "Inspect or update Caddy configuration", usage: usageCaddy, run: runCaddy},
 		{name: "backups", summary: "Manage volume/DB backups, S3 destinations, and schedules", usage: usageBackups, run: runBackups},
 		{name: "gc", summary: "Preview or run storage garbage collection", usage: usageGC, run: runGC},

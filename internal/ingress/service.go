@@ -18,12 +18,19 @@ import (
 	"github.com/ijon6k/gopod/internal/activity"
 )
 
+// DNSSyncer synchronizes domain records with an external DNS provider.
+type DNSSyncer interface {
+	SyncDomainRecord(ctx context.Context, providerID, hostname, targetIP, recordType string, proxied bool) (string, error)
+	DeleteDomainRecord(ctx context.Context, providerID, hostname, recordID string) error
+}
+
 // Service encapsulates ingress routing and telemetry business logic.
 type Service struct {
 	repo             Repository
 	reconciler       *Reconciler
 	settingsDB       *sql.DB
 	serverIPProvider func() (ip string, isPublic bool)
+	dnsSyncer        DNSSyncer
 	reconcileWG      sync.WaitGroup
 }
 
@@ -43,6 +50,37 @@ func NewService(repo Repository, reconciler *Reconciler) *Service {
 // SetServerIPProvider configures a host IP resolver for DNS A-record validation.
 func (s *Service) SetServerIPProvider(fn func() (ip string, isPublic bool)) {
 	s.serverIPProvider = fn
+}
+
+// SetDNSSyncer configures optional external DNS record synchronization.
+func (s *Service) SetDNSSyncer(syncer DNSSyncer) {
+	s.dnsSyncer = syncer
+}
+
+// SyncDomainDNS upserts a DNS record for domain d via the configured provider.
+func (s *Service) SyncDomainDNS(ctx context.Context, d *Domain, targetIP string) error {
+	if s.dnsSyncer == nil || d == nil || strings.TrimSpace(d.DNSProviderID) == "" {
+		return nil
+	}
+	ip := strings.TrimSpace(targetIP)
+	if ip == "" && s.serverIPProvider != nil {
+		hostIP, _ := s.serverIPProvider()
+		ip = strings.TrimSpace(hostIP)
+	}
+	if ip == "" {
+		return errors.New("target IP is required for DNS sync")
+	}
+	recID, err := s.dnsSyncer.SyncDomainRecord(ctx, d.DNSProviderID, d.Hostname, ip, "", d.DNSProxied)
+	if err != nil {
+		return err
+	}
+	if recID != "" {
+		d.DNSRecordID = recID
+		if s.repo != nil {
+			_ = s.repo.Update(ctx, *d)
+		}
+	}
+	return nil
 }
 
 // ResolveServiceMeta looks up service metadata via the configured reconciler resolver.
@@ -338,10 +376,22 @@ func (s *Service) UpdateDomain(ctx context.Context, d Domain) (*Domain, error) {
 
 // DeleteDomain deletes a domain rule and refreshes Caddy.
 func (s *Service) DeleteDomain(ctx context.Context, id string) error {
+	return s.DeleteDomainWithOptions(ctx, id, false)
+}
+
+// DeleteDomainWithOptions deletes a domain rule, optionally removing its synced
+// DNS record from the configured external DNS provider first.
+func (s *Service) DeleteDomainWithOptions(ctx context.Context, id string, deleteDNSRecord bool) error {
 	if s.repo == nil {
 		return errors.New("repository not initialized")
 	}
 	existing, _ := s.repo.Get(ctx, id)
+	if deleteDNSRecord && existing != nil && s.dnsSyncer != nil && existing.DNSProviderID != "" && existing.DNSRecordID != "" {
+		if err := s.dnsSyncer.DeleteDomainRecord(ctx, existing.DNSProviderID, existing.Hostname, existing.DNSRecordID); err != nil {
+			activity.RecordActivity(ctx, "operator", "domain.dns_delete_failed", "domain", id, existing.ProjectID, existing.ServiceID, "warning",
+				fmt.Sprintf("Failed to remove DNS record for '%s': %v", existing.Hostname, err), "")
+		}
+	}
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}

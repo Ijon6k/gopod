@@ -60,6 +60,10 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 				"id":              strProp("Existing domain ID to update (omit to create)"),
 				"projectId":       strProp("Owning project ID"),
 				"serviceId":       strProp("Target service ID"),
+				"dnsProviderId":   strProp("Optional DNS provider ID for record sync"),
+				"autoSyncDns":     boolProp("Upsert DNS record at provider"),
+				"dnsTargetIp":     strProp("Optional target IP override for DNS sync"),
+				"dnsProxied":      boolProp("Enable Cloudflare proxy flag when syncing"),
 				"targetContainer": strProp("Optional compose/pod container target name"),
 				"hostname":        strProp("Public hostname (e.g. app.example.com)"),
 				"containerPort":   intProp("Target container port"),
@@ -88,6 +92,20 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 				if d.PathPrefix == "" {
 					d.PathPrefix = "/"
 				}
+				var in struct {
+					ID            string `json:"id"`
+					ProjectID     string `json:"projectId"`
+					ServiceID     string `json:"serviceId"`
+					DNSProviderID string `json:"dnsProviderId"`
+					AutoSyncDNS   bool   `json:"autoSyncDns"`
+					DNSTargetIP   string `json:"dnsTargetIp"`
+					DNSProxied    bool   `json:"dnsProxied"`
+				}
+				_ = decodeArgs(raw, &in)
+				if in.DNSProviderID != "" {
+					d.DNSProviderID = in.DNSProviderID
+					d.DNSProxied = in.DNSProxied
+				}
 				var saved *ingress.Domain
 				if strings.TrimSpace(d.ID) != "" {
 					existing, err := deps.Ingress.GetDomain(ctx, d.ID)
@@ -96,6 +114,10 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 					}
 					if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
 						return nil, err
+					}
+					if d.DNSProviderID == "" {
+						d.DNSProviderID = existing.DNSProviderID
+						d.DNSRecordID = existing.DNSRecordID
 					}
 					saved, err = deps.Ingress.UpdateDomain(ctx, d)
 					if err != nil {
@@ -106,6 +128,11 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 					saved, err = deps.Ingress.CreateDomain(ctx, d)
 					if err != nil {
 						return nil, err
+					}
+				}
+				if in.AutoSyncDNS && saved.DNSProviderID != "" {
+					if syncErr := deps.Ingress.SyncDomainDNS(ctx, saved, in.DNSTargetIP); syncErr != nil {
+						return nil, fmt.Errorf("domain saved, but DNS sync failed: %w", syncErr)
 					}
 				}
 				// Resolve DNS immediately so Cloudflare/valid records do not stay
@@ -122,13 +149,14 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 			Name:          "domains_delete",
 			Category:      "domains",
 			Description:   "Delete an ingress domain route and reconcile Caddy.",
-			InputSchema:   objSchema(map[string]any{"domainId": strProp("Domain ID to delete")}, "domainId"),
+			InputSchema:   objSchema(map[string]any{"domainId": strProp("Domain ID to delete"), "deleteDnsRecord": boolProp("Also delete synced DNS record at provider (default false)")}, "domainId"),
 			Permission:    auth.PermissionManageDomains,
 			RiskLevel:     RiskDestructive,
 			ProjectScoped: true,
 			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
 				var in struct {
-					DomainID string `json:"domainId"`
+					DomainID        string `json:"domainId"`
+					DeleteDNSRecord bool   `json:"deleteDnsRecord"`
 				}
 				if err := decodeArgs(raw, &in); err != nil {
 					return nil, err
@@ -140,7 +168,7 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 				if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
 					return nil, err
 				}
-				if err := deps.Ingress.DeleteDomain(ctx, existing.ID); err != nil {
+				if err := deps.Ingress.DeleteDomainWithOptions(ctx, existing.ID, in.DeleteDNSRecord); err != nil {
 					return nil, err
 				}
 				return map[string]any{"deleted": true, "domainId": existing.ID}, nil

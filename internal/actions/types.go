@@ -12,6 +12,7 @@ import (
 	"github.com/ijon6k/gopod/internal/audit"
 	"github.com/ijon6k/gopod/internal/auth"
 	"github.com/ijon6k/gopod/internal/credentials"
+	"github.com/ijon6k/gopod/internal/dns"
 	"github.com/ijon6k/gopod/internal/githubapp"
 	"github.com/ijon6k/gopod/internal/ingress"
 	"github.com/ijon6k/gopod/internal/notifications"
@@ -165,6 +166,7 @@ type Deps struct {
 	Runtime          *runtime.Service
 	Storage          *storage.Service
 	Credentials      *credentials.Service
+	DNS              *dns.Service
 	GitHubApps       *githubapp.Service
 	Notifications    *notifications.Service
 	Audit            *audit.Service

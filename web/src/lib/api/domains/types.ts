@@ -29,6 +29,11 @@ export interface Domain {
 	publishedPort?: number;
 	targetPort?: number;
 	dnsStatus?: 'valid' | 'pending' | 'mismatch' | 'error';
+	dnsProviderId?: string;
+	dnsRecordId?: string;
+	dnsProxied?: boolean;
+	autoSyncDns?: boolean;
+	dnsTargetIp?: string;
 	resolvedIp?: string;
 	resolvedIps?: string[];
 	behindCloudflare?: boolean;

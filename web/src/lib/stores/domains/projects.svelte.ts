@@ -581,14 +581,14 @@ export class ProjectsDomainStore {
 		}
 	}
 
-	async deleteDomain(domainId: string): Promise<void> {
+	async deleteDomain(domainId: string, deleteDnsRecord = false): Promise<void> {
 		const idx = this.domains.findIndex((d) => d.id === domainId);
 		if (idx === -1) return;
 		const removed = this.domains[idx];
 		const priorNeighborId = idx > 0 ? this.domains[idx - 1].id : null;
 		this.domains.splice(idx, 1);
 		try {
-			await api.domains.delete(domainId);
+			await api.domains.delete(domainId, deleteDnsRecord);
 		} catch (err) {
 			// Restore unless a newer server list already contains the row; anchor
 			// after the former neighbor so the original order survives the re-add.

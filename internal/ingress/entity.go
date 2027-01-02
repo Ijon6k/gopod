@@ -31,6 +31,9 @@ type Domain struct {
 	// password hash exists for the domain.
 	HasBasicAuth     bool            `json:"hasBasicAuth"`
 	DNSStatus        string          `json:"dnsStatus"`
+	DNSProviderID    string          `json:"dnsProviderId,omitempty"`
+	DNSRecordID      string          `json:"dnsRecordId,omitempty"`
+	DNSProxied       bool            `json:"dnsProxied,omitempty"`
 	ResolvedIP       string          `json:"resolvedIp,omitempty"`
 	ResolvedIPs      []string        `json:"resolvedIps,omitempty"`
 	BehindCloudflare bool            `json:"behindCloudflare,omitempty"`

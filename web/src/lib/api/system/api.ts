@@ -251,10 +251,18 @@ export const systemApi = {
 
 	async createNotification(data: {
 		name: string;
-		provider: 'discord' | 'telegram';
+		provider: 'discord' | 'telegram' | 'smtp' | 'webhook';
 		webhookUrl?: string;
+		signingSecret?: string;
 		botToken?: string;
 		chatId?: string;
+		smtpHost?: string;
+		smtpPort?: number;
+		smtpUser?: string;
+		smtpPass?: string;
+		smtpFrom?: string;
+		smtpTo?: string;
+		smtpTls?: 'starttls' | 'tls' | 'none';
 		events: string[];
 		projectId?: string;
 		serviceId?: string;
@@ -269,8 +277,16 @@ export const systemApi = {
 		data: {
 			name?: string;
 			webhookUrl?: string;
+			signingSecret?: string;
 			botToken?: string;
 			chatId?: string;
+			smtpHost?: string;
+			smtpPort?: number;
+			smtpUser?: string;
+			smtpPass?: string;
+			smtpFrom?: string;
+			smtpTo?: string;
+			smtpTls?: 'starttls' | 'tls' | 'none';
 			events?: string[];
 			projectId?: string;
 			serviceId?: string;

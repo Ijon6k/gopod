@@ -77,6 +77,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/domains/{id}", h.middleware.RequireAuth(h.handleDeleteDomain))
 	mux.HandleFunc("POST /api/domains/{id}/revalidate", h.middleware.RequireAuth(h.handleRevalidateDomain))
 	mux.HandleFunc("POST /api/domains/{id}/maintenance", h.middleware.RequireAuth(h.handleSetMaintenance))
+	mux.HandleFunc("GET /api/domains/uptime", h.middleware.RequireAuth(h.handleListUptime))
+	mux.HandleFunc("GET /api/domains/{id}/uptime/incidents", h.middleware.RequireAuth(h.handleListUptimeIncidents))
 	mux.HandleFunc("GET /api/traffic/requests", h.middleware.RequireAuth(h.handleTrafficRequests))
 	mux.HandleFunc("GET /api/traffic/metrics", h.middleware.RequireAuth(h.handleTrafficMetrics))
 	mux.HandleFunc("GET /api/ingress/caddyfile", h.middleware.RequireAdmin(h.handleGetCaddyfile))
@@ -288,6 +290,57 @@ func (h *Handler) handleSetMaintenance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) handleListUptime(w http.ResponseWriter, r *http.Request) {
+	if h.middleware != nil && !h.middleware.HasPermission(r, auth.PermissionViewMonitoring) {
+		httputil.WriteError(w, http.StatusForbidden, "Permission 'canViewMonitoring' required")
+		return
+	}
+	domains, err := h.service.ListDomains(r.Context(), r.URL.Query().Get("projectId"))
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]DomainUptime, 0, len(domains))
+	restricted, allowed := false, map[string]bool(nil)
+	if h.middleware != nil {
+		restricted, allowed = h.middleware.AllowedProjectSet(r)
+	}
+	for _, d := range domains {
+		if restricted && (!allowed[d.ProjectID] || !h.middleware.CanAccessService(r, d.ProjectID, d.ServiceID)) {
+			continue
+		}
+		if d.Uptime != nil {
+			out = append(out, *d.Uptime)
+		} else {
+			status := "unknown"
+			if d.MaintenanceEnabled {
+				status = "maintenance"
+			}
+			out = append(out, DomainUptime{DomainID: d.ID, Status: status})
+		}
+	}
+	httputil.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) handleListUptimeIncidents(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := h.ensureDomainAccess(w, r, id, false); !ok {
+		return
+	}
+	limit := 25
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 100 {
+			limit = n
+		}
+	}
+	incidents, err := h.service.ListDomainUptimeIncidents(r.Context(), id, limit)
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, incidents)
 }
 
 func (h *Handler) authorizeTrafficFilter(w http.ResponseWriter, r *http.Request, filter *TrafficFilter) (bool, map[string]bool, bool) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/internal/notifications"
 	"github.com/ijon6k/gopod/internal/podman"
 	"github.com/ijon6k/gopod/internal/runtime"
 )
@@ -251,21 +252,53 @@ func buildOpsActions(deps Deps) []Action {
 		{
 			Name:        "notifications_manage",
 			Category:    "notifications",
-			Description: "List configured Discord/Telegram notification channels or send a test notification.",
+			Description: "Manage Discord, Telegram, SMTP email, or generic webhook notification channels.",
 			InputSchema: objSchema(map[string]any{
-				"action":    enumProp("Notification action", "list", "test"),
-				"channelId": strProp("Channel ID (required for test)"),
+				"action":        enumProp("Notification action", "list", "create", "delete", "test"),
+				"channelId":     strProp("Channel ID (required for delete, test)"),
+				"name":          strProp("Channel display name (required for create)"),
+				"provider":      enumProp("Provider type (required for create)", "discord", "telegram", "smtp", "webhook"),
+				"webhookUrl":    strProp("Webhook URL for discord or webhook providers"),
+				"signingSecret": strProp("Optional HMAC-SHA256 secret for webhook provider"),
+				"botToken":      strProp("Bot token for telegram provider"),
+				"chatId":        strProp("Chat ID for telegram provider"),
+				"smtpHost":      strProp("SMTP server host"),
+				"smtpPort":      intProp("SMTP server port (default 587)"),
+				"smtpUser":      strProp("SMTP username"),
+				"smtpPass":      strProp("SMTP password"),
+				"smtpFrom":      strProp("SMTP sender email"),
+				"smtpTo":        strProp("Comma-separated recipient emails"),
+				"smtpTls":       enumProp("SMTP TLS mode", "starttls", "tls", "none"),
+				"events":        map[string]any{"type": "array", "description": "Subscribed event keys", "items": strProp("Event key")},
+				"projectId":     strProp("Optional project scope ID"),
+				"serviceId":     strProp("Optional service scope ID"),
 			}, "action"),
 			Permission:    auth.PermissionManageBackups,
 			RiskLevel:     RiskWrite,
 			ProjectScoped: false,
 			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
-				if caller.IsProjectScopedToken() {
-					return nil, fmt.Errorf("%w: project-scoped tokens cannot manage notifications", ErrForbidden)
+				if caller.User == nil || !caller.User.IsAdmin() || caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: administrator privileges required to manage notifications", ErrForbidden)
 				}
 				var in struct {
-					Action    string `json:"action"`
-					ChannelID string `json:"channelId"`
+					Action        string   `json:"action"`
+					ChannelID     string   `json:"channelId"`
+					Name          string   `json:"name"`
+					Provider      string   `json:"provider"`
+					WebhookURL    string   `json:"webhookUrl"`
+					SigningSecret string   `json:"signingSecret"`
+					BotToken      string   `json:"botToken"`
+					ChatID        string   `json:"chatId"`
+					SMTPHost      string   `json:"smtpHost"`
+					SMTPPort      int      `json:"smtpPort"`
+					SMTPUser      string   `json:"smtpUser"`
+					SMTPPass      string   `json:"smtpPass"`
+					SMTPFrom      string   `json:"smtpFrom"`
+					SMTPTo        string   `json:"smtpTo"`
+					SMTPTLS       string   `json:"smtpTls"`
+					Events        []string `json:"events"`
+					ProjectID     *string  `json:"projectId"`
+					ServiceID     *string  `json:"serviceId"`
 				}
 				if err := decodeArgs(raw, &in); err != nil {
 					return nil, err
@@ -280,6 +313,38 @@ func buildOpsActions(deps Deps) []Action {
 						return nil, err
 					}
 					return map[string]any{"channels": channels}, nil
+				case "create":
+					ch, err := deps.Notifications.CreateChannel(ctx, notifications.UpsertChannelRequest{
+						Name:          in.Name,
+						Provider:      in.Provider,
+						WebhookURL:    in.WebhookURL,
+						SigningSecret: in.SigningSecret,
+						BotToken:      in.BotToken,
+						ChatID:        in.ChatID,
+						SMTPHost:      in.SMTPHost,
+						SMTPPort:      in.SMTPPort,
+						SMTPUser:      in.SMTPUser,
+						SMTPPass:      in.SMTPPass,
+						SMTPFrom:      in.SMTPFrom,
+						SMTPTo:        in.SMTPTo,
+						SMTPTLS:       in.SMTPTLS,
+						Events:        in.Events,
+						ProjectID:     in.ProjectID,
+						ServiceID:     in.ServiceID,
+					})
+					if err != nil {
+						return nil, fmt.Errorf("%w: %v", ErrBadInput, err)
+					}
+					return ch, nil
+				case "delete":
+					id := strings.TrimSpace(in.ChannelID)
+					if id == "" {
+						return nil, fmt.Errorf("%w: channelId is required for delete", ErrBadInput)
+					}
+					if err := deps.Notifications.DeleteChannel(ctx, id); err != nil {
+						return nil, err
+					}
+					return map[string]any{"channelId": id, "deleted": true}, nil
 				case "test":
 					id := strings.TrimSpace(in.ChannelID)
 					if id == "" {
@@ -290,7 +355,7 @@ func buildOpsActions(deps Deps) []Action {
 					}
 					return map[string]any{"channelId": id, "sent": true}, nil
 				default:
-					return nil, fmt.Errorf("%w: action must be list or test", ErrBadInput)
+					return nil, fmt.Errorf("%w: action must be list, create, delete, or test", ErrBadInput)
 				}
 			},
 		},

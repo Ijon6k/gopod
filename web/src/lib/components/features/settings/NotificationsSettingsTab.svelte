@@ -37,12 +37,18 @@
 		{ id: 'container.alert', label: 'Container health alert' },
 		{ id: 'service.lifecycle', label: 'Service lifecycle changes' },
 		{ id: 'domain.changed', label: 'Domain & ingress changes' },
+		{ id: 'uptime.down', label: 'Domain uptime down' },
+		{ id: 'uptime.recovered', label: 'Domain uptime recovered' },
 		{ id: 'security.alert', label: 'Security & access alerts' }
 	];
 
 	const eventPresets: { label: string; events: string[] }[] = [
-		{ label: 'Critical Only', events: ['deploy.failed', 'backup.failed', 'security.alert'] },
+		{
+			label: 'Critical Only',
+			events: ['deploy.failed', 'backup.failed', 'uptime.down', 'security.alert']
+		},
 		{ label: 'Deployments', events: ['deploy.succeeded', 'deploy.failed', 'service.lifecycle'] },
+		{ label: 'Uptime', events: ['uptime.down', 'uptime.recovered'] },
 		{ label: 'Backups & Storage', events: ['backup.succeeded', 'backup.failed'] },
 		{ label: 'Security & Audit', events: ['security.alert', 'domain.changed'] },
 		{ label: 'Full Operations', events: availableEvents.map((e) => e.id) }
@@ -56,11 +62,21 @@
 	let testingId = $state<string | null>(null);
 	let deletingChannel = $state<NotificationChannel | null>(null);
 
+	type NotificationProvider = 'discord' | 'telegram' | 'smtp' | 'webhook';
+
 	let formName = $state('');
-	let formProvider = $state<'discord' | 'telegram'>('discord');
+	let formProvider = $state<NotificationProvider>('discord');
 	let formWebhookUrl = $state('');
+	let formSigningSecret = $state('');
 	let formBotToken = $state('');
 	let formChatId = $state('');
+	let formSmtpHost = $state('');
+	let formSmtpPort = $state('587');
+	let formSmtpUser = $state('');
+	let formSmtpPass = $state('');
+	let formSmtpFrom = $state('');
+	let formSmtpTo = $state('');
+	let formSmtpTls = $state<'starttls' | 'tls' | 'none'>('starttls');
 	let formProjectId = $state('');
 	let formServiceId = $state('');
 	let formEvents = $state<string[]>(['deploy.failed', 'backup.failed']);
@@ -118,21 +134,43 @@
 		formName = '';
 		formProvider = 'discord';
 		formWebhookUrl = '';
+		formSigningSecret = '';
 		formBotToken = '';
 		formChatId = '';
+		formSmtpHost = '';
+		formSmtpPort = '587';
+		formSmtpUser = '';
+		formSmtpPass = '';
+		formSmtpFrom = '';
+		formSmtpTo = '';
+		formSmtpTls = 'starttls';
 		formProjectId = '';
 		formServiceId = '';
-		formEvents = ['deploy.failed', 'backup.failed'];
+		formEvents = ['deploy.failed', 'backup.failed', 'uptime.down'];
 		showForm = true;
 	}
 
 	function openEditForm(ch: NotificationChannel) {
 		editingChannel = ch;
 		formName = ch.name;
-		formProvider = ch.provider === 'telegram' ? 'telegram' : 'discord';
+		formProvider =
+			ch.provider === 'telegram' || ch.provider === 'smtp' || ch.provider === 'webhook'
+				? ch.provider
+				: 'discord';
 		formWebhookUrl = '';
+		formSigningSecret = '';
 		formBotToken = '';
 		formChatId = ch.chatId || '';
+		formSmtpHost = ch.smtpHost || '';
+		formSmtpPort = String(ch.smtpPort || 587);
+		formSmtpUser = ch.smtpUser || '';
+		formSmtpPass = '';
+		formSmtpFrom = ch.smtpFrom || '';
+		formSmtpTo = ch.smtpTo || '';
+		formSmtpTls =
+			ch.smtpTls === 'tls' || ch.smtpTls === 'none' || ch.smtpTls === 'starttls'
+				? ch.smtpTls
+				: 'starttls';
 		formProjectId = ch.projectId || '';
 		formServiceId = ch.serviceId || '';
 		formEvents = [...(ch.events || ['deploy.failed', 'backup.failed'])];
@@ -143,21 +181,37 @@
 		showForm = false;
 		editingChannel = null;
 		formWebhookUrl = '';
+		formSigningSecret = '';
 		formBotToken = '';
+		formSmtpPass = '';
 	}
 
 	async function handleSave() {
 		if (isSaving) return;
 		isSaving = true;
 		try {
+			const parsedPort = Number.parseInt(formSmtpPort, 10) || 587;
 			if (editingChannel) {
 				const updated = await api.system.updateNotification(editingChannel.id, {
 					name: formName.trim(),
 					webhookUrl:
-						formProvider === 'discord' && formWebhookUrl.trim() ? formWebhookUrl.trim() : undefined,
+						(formProvider === 'discord' || formProvider === 'webhook') && formWebhookUrl.trim()
+							? formWebhookUrl.trim()
+							: undefined,
+					signingSecret:
+						formProvider === 'webhook' && formSigningSecret.trim()
+							? formSigningSecret.trim()
+							: undefined,
 					botToken:
 						formProvider === 'telegram' && formBotToken.trim() ? formBotToken.trim() : undefined,
 					chatId: formProvider === 'telegram' ? formChatId.trim() : undefined,
+					smtpHost: formProvider === 'smtp' ? formSmtpHost.trim() : undefined,
+					smtpPort: formProvider === 'smtp' ? parsedPort : undefined,
+					smtpUser: formProvider === 'smtp' ? formSmtpUser.trim() : undefined,
+					smtpPass: formProvider === 'smtp' && formSmtpPass ? formSmtpPass : undefined,
+					smtpFrom: formProvider === 'smtp' ? formSmtpFrom.trim() : undefined,
+					smtpTo: formProvider === 'smtp' ? formSmtpTo.trim() : undefined,
+					smtpTls: formProvider === 'smtp' ? formSmtpTls : undefined,
 					events: formEvents,
 					projectId: formProjectId,
 					serviceId: formServiceId
@@ -173,9 +227,23 @@
 				const created = await api.system.createNotification({
 					name: formName.trim(),
 					provider: formProvider,
-					webhookUrl: formProvider === 'discord' ? formWebhookUrl.trim() : undefined,
+					webhookUrl:
+						formProvider === 'discord' || formProvider === 'webhook'
+							? formWebhookUrl.trim()
+							: undefined,
+					signingSecret:
+						formProvider === 'webhook' && formSigningSecret.trim()
+							? formSigningSecret.trim()
+							: undefined,
 					botToken: formProvider === 'telegram' ? formBotToken.trim() : undefined,
 					chatId: formProvider === 'telegram' ? formChatId.trim() : undefined,
+					smtpHost: formProvider === 'smtp' ? formSmtpHost.trim() : undefined,
+					smtpPort: formProvider === 'smtp' ? parsedPort : undefined,
+					smtpUser: formProvider === 'smtp' ? formSmtpUser.trim() || undefined : undefined,
+					smtpPass: formProvider === 'smtp' ? formSmtpPass || undefined : undefined,
+					smtpFrom: formProvider === 'smtp' ? formSmtpFrom.trim() : undefined,
+					smtpTo: formProvider === 'smtp' ? formSmtpTo.trim() : undefined,
+					smtpTls: formProvider === 'smtp' ? formSmtpTls : undefined,
 					events: formEvents,
 					projectId: formProjectId || undefined,
 					serviceId: formServiceId || undefined,
@@ -258,8 +326,8 @@
 						Alerting &amp; Webhook Notifications
 					</h3>
 					<p class="m-0 text-[11px] text-[var(--text-tertiary)]">
-						Send real-time deployment outcomes and scheduled backup alerts to Discord or Telegram.
-						Secrets are encrypted at rest with the cluster master key.
+						Send deployment, backup, uptime, and security alerts to Discord, Telegram, SMTP email,
+						or generic webhooks. Secrets are encrypted at rest with the cluster master key.
 					</p>
 				</div>
 			</div>
@@ -285,11 +353,15 @@
 							value={formProvider}
 							disabled={editingChannel !== null}
 							onValueChange={(v: any) => {
-								if (v === 'discord' || v === 'telegram') formProvider = v;
+								if (v === 'discord' || v === 'telegram' || v === 'smtp' || v === 'webhook') {
+									formProvider = v;
+								}
 							}}
 							options={[
 								{ label: 'Discord Webhook', value: 'discord' },
-								{ label: 'Telegram Bot', value: 'telegram' }
+								{ label: 'Telegram Bot', value: 'telegram' },
+								{ label: 'SMTP Email', value: 'smtp' },
+								{ label: 'Generic Webhook', value: 'webhook' }
 							]}
 							size="sm"
 						/>
@@ -312,6 +384,102 @@
 							<strong>Setup tip:</strong> Open Discord
 							<em>Server Settings → Integrations → Webhooks → New Webhook</em>, choose a channel,
 							and paste the copied webhook URL here.
+						</div>
+					</Banner>
+				{:else if formProvider === 'webhook'}
+					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<Field label="Webhook URL (HTTPS)">
+							<PasswordInput
+								bind:value={formWebhookUrl}
+								size="sm"
+								placeholder={editingChannel
+									? 'Leave blank to keep existing webhook URL'
+									: 'https://hooks.example.com/gopod'}
+								class="font-mono text-xs"
+							/>
+						</Field>
+						<Field label="Signing secret (optional HMAC-SHA256)">
+							<PasswordInput
+								bind:value={formSigningSecret}
+								size="sm"
+								placeholder={editingChannel?.hasSigningSecret
+									? 'Leave blank to keep existing secret'
+									: 'Optional secret for X-GoPod-Signature-256'}
+								class="font-mono text-xs"
+							/>
+						</Field>
+					</div>
+					<Banner variant="default" size="sm">
+						<div class="text-xs text-[var(--text-secondary)]">
+							<strong>Setup tip:</strong> GoPod POSTs JSON payloads with
+							<code>event</code>, <code>title</code>, <code>message</code>, <code>fields</code>, and
+							<code>timestamp</code>. When a signing secret is set, verify the
+							<code>X-GoPod-Signature-256: sha256=&lt;hex&gt;</code> header against the raw body.
+						</div>
+					</Banner>
+				{:else if formProvider === 'smtp'}
+					<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+						<Field label="SMTP host">
+							<Input
+								bind:value={formSmtpHost}
+								placeholder="smtp.example.com"
+								class="font-mono text-xs"
+							/>
+						</Field>
+						<Field label="Port">
+							<Input bind:value={formSmtpPort} placeholder="587" class="font-mono text-xs" />
+						</Field>
+						<Field label="TLS mode">
+							<Select
+								bind:value={formSmtpTls}
+								options={[
+									{ label: 'STARTTLS (587)', value: 'starttls' },
+									{ label: 'Implicit TLS (465)', value: 'tls' },
+									{ label: 'Plain (relay only)', value: 'none' }
+								]}
+								size="sm"
+							/>
+						</Field>
+					</div>
+					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<Field label="SMTP username (optional)">
+							<Input
+								bind:value={formSmtpUser}
+								placeholder="alerts@example.com"
+								class="font-mono text-xs"
+							/>
+						</Field>
+						<Field label="SMTP password (optional)">
+							<PasswordInput
+								bind:value={formSmtpPass}
+								size="sm"
+								placeholder={editingChannel?.hasSecret
+									? 'Leave blank to keep existing password'
+									: 'App password or SMTP secret'}
+								class="font-mono text-xs"
+							/>
+						</Field>
+					</div>
+					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<Field label="From address">
+							<Input
+								bind:value={formSmtpFrom}
+								placeholder="gopod@example.com"
+								class="font-mono text-xs"
+							/>
+						</Field>
+						<Field label="To recipients (comma-separated)">
+							<Input
+								bind:value={formSmtpTo}
+								placeholder="ops@example.com, admin@example.com"
+								class="font-mono text-xs"
+							/>
+						</Field>
+					</div>
+					<Banner variant="default" size="sm">
+						<div class="text-xs text-[var(--text-secondary)]">
+							<strong>Setup tip:</strong> Works with any standard SMTP server (Resend, Postmark, Amazon
+							SES, Mailgun, or self-hosted relays). Passwords are encrypted at rest.
 						</div>
 					</Banner>
 				{:else}
@@ -447,8 +615,8 @@
 					{:else if channels.length === 0}
 						<TableRow>
 							<TableCell colspan={7} class="py-6 text-center text-xs text-[var(--text-tertiary)]">
-								No alert channels configured yet. Add Discord or Telegram above to receive deploy
-								and backup notifications.
+								No alert channels configured yet. Add Discord, Telegram, SMTP email, or a generic
+								webhook above to receive alerts.
 							</TableCell>
 						</TableRow>
 					{:else}
@@ -458,9 +626,15 @@
 									<div class="flex flex-col">
 										<span class="font-medium text-[var(--text-primary)]">{ch.name}</span>
 										<span class="font-mono text-[11px] text-[var(--text-tertiary)]">
-											{ch.provider === 'discord'
-												? ch.webhookHint || 'Webhook configured'
-												: `Chat ${ch.chatId}`}
+											{#if ch.provider === 'discord' || ch.provider === 'webhook'}
+												{ch.webhookHint || 'Webhook configured'}{ch.hasSigningSecret
+													? ' · HMAC'
+													: ''}
+											{:else if ch.provider === 'smtp'}
+												{ch.smtpHost}:{ch.smtpPort || 587} → {ch.smtpTo}
+											{:else}
+												Chat {ch.chatId}
+											{/if}
 										</span>
 									</div>
 								</TableCell>
@@ -496,7 +670,11 @@
 									{/if}
 								</TableCell>
 								<TableCell class="px-3 py-2.5">
-									<Switch checked={ch.enabled} onCheckedChange={() => handleToggleEnabled(ch)} />
+									<Switch
+										checked={ch.enabled}
+										aria-label={`Toggle ${ch.name} notifications`}
+										onCheckedChange={() => handleToggleEnabled(ch)}
+									/>
 								</TableCell>
 								<TableCell class="px-3.5 py-2.5 text-right">
 									<div class="inline-flex items-center gap-1.5">

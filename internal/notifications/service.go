@@ -3,7 +3,9 @@ package notifications
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -43,6 +45,8 @@ var allowedEvents = map[string]bool{
 	EventServiceLifecycle: true,
 	EventDomainChanged:    true,
 	EventSecurityAlert:    true,
+	EventUptimeDown:       true,
+	EventUptimeRecovered:  true,
 }
 
 type auditMetaKey struct{}
@@ -72,6 +76,7 @@ type Service struct {
 	telegramAPIBase   string
 	allowTestHTTP     bool
 	allowTestLoopback bool
+	smtpSender        func(ctx context.Context, cfg ChannelConfig, event, title, message string, fields map[string]string) error
 	audit             AuditRecorder
 }
 
@@ -193,6 +198,34 @@ func isBlockedWebhookIP(ip net.IP) bool {
 		}
 	}
 	return false
+}
+
+func validateGenericWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, error) {
+	clean := strings.TrimSpace(raw)
+	u, err := url.Parse(clean)
+	if err != nil {
+		return "", fmt.Errorf("invalid webhook URL: %w", err)
+	}
+	if u.User != nil {
+		return "", errors.New("webhook URL must not contain credentials")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && (!allowTestHTTP || scheme != "http") {
+		return "", errors.New("webhook URL must use https://")
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return "", errors.New("webhook URL missing hostname")
+	}
+	if !allowLoopback {
+		if host == "localhost" || host == "metadata.google.internal" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+			return "", fmt.Errorf("webhook host %q is not permitted", host)
+		}
+		if ip := net.ParseIP(host); ip != nil && isBlockedWebhookIP(ip) {
+			return "", fmt.Errorf("webhook IP %q is not permitted", host)
+		}
+	}
+	return clean, nil
 }
 
 func validateWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, error) {
@@ -317,11 +350,25 @@ func (s *Service) ListChannels(ctx context.Context) ([]Channel, error) {
 						ch.WebhookHint = maskWebhookURL(cfg.WebhookURL)
 						ch.HasSecret = true
 					}
+					if cfg.SigningSecret != "" {
+						ch.HasSigningSecret = true
+					}
 					if cfg.ChatID != "" {
 						ch.ChatID = cfg.ChatID
 					}
 					if cfg.BotToken != "" {
 						ch.HasSecret = true
+					}
+					if cfg.SMTPHost != "" {
+						ch.SMTPHost = cfg.SMTPHost
+						ch.SMTPPort = cfg.SMTPPort
+						ch.SMTPUser = cfg.SMTPUser
+						ch.SMTPFrom = cfg.SMTPFrom
+						ch.SMTPTo = cfg.SMTPTo
+						ch.SMTPTLS = cfg.SMTPTLS
+						if cfg.SMTPPass != "" {
+							ch.HasSecret = true
+						}
 					}
 				}
 			}
@@ -359,8 +406,40 @@ func (s *Service) CreateChannel(ctx context.Context, req UpsertChannelRequest) (
 		}
 		cfg.BotToken = token
 		cfg.ChatID = chatID
+	case "webhook":
+		urlVal, err := validateGenericWebhookURL(req.WebhookURL, s.allowTestHTTP, s.allowTestLoopback)
+		if err != nil {
+			return nil, err
+		}
+		cfg.WebhookURL = urlVal
+		cfg.SigningSecret = strings.TrimSpace(req.SigningSecret)
+	case "smtp":
+		port := req.SMTPPort
+		if port == 0 {
+			port = 587
+		}
+		tlsMode := strings.ToLower(strings.TrimSpace(req.SMTPTLS))
+		if tlsMode == "" {
+			if port == 465 {
+				tlsMode = "tls"
+			} else {
+				tlsMode = "starttls"
+			}
+		}
+		cfg = ChannelConfig{
+			SMTPHost: strings.TrimSpace(req.SMTPHost),
+			SMTPPort: port,
+			SMTPUser: strings.TrimSpace(req.SMTPUser),
+			SMTPPass: req.SMTPPass,
+			SMTPFrom: strings.TrimSpace(req.SMTPFrom),
+			SMTPTo:   strings.TrimSpace(req.SMTPTo),
+			SMTPTLS:  tlsMode,
+		}
+		if err := validateSMTPConfig(cfg, s.allowTestLoopback); err != nil {
+			return nil, err
+		}
 	default:
-		return nil, fmt.Errorf("unsupported provider %q (supported: discord, telegram)", req.Provider)
+		return nil, fmt.Errorf("unsupported provider %q (supported: discord, telegram, smtp, webhook)", req.Provider)
 	}
 
 	rawCfg, _ := json.Marshal(cfg)
@@ -397,16 +476,23 @@ func (s *Service) CreateChannel(ctx context.Context, req UpsertChannelRequest) (
 	}
 
 	ch := &Channel{
-		ID:        id,
-		Name:      name,
-		Provider:  provider,
-		Events:    events,
-		ProjectID: projectID,
-		ServiceID: serviceID,
-		Enabled:   enabled,
-		ChatID:    cfg.ChatID,
-		HasSecret: true,
-		CreatedAt: time.Now(),
+		ID:               id,
+		Name:             name,
+		Provider:         provider,
+		Events:           events,
+		ProjectID:        projectID,
+		ServiceID:        serviceID,
+		Enabled:          enabled,
+		ChatID:           cfg.ChatID,
+		SMTPHost:         cfg.SMTPHost,
+		SMTPPort:         cfg.SMTPPort,
+		SMTPUser:         cfg.SMTPUser,
+		SMTPFrom:         cfg.SMTPFrom,
+		SMTPTo:           cfg.SMTPTo,
+		SMTPTLS:          cfg.SMTPTLS,
+		HasSigningSecret: cfg.SigningSecret != "",
+		HasSecret:        cfg.BotToken != "" || cfg.WebhookURL != "" || cfg.SMTPPass != "",
+		CreatedAt:        time.Now(),
 	}
 	if cfg.WebhookURL != "" {
 		ch.WebhookHint = maskWebhookURL(cfg.WebhookURL)
@@ -450,6 +536,53 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, req UpsertChanne
 		}
 		cfg.WebhookURL = urlVal
 		changed = append(changed, "webhookUrl")
+	}
+	if existingProvider == "webhook" {
+		if strings.TrimSpace(req.WebhookURL) != "" {
+			urlVal, vErr := validateGenericWebhookURL(req.WebhookURL, s.allowTestHTTP, s.allowTestLoopback)
+			if vErr != nil {
+				return nil, vErr
+			}
+			cfg.WebhookURL = urlVal
+			changed = append(changed, "webhookUrl")
+		}
+		if strings.TrimSpace(req.SigningSecret) != "" {
+			cfg.SigningSecret = strings.TrimSpace(req.SigningSecret)
+			changed = append(changed, "signingSecret")
+		}
+	}
+	if existingProvider == "smtp" {
+		if strings.TrimSpace(req.SMTPHost) != "" {
+			cfg.SMTPHost = strings.TrimSpace(req.SMTPHost)
+			changed = append(changed, "smtpHost")
+		}
+		if req.SMTPPort > 0 {
+			cfg.SMTPPort = req.SMTPPort
+			changed = append(changed, "smtpPort")
+		}
+		if req.SMTPUser != "" {
+			cfg.SMTPUser = strings.TrimSpace(req.SMTPUser)
+			changed = append(changed, "smtpUser")
+		}
+		if req.SMTPPass != "" {
+			cfg.SMTPPass = req.SMTPPass
+			changed = append(changed, "smtpPass")
+		}
+		if strings.TrimSpace(req.SMTPFrom) != "" {
+			cfg.SMTPFrom = strings.TrimSpace(req.SMTPFrom)
+			changed = append(changed, "smtpFrom")
+		}
+		if strings.TrimSpace(req.SMTPTo) != "" {
+			cfg.SMTPTo = strings.TrimSpace(req.SMTPTo)
+			changed = append(changed, "smtpTo")
+		}
+		if strings.TrimSpace(req.SMTPTLS) != "" {
+			cfg.SMTPTLS = strings.ToLower(strings.TrimSpace(req.SMTPTLS))
+			changed = append(changed, "smtpTls")
+		}
+		if vErr := validateSMTPConfig(cfg, s.allowTestLoopback); vErr != nil {
+			return nil, vErr
+		}
 	}
 	if existingProvider == "telegram" {
 		if strings.TrimSpace(req.BotToken) != "" {
@@ -736,7 +869,7 @@ func (s *Service) sendProvider(ctx context.Context, provider string, cfg Channel
 				},
 			},
 		}
-		return s.postJSON(ctx, cfg.WebhookURL, payload)
+		return s.postJSON(ctx, cfg.WebhookURL, payload, "")
 
 	case "telegram":
 		var b strings.Builder
@@ -757,14 +890,28 @@ func (s *Service) sendProvider(ctx context.Context, provider string, cfg Channel
 			"text":       b.String(),
 			"parse_mode": "HTML",
 		}
-		return s.postJSON(ctx, endpoint, payload)
+		return s.postJSON(ctx, endpoint, payload, "")
+
+	case "webhook":
+		payload := map[string]any{
+			"event":     event,
+			"title":     title,
+			"message":   message,
+			"fields":    fields,
+			"timestamp": time.Now().UTC().Format(time.RFC3339),
+			"source":    "gopod",
+		}
+		return s.postJSON(ctx, cfg.WebhookURL, payload, cfg.SigningSecret)
+
+	case "smtp":
+		return s.sendSMTP(ctx, cfg, event, title, message, fields)
 
 	default:
 		return fmt.Errorf("unsupported provider %q", provider)
 	}
 }
 
-func (s *Service) postJSON(ctx context.Context, targetURL string, payload any) error {
+func (s *Service) postJSON(ctx context.Context, targetURL string, payload any, signingSecret string) error {
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -786,6 +933,11 @@ func (s *Service) postJSON(ctx context.Context, targetURL string, payload any) e
 			return reqErr
 		}
 		req.Header.Set("Content-Type", "application/json")
+		if signingSecret != "" {
+			mac := hmac.New(sha256.New, []byte(signingSecret))
+			mac.Write(bodyBytes)
+			req.Header.Set("X-GoPod-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		}
 		resp, doErr := s.httpClient.Do(req)
 		if doErr != nil {
 			lastErr = doErr

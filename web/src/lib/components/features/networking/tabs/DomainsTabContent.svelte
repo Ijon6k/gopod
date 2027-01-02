@@ -261,27 +261,36 @@
 
 								<!-- DNS Status -->
 								<TableCell class="px-3 py-3 whitespace-nowrap">
-									{#if domain.hostname.endsWith('.localhost') || domain.hostname.endsWith('.local') || domain.hostname.includes('127.0.0.1') || domain.hostname === 'localhost'}
-										<Badge variant="success" class="gap-1 text-xs">
-											<CheckCircle size={12} /> Local loopback
-										</Badge>
-									{:else if domain.behindCloudflare}
-										<Badge variant="success" class="gap-1 text-xs">
-											<CloudCheck size={12} /> Behind Cloudflare
-										</Badge>
-									{:else if domain.dnsStatus === 'valid'}
-										<Badge variant="success" class="gap-1 text-xs">
-											<CheckCircle size={12} /> Resolves ({domain.resolvedIp || server.ip})
-										</Badge>
-									{:else if domain.dnsStatus === 'mismatch'}
-										<Badge variant="warning" class="gap-1 text-xs">
-											<Warning size={12} /> IP mismatch
-										</Badge>
-									{:else}
-										<Badge variant="warning" class="gap-1 text-xs">
-											<Warning size={12} /> Pending DNS
-										</Badge>
-									{/if}
+									<div class="flex flex-wrap items-center gap-1.5">
+										{#if domain.hostname.endsWith('.localhost') || domain.hostname.endsWith('.local') || domain.hostname.includes('127.0.0.1') || domain.hostname === 'localhost'}
+											<Badge variant="success" class="gap-1 text-xs">
+												<CheckCircle size={12} /> Local loopback
+											</Badge>
+										{:else if domain.behindCloudflare}
+											<Badge variant="success" class="gap-1 text-xs">
+												<CloudCheck size={12} /> Behind Cloudflare
+											</Badge>
+										{:else if domain.dnsStatus === 'valid'}
+											<Badge variant="success" class="gap-1 text-xs">
+												<CheckCircle size={12} /> Resolves ({domain.resolvedIp || server.ip})
+											</Badge>
+										{:else if domain.dnsStatus === 'mismatch'}
+											<Badge variant="warning" class="gap-1 text-xs">
+												<Warning size={12} /> IP mismatch
+											</Badge>
+										{:else}
+											<Badge variant="warning" class="gap-1 text-xs">
+												<Warning size={12} /> Pending DNS
+											</Badge>
+										{/if}
+										{#if domain.uptime?.status === 'up'}
+											<Badge variant="success" class="text-[11px] tabular-nums">
+												Up{domain.uptime.latencyMs ? ` · ${domain.uptime.latencyMs}ms` : ''}
+											</Badge>
+										{:else if domain.uptime?.status === 'down'}
+											<Badge variant="error" class="text-[11px]">Down</Badge>
+										{/if}
+									</div>
 								</TableCell>
 
 								<!-- TLS Certificate -->

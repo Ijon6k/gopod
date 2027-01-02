@@ -302,7 +302,7 @@ func TestNotificationScopingAndRetry(t *testing.T) {
 	defer srv.Close()
 
 	svc := &Service{httpClient: srv.Client()}
-	if err := svc.postJSON(context.Background(), srv.URL, map[string]string{"ok": "1"}); err != nil {
+	if err := svc.postJSON(context.Background(), srv.URL, map[string]string{"ok": "1"}, ""); err != nil {
 		t.Fatalf("expected retry to succeed on 2nd attempt, got %v", err)
 	}
 	if attempts != 2 {

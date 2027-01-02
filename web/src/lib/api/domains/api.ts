@@ -1,5 +1,5 @@
 import apiClient from '../client';
-import type { DNSCheckResult, Domain } from './types';
+import type { DNSCheckResult, Domain, DomainUptime, DomainUptimeIncident } from './types';
 
 export const domainsApi = {
 	async list(): Promise<Domain[]> {
@@ -38,6 +38,21 @@ export const domainsApi = {
 		const res = await apiClient.post<Domain>(
 			`/domains/${encodeURIComponent(id)}/maintenance`,
 			html === undefined ? { enabled } : { enabled, html }
+		);
+		return res.data;
+	},
+
+	async getUptime(projectId?: string): Promise<DomainUptime[]> {
+		const res = await apiClient.get<DomainUptime[]>('/domains/uptime', {
+			params: projectId ? { projectId } : undefined
+		});
+		return res.data;
+	},
+
+	async getUptimeIncidents(id: string, limit = 25): Promise<DomainUptimeIncident[]> {
+		const res = await apiClient.get<DomainUptimeIncident[]>(
+			`/domains/${encodeURIComponent(id)}/uptime/incidents`,
+			{ params: { limit } }
 		);
 		return res.data;
 	},

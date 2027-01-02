@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -26,12 +27,16 @@ type DNSSyncer interface {
 
 // Service encapsulates ingress routing and telemetry business logic.
 type Service struct {
-	repo             Repository
-	reconciler       *Reconciler
-	settingsDB       *sql.DB
-	serverIPProvider func() (ip string, isPublic bool)
-	dnsSyncer        DNSSyncer
-	reconcileWG      sync.WaitGroup
+	repo                Repository
+	reconciler          *Reconciler
+	settingsDB          *sql.DB
+	serverIPProvider    func() (ip string, isPublic bool)
+	dnsSyncer           DNSSyncer
+	notifier            Notifier
+	uptimeClient        *http.Client
+	uptimeURLOverride   func(Domain) string
+	allowLoopbackUptime bool
+	reconcileWG         sync.WaitGroup
 }
 
 // WaitForReconcile blocks until all in-flight asynchronous reconciliations finish.
@@ -116,6 +121,7 @@ func (s *Service) ListDomains(ctx context.Context, projectID string) ([]Domain, 
 		}
 		domains[i].computeBasicAuthState()
 	}
+	s.attachUptime(ctx, domains)
 	return domains, nil
 }
 
@@ -130,6 +136,9 @@ func (s *Service) GetDomain(ctx context.Context, id string) (*Domain, error) {
 	}
 	if d != nil {
 		d.computeBasicAuthState()
+		one := []Domain{*d}
+		s.attachUptime(ctx, one)
+		d.Uptime = one[0].Uptime
 	}
 	return d, nil
 }

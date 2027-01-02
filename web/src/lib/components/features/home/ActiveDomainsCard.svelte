@@ -121,6 +121,13 @@
 						</div>
 					</div>
 					<div class="flex shrink-0 items-center gap-2">
+						{#if d.uptime?.status === 'down'}
+							<Badge variant="error" class="text-[11px]">Down</Badge>
+						{:else if d.uptime?.status === 'up' && d.uptime.latencyMs}
+							<span class="text-[11px] text-[var(--text-tertiary)] tabular-nums">
+								{d.uptime.latencyMs}ms
+							</span>
+						{/if}
 						<Badge variant={d.tls ? 'success' : 'neutral'} class="gap-1 text-[11px]">
 							{#if d.tls}
 								<LockSimple size={11} />

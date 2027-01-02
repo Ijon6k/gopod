@@ -207,10 +207,28 @@ func TestCLINewCommandsMapToActions(t *testing.T) {
 			},
 		},
 		{
+			name: "domains uptime", args: []string{"domains", "uptime", "dom-1"},
+			action: "uptime_status",
+			check: func(t *testing.T, p map[string]any) {
+				if p["domainId"] != "dom-1" {
+					t.Fatalf("unexpected payload: %#v", p)
+				}
+			},
+		},
+		{
 			name: "notifications test", args: []string{"notifications", "test", "chan-1"},
 			action: "notifications_manage",
 			check: func(t *testing.T, p map[string]any) {
 				if p["action"] != "test" || p["channelId"] != "chan-1" {
+					t.Fatalf("unexpected payload: %#v", p)
+				}
+			},
+		},
+		{
+			name: "notifications create webhook", args: []string{"notifications", "create", "--name", "ops-hook", "--provider", "webhook", "--webhook-url", "https://hooks.example.com/gopod", "--events", "uptime.down,uptime.recovered"},
+			action: "notifications_manage",
+			check: func(t *testing.T, p map[string]any) {
+				if p["action"] != "create" || p["provider"] != "webhook" || p["name"] != "ops-hook" {
 					t.Fatalf("unexpected payload: %#v", p)
 				}
 			},

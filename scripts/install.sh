@@ -775,7 +775,7 @@ EOF
         ;;
 
     # Forward API client subcommands to the Go CLI binary without disturbing host-ops commands.
-    login|logout|whoami|projects|services|deployments|env|quadlet|domains|backups|gc|runtime|audit|actions|api)
+    login|logout|whoami|projects|services|deployments|env|quadlet|domains|caddy|backups|gc|runtime|monitoring|repo|pod|templates|credentials|notifications|traffic|overview|batch|audit|actions|api)
         if [ "$CMD" = "api" ]; then
             if [ $# -eq 0 ]; then
                 echo -e "${RED}Usage: gopod api <status|logs|projects|services|...>${NC}" >&2

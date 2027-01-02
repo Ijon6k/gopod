@@ -32,6 +32,12 @@ func runCLIWithRecorder(t *testing.T, args []string, outPayload *map[string]any,
 		case "/api/audit-log":
 			*outAction = "GET " + r.URL.RequestURI()
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}, "hasMore": false, "nextCursor": ""})
+		case "/api/templates":
+			*outAction = r.Method + " " + r.URL.RequestURI()
+			_ = json.NewEncoder(w).Encode(map[string]any{"deleted": 1})
+		case "/api/templates/restore-builtins":
+			*outAction = r.Method + " " + r.URL.RequestURI()
+			_ = json.NewEncoder(w).Encode(map[string]any{"restored": 52})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -275,5 +281,57 @@ func TestCLITemplatePreviewAndAuditTrailREST(t *testing.T) {
 		if !strings.Contains(action, part) {
 			t.Fatalf("trail request %q missing %q", action, part)
 		}
+	}
+}
+
+func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
+	var payload map[string]any
+	var action string
+
+	code, _, errOut := runCLIWithRecorder(t, []string{"templates", "deploy", "tpl-1", "--project", "proj-1", "--name", "web", "--env", "PORT=8080", "--no-deploy"}, &payload, &action)
+	if code != cli.ExitOK || action != "templates_manage" || payload["action"] != "deploy" || payload["deployNow"] != false {
+		t.Fatalf("templates deploy code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	action = ""
+	code, _, errOut = runCLIWithRecorder(t, []string{"templates", "clear-builtins"}, &payload, &action)
+	if code != cli.ExitOK || action != "DELETE /api/templates?source=builtin" {
+		t.Fatalf("clear-builtins code=%d action=%q err=%s", code, action, errOut)
+	}
+
+	action = ""
+	code, _, errOut = runCLIWithRecorder(t, []string{"templates", "delete-origin", "my-feed"}, &payload, &action)
+	if code != cli.ExitOK || action != "DELETE /api/templates?origin=my-feed" {
+		t.Fatalf("delete-origin code=%d action=%q err=%s", code, action, errOut)
+	}
+
+	action = ""
+	code, _, errOut = runCLIWithRecorder(t, []string{"templates", "restore-builtins"}, &payload, &action)
+	if code != cli.ExitOK || action != "POST /api/templates/restore-builtins" {
+		t.Fatalf("restore-builtins code=%d action=%q err=%s", code, action, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"traffic", "--host", "app.example.com", "--status", "5xx", "--range", "1h", "--limit", "10"}, &payload, &action)
+	if code != cli.ExitOK || action != "traffic_summary" || payload["statusGroup"] != "5xx" {
+		t.Fatalf("traffic code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"overview"}, &payload, &action)
+	if code != cli.ExitOK || action != "cluster_overview" {
+		t.Fatalf("overview code=%d action=%q err=%s", code, action, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"batch", "inspect", "--services", "s1,s2", "--include", "status,logs", "--tail", "20"}, &payload, &action)
+	if code != cli.ExitOK || action != "batch_service_inspect" {
+		t.Fatalf("batch inspect code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"batch", "lifecycle", "restart", "--project", "proj-1", "--dry-run"}, &payload, &action)
+	if code != cli.ExitOK || action != "batch_service_lifecycle" || payload["dryRun"] != true {
+		t.Fatalf("batch lifecycle code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
 }

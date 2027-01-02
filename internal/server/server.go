@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
@@ -401,19 +402,21 @@ func NewServer(cfg Config) (*Server, error) {
 
 	// ── Unified Action Registry & Streamable HTTP MCP Server ──
 	actionRegistry := actions.NewRegistry(actions.Deps{
-		Projects:      projectService,
-		Services:      workloadService,
-		Ingress:       ingressService,
-		Runtime:       runtimeService,
-		Storage:       storageService,
-		Credentials:   credentialsService,
-		GitHubApps:    githubAppService,
-		Notifications: notifService,
-		Audit:         auditService,
-		Activity:      activityStore,
-		Auth:          authService,
-		Access:        accessChecker,
-		Version:       updater.Version,
+		Projects:         projectService,
+		Services:         workloadService,
+		Ingress:          ingressService,
+		Runtime:          runtimeService,
+		Storage:          storageService,
+		Credentials:      credentialsService,
+		GitHubApps:       githubAppService,
+		Notifications:    notifService,
+		Audit:            auditService,
+		Activity:         activityStore,
+		Auth:             authService,
+		Access:           accessChecker,
+		Templates:        templatesStore,
+		PodmanSocketPath: podmanClient.SocketPath,
+		Version:          updater.Version,
 	})
 	authService.SetToolCounter(func(p auth.UserPermissions) (int, int) {
 		return actionRegistry.CountsForPermissions(p)
@@ -464,6 +467,13 @@ func NewServer(cfg Config) (*Server, error) {
 					fileServer.ServeHTTP(w, r)
 					return
 				}
+			}
+
+			// Never serve SPA index.html for missing static assets or immutable chunks;
+			// returning HTML under a JS/CSS URL poisons browser module caches and SW.
+			if isStaticAssetPath(cleanPath) {
+				http.NotFound(w, r)
+				return
 			}
 
 			// SPA Fallback: serve index.html for any client-side route
@@ -676,4 +686,18 @@ func (d *githubAppDispatcher) ListGitHubAppTargets(ctx context.Context, appID st
 func (d *githubAppDispatcher) TriggerGitHubAppDeploy(ctx context.Context, serviceID, branch, commit string) error {
 	_, err := d.workload.TriggerByServiceID(ctx, serviceID, "github-app")
 	return err
+}
+
+func isStaticAssetPath(cleanPath string) bool {
+	if strings.HasPrefix(cleanPath, "_app/") || strings.HasPrefix(cleanPath, "template-icons/") {
+		return true
+	}
+	switch strings.ToLower(path.Ext(cleanPath)) {
+	case ".js", ".mjs", ".css", ".map", ".wasm", ".json", ".webmanifest",
+		".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp",
+		".woff", ".woff2", ".ttf":
+		return true
+	default:
+		return false
+	}
 }

@@ -41,6 +41,7 @@
 
 	let isAdmin = $derived(authStore.isAdmin);
 	let canCreate = $derived(authStore.can('canCreateServices'));
+	let canDelete = $derived(authStore.can('canDeleteServices'));
 	let initialProject = $derived(page.url.searchParams.get('project') || '');
 
 	let sourceOptions = $derived([
@@ -109,9 +110,8 @@
 	}
 
 	function canDeleteTemplate(t: TemplateItem): boolean {
-		if (!canCreate) return false;
 		if (t.source === 'builtin') return isAdmin;
-		return true;
+		return canDelete;
 	}
 
 	async function confirmDeleteTemplate() {
@@ -139,10 +139,12 @@
 		subtitle="Curated Compose blueprints and imported collections normalized for rootless Podman."
 	>
 		{#snippet actions()}
-			{#if canCreate}
+			{#if canCreate || canDelete || isAdmin}
 				<Button variant="secondary" size="sm" onclick={() => (sourcesOpen = true)}>
 					<Stack size={14} /> Manage sources
 				</Button>
+			{/if}
+			{#if canCreate}
 				<Button variant="primary" size="sm" onclick={() => (editorOpen = true)}>
 					<Plus size={14} /> Add / Import
 				</Button>
@@ -362,6 +364,7 @@
 	open={sourcesOpen}
 	{templates}
 	{isAdmin}
+	{canDelete}
 	onClose={() => (sourcesOpen = false)}
 	onChanged={load}
 />

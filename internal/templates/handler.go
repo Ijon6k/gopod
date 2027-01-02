@@ -43,7 +43,7 @@ func (h *Handler) recordAudit(r *http.Request, action, target, status string) {
 	if user, ok := auth.UserFromContext(r.Context()); ok && user != nil && user.Email != "" {
 		actor = user.Email
 	}
-	_ = h.audit.Record(r.Context(), action, actor, target, "templates", r.RemoteAddr, status)
+	_ = h.audit.Record(r.Context(), action, actor, target, "templates", auth.ClientIP(r), status)
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
@@ -54,8 +54,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/templates/restore-builtins", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleRestoreBuiltins))
 	mux.HandleFunc("POST /api/templates", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleSave))
 	mux.HandleFunc("PUT /api/templates/{id}", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleUpdate))
-	mux.HandleFunc("DELETE /api/templates/{id}", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleDelete))
-	mux.HandleFunc("DELETE /api/templates", h.middleware.RequirePermission(auth.PermissionCreateServices, h.handleDeleteBulk))
+	mux.HandleFunc("DELETE /api/templates/{id}", h.middleware.RequirePermission(auth.PermissionDeleteServices, h.handleDelete))
+	mux.HandleFunc("DELETE /api/templates", h.middleware.RequirePermission(auth.PermissionDeleteServices, h.handleDeleteBulk))
 }
 
 func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
@@ -151,8 +151,7 @@ func (h *Handler) rejectProjectScopedToken(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) isAdminRequest(r *http.Request) bool {
-	user, ok := auth.UserFromContext(r.Context())
-	return ok && user != nil && user.IsAdmin()
+	return h.middleware != nil && h.middleware.IsAdmin(r)
 }
 
 func (h *Handler) handleImportURL(w http.ResponseWriter, r *http.Request) {

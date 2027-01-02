@@ -16,7 +16,9 @@
 
 	const toast = useKumoToastManager();
 
-	let activeTab = $derived(page.params.tab ?? 'domains');
+	let activeTab = $derived(
+		page.params.tab === 'traffic' ? 'requests' : (page.params.tab ?? 'domains')
+	);
 
 	// Domain Modal states
 	let isDomainModalOpen = $state(false);

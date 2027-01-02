@@ -1,78 +1,66 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import Button from '$lib/components/ui/Button.svelte';
+	import { Button, PageHeader, SkeletonCard } from '$lib/components/ui';
 	import { authStore } from '$lib/stores/auth.svelte';
-	import { PageHeader, SkeletonCard } from '$lib/components/ui';
 	import {
 		server,
+		services,
 		deployments,
 		projects,
+		domains,
 		containers,
 		cpuHistory,
 		memoryHistory,
 		storageHistory,
 		dataStore
 	} from '$lib/data';
-	import StatusStrip from '$lib/components/features/home/StatusStrip.svelte';
+	import { engineLabel, engineVersionLabel } from '$lib/utils/engine';
+	import HomeKpiRow from '$lib/components/features/home/HomeKpiRow.svelte';
 	import NeedsAttention from '$lib/components/features/home/NeedsAttention.svelte';
-	import ResourceUsage from '$lib/components/features/home/ResourceUsage.svelte';
-	import HostFacts from '$lib/components/features/home/HostFacts.svelte';
-	import RecentDeployments from '$lib/components/features/home/RecentDeployments.svelte';
 	import ProjectList from '$lib/components/features/home/ProjectList.svelte';
+	import RecentDeployments from '$lib/components/features/home/RecentDeployments.svelte';
 	import OnboardingCard from '$lib/components/features/home/OnboardingCard.svelte';
+	import { detectHomeIncidents } from '$lib/components/features/home/home-helpers';
 
 	let booted = $derived(Boolean(server?.hostname));
 
-	// Only surface services whose *latest* deployment failed within the last 24h,
-	// avoiding alert fatigue from resolved or stale historical failures.
-	let failed = $derived.by(() => {
-		const latestByService = new Map<string, (typeof deployments)[number]>();
-		const parseTs = (d: (typeof deployments)[number]) => {
-			const ts = Date.parse(d.startedAt ?? '');
-			return Number.isNaN(ts) ? 0 : ts;
-		};
-		for (const d of deployments) {
-			const key = d.serviceId || `${d.projectId}-${d.serviceName}`;
-			const prev = latestByService.get(key);
-			if (!prev || parseTs(d) > parseTs(prev)) {
-				latestByService.set(key, d);
-			}
-		}
-		const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-		return Array.from(latestByService.values()).filter(
-			(d) => d.status === 'failed' && parseTs(d) >= cutoff
-		);
-	});
+	let totalServices = $derived(services.length);
+	let runningServices = $derived(
+		services.filter((s) => s.status === 'running' || s.status === 'healthy').length
+	);
+	let degradedServices = $derived(
+		services.filter(
+			(s) => s.status === 'failed' || s.status === 'degraded' || s.status === 'unhealthy'
+		).length
+	);
 	let inFlight = $derived(
 		deployments.filter((d) => d.status === 'building' || d.status === 'deploying').length
 	);
 
-	// Real join from the runtime store — nothing invented, nothing hidden.
-	let unhealthyNames = $derived(
-		containers.filter((c) => c.health === 'unhealthy').map((c) => c.name)
-	);
-	let restartingNames = $derived(
-		containers.filter((c) => c.health === 'restarting').map((c) => c.name)
-	);
+	let incidents = $derived(detectHomeIncidents({ containers, services, deployments, projects }));
 
-	// Only the tranche ResourceUsage draws; a plain object is rebuilt only when
-	// one of the three underlying histories actually changed.
-	const usageSeries = $derived({ cpu: cpuHistory, memory: memoryHistory, storage: storageHistory });
-
-	// Derived (a plain const went stale during the session) — three small
-	// strings recompute per sample, nothing else re-renders.
-	let chartMeta = $derived({
-		cpu: { current: `${server.cpuUsage.toFixed(1)}%` },
-		memory: { current: `${server.memoryUsed.toFixed(1)} / ${server.memory} GB` },
-		storage: { current: `${server.storageUsed.toFixed(1)} / ${server.storage} GB` }
-	});
-
-	// Fresh host: nothing deployed yet — the board collapses to onboarding.
 	let freshInstall = $derived(projects.length === 0 && deployments.length === 0);
 
-	// Home holds one seat on the refcounted live-stats stream while mounted.
-	// The SSE feed is normally lit by runtime/monitoring; without this seat
-	// Overview only sampled once a minute and its chart read as historical.
+	function shortUptime(raw?: string): string {
+		if (!raw) return '';
+		const cleaned = raw
+			.replace(/\s*\d+(?:\.\d+)?s$/, '')
+			.replace(/^0h\s*/, '')
+			.trim();
+		return cleaned || '< 1m';
+	}
+
+	let hostMeta = $derived(
+		[
+			server.hostname,
+			[engineLabel(server), engineVersionLabel(server)].filter(Boolean).join(' '),
+			server.rootless ? 'Rootless' : 'Root',
+			server.uptime ? `up ${shortUptime(server.uptime)}` : ''
+		]
+			.filter(Boolean)
+			.join(' · ')
+	);
+
 	$effect(() => {
 		if (!authStore.isAuthenticated) return;
 		dataStore.startStreamingStats();
@@ -84,21 +72,18 @@
 	<title>Overview — GOPOD</title>
 </svelte:head>
 
-<div class="flex w-full flex-col gap-6">
+<div class="flex w-full flex-col gap-4">
 	<PageHeader title="Overview">
 		{#snippet meta()}
-			<span class="text-xs text-[var(--text-tertiary)]">
-				{#if typeof server.containersRunning === 'number'}
-					{server.containersRunning} containers running
-				{/if}
-				{#if inFlight > 0}
-					{#if typeof server.containersRunning === 'number'}
-						·
-					{/if}
-					{inFlight}
-					{inFlight === 1 ? 'deployment' : 'deployments'} in flight
-				{/if}
-			</span>
+			{#if booted}
+				<span class="inline-flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
+					<span
+						class="size-1.5 animate-pulse rounded-full bg-[var(--status-green)]"
+						aria-hidden="true"
+					></span>
+					{hostMeta}
+				</span>
+			{/if}
 		{/snippet}
 		{#snippet actions()}
 			<Button variant="primary" size="sm" onclick={() => goto('/projects/new')}>New project</Button>
@@ -106,32 +91,47 @@
 	</PageHeader>
 
 	{#if booted}
-		<StatusStrip {server} />
+		<!-- Row 1: 4 Flat KPI Cards -->
+		<HomeKpiRow
+			{server}
+			{runningServices}
+			{totalServices}
+			{degradedServices}
+			{cpuHistory}
+			{memoryHistory}
+			{storageHistory}
+		/>
 
-		{#if failed.length + unhealthyNames.length + restartingNames.length > 0}
-			<NeedsAttention {failed} unhealthy={unhealthyNames} restarting={restartingNames} />
-		{/if}
+		<!-- Row 2: Dynamic Needs Attention Strip -->
+		<NeedsAttention {incidents} inFlightDeployments={inFlight} />
 
+		<!-- Row 3: Split Bento Grid (7 : 5) -->
 		{#if freshInstall}
 			<OnboardingCard />
 		{:else}
-			<div class="grid grid-cols-12 gap-6">
-				<ProjectList {projects} class="col-span-12 lg:col-span-5" />
-				<ResourceUsage data={usageSeries} {chartMeta} class="col-span-12 lg:col-span-7" />
+			<div class="grid grid-cols-12 gap-4">
+				<ProjectList
+					{projects}
+					{services}
+					{deployments}
+					{domains}
+					class="col-span-12 lg:col-span-7"
+				/>
+				<RecentDeployments {deployments} class="col-span-12 lg:col-span-5" />
 			</div>
-
-			<RecentDeployments {deployments} />
 		{/if}
-
-		<HostFacts {server} />
 	{:else}
-		<!-- Boot skeleton: honest waiting state instead of zero-value panes -->
-		<div class="flex flex-col gap-6">
-			<div class="h-[104px]" aria-hidden="true"></div>
-			<SkeletonCard lines={4} class="min-h-[190px]" />
-			<div class="grid grid-cols-12 gap-6 max-sm:grid-cols-1">
-				<SkeletonCard lines={5} class="col-span-12 min-h-[290px] md:col-span-8" />
-				<SkeletonCard lines={4} class="col-span-12 min-h-[290px] md:col-span-4" />
+		<div class="flex flex-col gap-4">
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+				<SkeletonCard lines={2} class="min-h-[96px]" />
+				<SkeletonCard lines={2} class="min-h-[96px]" />
+				<SkeletonCard lines={2} class="min-h-[96px]" />
+				<SkeletonCard lines={2} class="min-h-[96px]" />
+			</div>
+			<SkeletonCard lines={1} class="min-h-[44px]" />
+			<div class="grid grid-cols-12 gap-4">
+				<SkeletonCard lines={5} class="col-span-12 min-h-[260px] lg:col-span-7" />
+				<SkeletonCard lines={5} class="col-span-12 min-h-[260px] lg:col-span-5" />
 			</div>
 		</div>
 	{/if}

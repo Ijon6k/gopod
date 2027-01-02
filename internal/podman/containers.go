@@ -57,6 +57,10 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 						Created   string            `json:"Created"`
 						StartedAt json.RawMessage   `json:"StartedAt"`
 						CreatedAt string            `json:"CreatedAt"`
+						Exited    bool              `json:"Exited"`
+						ExitCode  int               `json:"ExitCode"`
+						ExitedAt  json.RawMessage   `json:"ExitedAt"`
+						Restarts  int               `json:"Restarts"`
 						Labels    map[string]string `json:"Labels"`
 						Ports     []struct {
 							HostIP        string `json:"host_ip"`
@@ -101,6 +105,7 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 								startedRaw = cItem.Created
 							}
 
+							exitedRaw := strings.Trim(strings.TrimSpace(string(cItem.ExitedAt)), `"`)
 							item := ContainerItem{
 								ID:        idShort,
 								Names:     cItem.Names,
@@ -109,6 +114,10 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 								State:     cItem.State,
 								Created:   cItem.Created,
 								StartedAt: normalizeTimeRef(startedRaw),
+								Exited:    cItem.Exited || strings.EqualFold(cItem.State, "exited"),
+								ExitCode:  cItem.ExitCode,
+								ExitedAt:  normalizeTimeRef(exitedRaw),
+								Restarts:  cItem.Restarts,
 								Ports:     strings.Join(ports, ", "),
 								Labels:    cItem.Labels,
 							}
@@ -124,6 +133,24 @@ func (c *Client) GetContainersWithStats(ctx context.Context, includeStats bool) 
 							}
 
 							result = append(result, item)
+						}
+						// Enrich a bounded number of exited/dead containers with OOMKilled and RestartPolicy.
+						inspected := 0
+						for i := range result {
+							if inspected >= 12 {
+								break
+							}
+							if !result[i].Exited && !strings.EqualFold(result[i].State, "dead") {
+								continue
+							}
+							inspected++
+							if st, ierr := c.InspectContainerState(ctx, result[i].ID); ierr == nil && st != nil {
+								result[i].OOMKilled = st.OOMKilled
+								result[i].RestartPolicy = st.RestartPolicy
+								if result[i].ExitCode == 0 && st.ExitCode != 0 {
+									result[i].ExitCode = st.ExitCode
+								}
+							}
 						}
 						return result, nil
 					}
@@ -177,14 +204,23 @@ func (c *Client) getContainersCLI(ctx context.Context, statsMap map[string]Conta
 			startedAt = getString(raw, "Created")
 		}
 
+		exitedBool, _ := raw["Exited"].(bool)
+		exitCodeFloat, _ := raw["ExitCode"].(float64)
+		restartsFloat, _ := raw["Restarts"].(float64)
+		exitedAtStr := getString(raw, "ExitedAt")
+		stateStr := getString(raw, "State")
 		item := ContainerItem{
 			ID:        id,
 			Names:     names,
 			Image:     getString(raw, "Image"),
 			Status:    getString(raw, "Status"),
-			State:     getString(raw, "State"),
+			State:     stateStr,
 			Created:   getString(raw, "Created"),
 			StartedAt: normalizeTimeRef(startedAt),
+			Exited:    exitedBool || strings.EqualFold(stateStr, "exited"),
+			ExitCode:  int(exitCodeFloat),
+			ExitedAt:  normalizeTimeRef(exitedAtStr),
+			Restarts:  int(restartsFloat),
 			Labels:    labelsMap,
 		}
 
@@ -660,12 +696,14 @@ func demuxContainerLogs(raw []byte) string {
 
 // ContainerInspectState holds live container lifecycle, labels, and HEALTHCHECK state.
 type ContainerInspectState struct {
-	Status       string
-	Running      bool
-	ExitCode     int
-	HasHealth    bool
-	HealthStatus string // "", "starting", "healthy", "unhealthy"
-	Labels       map[string]string
+	Status        string
+	Running       bool
+	ExitCode      int
+	OOMKilled     bool
+	RestartPolicy string
+	HasHealth     bool
+	HealthStatus  string // "", "starting", "healthy", "unhealthy"
+	Labels        map[string]string
 }
 
 // InspectContainerState returns live execution and HEALTHCHECK status for idOrName.
@@ -677,13 +715,19 @@ func (c *Client) InspectContainerState(ctx context.Context, idOrName string) (*C
 	parseInspect := func(body []byte) (*ContainerInspectState, error) {
 		var single struct {
 			State struct {
-				Status   string `json:"Status"`
-				Running  bool   `json:"Running"`
-				ExitCode int    `json:"ExitCode"`
-				Health   *struct {
+				Status    string `json:"Status"`
+				Running   bool   `json:"Running"`
+				ExitCode  int    `json:"ExitCode"`
+				OOMKilled bool   `json:"OOMKilled"`
+				Health    *struct {
 					Status string `json:"Status"`
 				} `json:"Health"`
 			} `json:"State"`
+			HostConfig *struct {
+				RestartPolicy struct {
+					Name string `json:"Name"`
+				} `json:"RestartPolicy"`
+			} `json:"HostConfig"`
 			Config *struct {
 				Healthcheck interface{}       `json:"Healthcheck"`
 				Labels      map[string]string `json:"Labels"`
@@ -699,9 +743,13 @@ func (c *Client) InspectContainerState(ctx context.Context, idOrName string) (*C
 			}
 		}
 		st := &ContainerInspectState{
-			Status:   strings.ToLower(strings.TrimSpace(single.State.Status)),
-			Running:  single.State.Running,
-			ExitCode: single.State.ExitCode,
+			Status:    strings.ToLower(strings.TrimSpace(single.State.Status)),
+			Running:   single.State.Running,
+			ExitCode:  single.State.ExitCode,
+			OOMKilled: single.State.OOMKilled,
+		}
+		if single.HostConfig != nil {
+			st.RestartPolicy = strings.ToLower(strings.TrimSpace(single.HostConfig.RestartPolicy.Name))
 		}
 		if single.Config != nil {
 			st.Labels = single.Config.Labels

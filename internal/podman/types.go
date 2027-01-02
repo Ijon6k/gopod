@@ -63,10 +63,16 @@ type ContainerItem struct {
 	State   string   `json:"state"`
 	Created string   `json:"created"`
 	// StartedAt is the container start time (RFC3339) or empty when unknown.
-	StartedAt string            `json:"startedAt,omitempty"`
-	Ports     string            `json:"ports"`
-	Labels    map[string]string `json:"labels,omitempty"`
-	Stats     *ContainerStat    `json:"stats,omitempty"`
+	StartedAt     string            `json:"startedAt,omitempty"`
+	Exited        bool              `json:"exited,omitempty"`
+	ExitCode      int               `json:"exitCode,omitempty"`
+	ExitedAt      string            `json:"exitedAt,omitempty"`
+	OOMKilled     bool              `json:"oomKilled,omitempty"`
+	RestartPolicy string            `json:"restartPolicy,omitempty"`
+	Restarts      int               `json:"restarts,omitempty"`
+	Ports         string            `json:"ports"`
+	Labels        map[string]string `json:"labels,omitempty"`
+	Stats         *ContainerStat    `json:"stats,omitempty"`
 }
 
 // PodItem represents a Podman pod.

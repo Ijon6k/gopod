@@ -17,7 +17,11 @@ if [ -z "${TARGET}" ]; then
 fi
 LOCAL_IMAGE="${GOPOD_LOCAL_IMAGE:-localhost/gopod:edge}"
 REMOTE_IMAGE="${GOPOD_REMOTE_IMAGE:-ghcr.io/ijon6k/gopod:edge}"
-SERVICE="${GOPOD_SYSTEMD_SERVICE:-gopod-pod.service}"
+SERVICE="${GOPOD_SYSTEMD_SERVICE:-}"
+if [ -z "${SERVICE}" ]; then
+  SERVICE="$(ssh "${TARGET}" "for u in gopod-server.service gopod-pod.service; do if systemctl --user list-unit-files \"\$u\" --no-legend 2>/dev/null | grep -q \"^\$u\"; then echo \"\$u\"; break; fi; done" 2>/dev/null || true)"
+  SERVICE="${SERVICE:-gopod-server.service}"
+fi
 HEALTH_URL="${GOPOD_HEALTH_URL:-http://127.0.0.1:8085/api/health}"
 ZSTD_LEVEL="${GOPOD_ZSTD_LEVEL:-3}"
 

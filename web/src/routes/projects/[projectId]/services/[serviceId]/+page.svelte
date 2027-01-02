@@ -242,6 +242,13 @@
 		{ id: 'advanced', label: 'Advanced' }
 	];
 
+	$effect(() => {
+		const requested = page.url.searchParams.get('tab');
+		if (requested && tabs.some((t) => t.id === requested)) {
+			activeTab = requested;
+		}
+	});
+
 	async function handleRedeploy() {
 		if (!service) return;
 		try {

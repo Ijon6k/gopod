@@ -33,7 +33,7 @@
 	const PAGE_SIZE_OPTIONS = [12, 24, 48];
 
 	let pageNum = $state(1);
-	let pageSize = $state(12);
+	let pageSize = $state(24);
 
 	let selected = $state<TemplateItem | null>(null);
 	let editorOpen = $state(false);

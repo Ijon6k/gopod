@@ -139,3 +139,36 @@ func TestRecordEventEnrichesRequestMeta(t *testing.T) {
 		t.Fatalf("meta not enriched: %+v", got)
 	}
 }
+
+func TestCursorSearchQuery(t *testing.T) {
+	svc := newCursorTestService(t)
+	ctx := context.Background()
+	events := []Event{
+		{Action: "service.deploy", Actor: "alice", TargetID: "svc-alpha", TargetLabel: "Alpha API", Summary: "deployed alpha", ProjectID: "p1", ServiceID: "svc-alpha"},
+		{Action: "ingress.update", Actor: "bob", TargetID: "dom-beta", TargetLabel: "beta.example.com", Summary: "updated tls", ProjectID: "p2", ServiceID: "svc-beta"},
+	}
+	for _, ev := range events {
+		if err := svc.RecordEvent(ctx, ev); err != nil {
+			t.Fatalf("RecordEvent: %v", err)
+		}
+	}
+	cases := []struct {
+		query string
+		want  string
+	}{
+		{"svc-alpha", "svc-alpha"},
+		{"beta.example.com", "dom-beta"},
+		{"deployed alpha", "svc-alpha"},
+		{"ingress.update", "dom-beta"},
+		{"bob", "dom-beta"},
+	}
+	for _, tc := range cases {
+		items, _, _, err := svc.ListCursor(ctx, CursorFilter{Limit: 10, Query: tc.query})
+		if err != nil {
+			t.Fatalf("ListCursor(query=%q): %v", tc.query, err)
+		}
+		if len(items) != 1 || items[0].TargetID != tc.want {
+			t.Fatalf("ListCursor(query=%q) got %+v, want target_id=%q", tc.query, items, tc.want)
+		}
+	}
+}

@@ -135,6 +135,9 @@ func buildWorkloadsServicesActions(deps Deps) []Action {
 					return nil, err
 				}
 				if caller.User == nil || !caller.User.IsAdmin() || caller.Token != nil {
+					if reason := services.UnsafeWorkloadReason(svc, nil); reason != "" {
+						return nil, fmt.Errorf("%w: %s", ErrForbidden, reason)
+					}
 					svc.RestrictPrivileged = true
 				}
 				created, err := deps.Services.CreateService(ctx, svc)
@@ -328,6 +331,12 @@ func buildWorkloadsServicesActions(deps Deps) []Action {
 				}
 				if err := normalizeServiceGitSource(ctx, deps, existing, update); err != nil {
 					return nil, err
+				}
+				if caller.User == nil || !caller.User.IsAdmin() || caller.Token != nil {
+					if reason := services.UnsafeWorkloadReason(*existing, existing); reason != "" {
+						return nil, fmt.Errorf("%w: %s", ErrForbidden, reason)
+					}
+					existing.RestrictPrivileged = true
 				}
 				if err := deps.Services.UpdateService(ctx, *existing); err != nil {
 					return nil, err

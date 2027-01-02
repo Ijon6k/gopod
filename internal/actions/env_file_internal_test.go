@@ -9,7 +9,7 @@ import (
 )
 
 func TestParseAndMaskEnvFilePreservesLayout(t *testing.T) {
-	raw := "# Database settings\n\nDB_PASSWORD=\"s3cret\"\nexport APP_PORT=8080\nPUBLIC_NAME=hello\nDB_PASSWORD=duplicate-ignored\n"
+	raw := "# Database settings\n\nDB_PASSWORD=\"s3cret\"\nexport APP_PORT=8080\nPUBLIC_NAME=hello\nDB_PASSWORD=last-wins\n"
 	vars, err := parseEnvFile(raw)
 	if err != nil {
 		t.Fatalf("parseEnvFile: %v", err)
@@ -17,8 +17,8 @@ func TestParseAndMaskEnvFilePreservesLayout(t *testing.T) {
 	if len(vars) != 3 {
 		t.Fatalf("expected 3 vars, got %+v", vars)
 	}
-	if vars[0].Key != "DB_PASSWORD" || vars[0].Value != "s3cret" || !vars[0].Secret {
-		t.Fatalf("unexpected first var %+v", vars[0])
+	if vars[0].Key != "DB_PASSWORD" || vars[0].Value != "last-wins" || !vars[0].Secret {
+		t.Fatalf("expected last-wins duplicate semantics, got %+v", vars[0])
 	}
 	if vars[1].Key != "APP_PORT" || vars[1].Value != "8080" || vars[1].Secret {
 		t.Fatalf("unexpected second var %+v", vars[1])
@@ -37,7 +37,7 @@ func TestParseAndMaskEnvFilePreservesLayout(t *testing.T) {
 	if !strings.Contains(masked, "PUBLIC_NAME=hello") || !strings.Contains(masked, "APP_PORT=8080") {
 		t.Fatalf("non-secret values altered: %q", masked)
 	}
-	if strings.Contains(masked, "s3cret") {
+	if strings.Contains(masked, "last-wins") {
 		t.Fatalf("secret leaked in masked file: %q", masked)
 	}
 	if _, err := parseEnvFile("NOT_AN_ASSIGNMENT\n"); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "line 1") {
@@ -59,12 +59,25 @@ func TestEnvDiffAndItemUpdatesPreserveRawLayout(t *testing.T) {
 		t.Fatalf("unexpected removed: %+v", diff["removed"])
 	}
 	raw := "# keep\nOLD=1\nCHANGE=old\nREMOVE=x\n"
-	updated := applyItemsToRawEnv(raw, nil, []string{"REMOVE"})
+	updated, err := applyItemsToRawEnv(raw, nil, []string{"REMOVE"})
+	if err != nil {
+		t.Fatalf("applyItemsToRawEnv remove: %v", err)
+	}
 	if !strings.Contains(updated, "# keep") || strings.Contains(updated, "REMOVE=x") {
 		t.Fatalf("remove did not preserve layout: %q", updated)
 	}
-	updated = applyItemsToRawEnv(updated, []workload.EnvVar{{Key: "CHANGE", Value: "new"}}, nil)
+	updated, err = applyItemsToRawEnv(updated, []workload.EnvVar{{Key: "CHANGE", Value: "new"}}, nil)
+	if err != nil {
+		t.Fatalf("applyItemsToRawEnv upsert: %v", err)
+	}
 	if !strings.Contains(updated, "CHANGE=new") {
 		t.Fatalf("upsert did not update existing line: %q", updated)
+	}
+	if _, err := applyItemsToRawEnv(raw, []workload.EnvVar{{Key: "BAD", Value: "a\nINJECTED=1"}}, nil); !errors.Is(err, ErrBadInput) {
+		t.Fatalf("expected newline injection rejection, got %v", err)
+	}
+	restored := restoreMaskedSecretsInRawEnv("SECRET="+workload.EnvSecretMask+"\n", []workload.EnvVar{{Key: "SECRET", Value: "real", Secret: true}})
+	if restored != "SECRET=real\n" {
+		t.Fatalf("expected masked secret to be restored, got %q", restored)
 	}
 }

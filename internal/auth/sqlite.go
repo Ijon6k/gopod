@@ -35,7 +35,11 @@ func hydrateUserPermissions(u *User, rawPerms sql.NullString) {
 		return
 	}
 	if u.IsAdmin() {
-		u.Permissions = AllPermissions()
+		perms := AllPermissions()
+		if rawPerms.Valid {
+			perms.CanExecContainers = ParsePermissions(rawPerms.String).CanExecContainers
+		}
+		u.Permissions = perms
 		return
 	}
 	if rawPerms.Valid {

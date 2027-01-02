@@ -28,6 +28,9 @@ func buildPlatformRepositoryActions(deps Deps) []Action {
 			Permission: auth.PermissionCreateServices,
 			RiskLevel:  RiskRead,
 			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: project-scoped tokens cannot browse global GitHub App repositories", ErrForbidden)
+				}
 				var in struct {
 					Mode  string `json:"mode"`
 					AppID string `json:"appId"`

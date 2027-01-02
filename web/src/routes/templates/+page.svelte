@@ -287,14 +287,25 @@
 		}
 	}
 
-	async function deleteTemplate(t: TemplateItem) {
-		const suffix = t.source === 'builtin' ? ' This built-in cannot be restored automatically.' : '';
-		if (!confirm(`Delete template "${t.name}" (${t.origin || t.source})?${suffix}`)) return;
+	let deleteTarget = $state<TemplateItem | null>(null);
+	let deleting = $state(false);
+
+	function deleteTemplate(t: TemplateItem) {
+		deleteTarget = t;
+	}
+
+	async function confirmDeleteTemplate() {
+		if (!deleteTarget) return;
+		const t = deleteTarget;
+		deleting = true;
 		try {
 			await api.templates.remove(t.id);
+			deleteTarget = null;
 			await load();
 		} catch (err: any) {
 			loadError = err?.message || 'Failed to delete template';
+		} finally {
+			deleting = false;
 		}
 	}
 </script>
@@ -764,6 +775,29 @@
 			<Button variant="ghost" size="sm" onclick={() => (editorOpen = false)}>Cancel</Button>
 			<Button variant="primary" size="sm" disabled={saving} onclick={saveCustom}>
 				{saving ? 'Saving…' : 'Save template'}
+			</Button>
+		{/snippet}
+	</Modal>
+{/if}
+
+{#if deleteTarget}
+	<Modal
+		open={true}
+		onclose={() => (deleteTarget = null)}
+		title="Delete template"
+		subtitle={deleteTarget.source === 'builtin'
+			? 'This built-in template cannot be restored automatically.'
+			: 'Remove this custom template from the catalog.'}
+		size="sm"
+	>
+		<p class="m-0 text-[13px] text-[var(--text-secondary)]">
+			Delete <span class="font-medium text-[var(--text-primary)]">{deleteTarget.name}</span>
+			({deleteTarget.origin || deleteTarget.source})?
+		</p>
+		{#snippet footer()}
+			<Button variant="ghost" size="sm" onclick={() => (deleteTarget = null)}>Cancel</Button>
+			<Button variant="destructive" size="sm" disabled={deleting} onclick={confirmDeleteTemplate}>
+				{deleting ? 'Deleting…' : 'Delete template'}
 			</Button>
 		{/snippet}
 	</Modal>

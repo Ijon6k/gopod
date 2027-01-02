@@ -7,12 +7,33 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/ijon6k/gopod/internal/podman"
 )
 
 // ComposeContainsUnsafeDirectives reports whether a Compose YAML document
 // requests privileged mode, host namespaces, added capabilities, or devices.
 func ComposeContainsUnsafeDirectives(raw string) bool {
 	return composeContainsUnsafeDirectives(raw)
+}
+
+// ComposeSensitiveVolumeReason returns a non-empty reason if any Compose
+// service binds a sensitive host path or runtime socket.
+func ComposeSensitiveVolumeReason(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	entries, err := extractComposeVolumeSources(trimmed)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		if reason := podman.IsSensitiveHostVolumeSource(entry.Source); reason != "" {
+			return reason
+		}
+	}
+	return ""
 }
 
 func composeContainsUnsafeDirectives(raw string) bool {

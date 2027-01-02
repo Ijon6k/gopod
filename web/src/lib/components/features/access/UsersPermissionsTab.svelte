@@ -6,6 +6,12 @@
 	import type { AdminUserSummary } from '$lib/api/system/types';
 	import type { PermissionKey, ProjectScope, UserPermissions } from '$lib/api/auth/types';
 	import {
+		EMPTY_PERMISSIONS,
+		PRESET_META,
+		PRESET_PERMISSIONS,
+		ROLE_PRESET_ORDER
+	} from '$lib/api/auth/presets';
+	import {
 		Badge,
 		Button,
 		Checkbox,
@@ -25,62 +31,18 @@
 
 	const toast = useKumoToastManager();
 
-	const EMPTY_PERMS: UserPermissions = {
-		canCreateProjects: false,
-		canDeleteProjects: false,
-		canCreateServices: false,
-		canDeployServices: false,
-		canDeleteServices: false,
-		canRevealSecrets: false,
-		canExecContainers: false,
-		canManageDomains: false,
-		canManageBackups: false,
-		canAccessRuntime: false,
-		canControlRuntime: false,
-		canViewMonitoring: false,
-		canViewActivity: false
-	};
+	const EMPTY_PERMS: UserPermissions = EMPTY_PERMISSIONS;
 
 	const PRESETS: Record<string, { label: string; perms: UserPermissions }> = {
-		viewer: {
-			label: 'Viewer',
-			perms: {
-				...EMPTY_PERMS,
-				canViewMonitoring: true,
-				canViewActivity: true
-			}
-		},
-		developer: {
-			label: 'Developer',
-			perms: {
-				...EMPTY_PERMS,
-				canCreateServices: true,
-				canDeployServices: true,
-				canManageDomains: true,
-				canManageBackups: true,
-				canViewMonitoring: true,
-				canViewActivity: true
-			}
-		},
-		operator: {
-			label: 'Operator',
-			perms: {
-				...EMPTY_PERMS,
-				canCreateProjects: true,
-				canCreateServices: true,
-				canDeployServices: true,
-				canDeleteServices: true,
-				canRevealSecrets: true,
-				canManageDomains: true,
-				canManageBackups: true,
-				canAccessRuntime: true,
-				canViewMonitoring: true,
-				canViewActivity: true
-			}
-		},
+		...Object.fromEntries(
+			ROLE_PRESET_ORDER.map((k) => [
+				k,
+				{ label: PRESET_META[k].label, perms: PRESET_PERMISSIONS[k] }
+			])
+		),
 		clear: {
 			label: 'Minimal',
-			perms: { ...EMPTY_PERMS }
+			perms: { ...EMPTY_PERMISSIONS }
 		}
 	};
 
@@ -328,11 +290,15 @@
 		try {
 			const scopes = formRole === 'admin' ? [] : serializeScopes();
 			const projectIds = scopes.map((s) => s.projectId);
+			const effectiveFormPerms: UserPermissions =
+				formRole === 'admin'
+					? { ...EMPTY_PERMS, canExecContainers: Boolean(formPerms.canExecContainers) }
+					: formPerms;
 			if (editingUser) {
 				const updated = await api.system.updateUser(editingUser.id, {
 					name: formName.trim(),
 					role: formRole,
-					permissions: formPerms,
+					permissions: effectiveFormPerms,
 					...(formPassword ? { password: formPassword } : {}),
 					projectIds,
 					projectScopes: scopes
@@ -349,7 +315,7 @@
 					email: formEmail.trim(),
 					password: formPassword,
 					role: formRole,
-					permissions: formPerms,
+					permissions: effectiveFormPerms,
 					projectIds,
 					projectScopes: scopes
 				});
@@ -566,14 +532,35 @@
 	</div>
 
 	{#if formRole === 'admin'}
-		<div
-			class="flex items-start gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-[13px] text-[var(--text-secondary)]"
-		>
-			<ShieldCheck size={16} class="mt-0.5 shrink-0 text-[var(--status-green)]" />
-			<span class="leading-relaxed">
-				Administrators have unrestricted access to all 12 capabilities, every project workspace, and
-				the host Podman runtime.
-			</span>
+		<div class="flex flex-col gap-3">
+			<div
+				class="flex items-start gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-[13px] text-[var(--text-secondary)]"
+			>
+				<ShieldCheck size={16} class="mt-0.5 shrink-0 text-[var(--status-green)]" />
+				<span class="leading-relaxed">
+					Administrators hold all 12 standard capabilities across every project workspace and the
+					host Podman runtime.
+				</span>
+			</div>
+			<label
+				class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-[13px] transition-colors hover:bg-[var(--bg-surface)]"
+			>
+				<Checkbox
+					checked={formPerms.canExecContainers}
+					onCheckedChange={() => togglePerm('canExecContainers')}
+					class="mt-0.5 shrink-0"
+				/>
+				<div class="flex min-w-0 flex-col gap-0.5">
+					<span class="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+						Allow non-interactive container exec (opt-in)
+						<Badge variant="error">Sensitive</Badge>
+					</span>
+					<span class="text-xs leading-snug text-[var(--text-tertiary)]">
+						Enables MCP/CLI <code>container_exec</code> on GOPOD-managed workloads. Commands can read
+						that container&apos;s environment and secrets; redaction only masks exact plaintext matches.
+					</span>
+				</div>
+			</label>
 		</div>
 	{:else}
 		<div class="flex flex-col gap-3.5 border-t border-[var(--border-subtle)] pt-5">
@@ -584,7 +571,7 @@
 							Capability permissions
 						</span>
 						<span class="text-xs text-[var(--text-tertiary)] tabular-nums">
-							{enabledPermCount} / 12 enabled
+							{enabledPermCount} / 13 enabled
 						</span>
 						{#if activePresetKey === 'custom'}
 							<Badge variant="secondary">Custom</Badge>

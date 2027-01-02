@@ -8,8 +8,10 @@ import {
 	type User,
 	type SetupPayload,
 	type LoginPayload,
-	type PermissionKey
+	type PermissionKey,
+	type UserPermissions
 } from '$lib/api/auth';
+import { EMPTY_PERMISSIONS, PRESET_PERMISSIONS } from '$lib/api/auth/presets';
 import { dataStore } from '$lib/stores/data.svelte';
 
 class AuthStore {
@@ -23,8 +25,23 @@ class AuthStore {
 		return this.user?.role === 'admin';
 	}
 
+	get effectivePermissions(): UserPermissions {
+		if (!this.user) return { ...EMPTY_PERMISSIONS };
+		if (this.user.role === 'admin') {
+			return {
+				...PRESET_PERMISSIONS.sysadmin,
+				canRevealSecrets: true,
+				canExecContainers: Boolean(this.user.permissions?.canExecContainers)
+			};
+		}
+		return { ...EMPTY_PERMISSIONS, ...(this.user.permissions || {}) };
+	}
+
 	can(perm: PermissionKey): boolean {
 		if (!this.user) return false;
+		if (perm === 'canExecContainers') {
+			return Boolean(this.user.permissions?.canExecContainers);
+		}
 		if (this.user.role === 'admin') return true;
 		return Boolean(this.user.permissions?.[perm]);
 	}

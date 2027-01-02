@@ -139,6 +139,24 @@ func (s *Store) Get(ctx context.Context, id string) (*Template, error) {
 	return t, err
 }
 
+// ValidateIconURL allows empty strings, https:// URLs, or root-relative paths.
+func ValidateIconURL(raw string) error {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	if strings.ContainsAny(s, "\x00\r\n") {
+		return errors.New("icon URL contains control characters")
+	}
+	if strings.HasPrefix(s, "https://") {
+		return nil
+	}
+	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") {
+		return nil
+	}
+	return errors.New("icon URL must be https or a local path")
+}
+
 func normalizeTemplateInput(t *Template) error {
 	t.Name = strings.TrimSpace(t.Name)
 	t.Description = strings.TrimSpace(t.Description)
@@ -146,6 +164,9 @@ func normalizeTemplateInput(t *Template) error {
 	t.Icon = strings.TrimSpace(t.Icon)
 	t.IconURL = strings.TrimSpace(t.IconURL)
 	t.Origin = strings.TrimSpace(t.Origin)
+	if err := ValidateIconURL(t.IconURL); err != nil {
+		return err
+	}
 	if t.Name == "" || t.Compose == "" {
 		return fmt.Errorf("name and compose are required")
 	}
@@ -243,6 +264,49 @@ func (s *Store) Save(ctx context.Context, t Template) (*Template, error) {
 	}
 	t.UpdatedAt, _ = time.Parse(time.RFC3339, now)
 	return &t, nil
+}
+
+// SaveBatch validates and inserts multiple custom templates in a single SQLite transaction.
+func (s *Store) SaveBatch(ctx context.Context, items []Template) ([]Template, error) {
+	if len(items) == 0 {
+		return []Template{}, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := time.Now().UTC().Format(time.RFC3339)
+	nowTime, _ := time.Parse(time.RFC3339, now)
+	saved := make([]Template, 0, len(items))
+	for _, t := range items {
+		if err := normalizeTemplateInput(&t); err != nil {
+			return nil, err
+		}
+		if t.Origin == "" {
+			t.Origin = "Custom"
+		}
+		if t.Icon == "" {
+			t.Icon = "cube"
+		}
+		buf := make([]byte, 8)
+		_, _ = rand.Read(buf)
+		t.ID = "cust-" + hex.EncodeToString(buf)
+		t.Source = "custom"
+		tagsJSON, _ := json.Marshal(t.Tags)
+		envJSON, _ := json.Marshal(t.Env)
+		if _, err := tx.ExecContext(ctx, "INSERT INTO templates ("+templateColumns+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+			t.ID, t.Name, t.Description, t.Category, t.Icon, t.IconURL, string(tagsJSON), t.Version, t.Source, t.Origin, t.Compose, string(envJSON), t.Notes, now, now); err != nil {
+			return nil, err
+		}
+		t.CreatedAt = nowTime
+		t.UpdatedAt = nowTime
+		saved = append(saved, t)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
 
 // Delete removes any template, including seeded built-ins.

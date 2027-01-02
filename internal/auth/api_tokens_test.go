@@ -174,3 +174,78 @@ func TestAPITokenMiddlewareLiveSwitchExpiryRevokeAndScope(t *testing.T) {
 		t.Fatalf("expired token whoami got %d, want 401", rr.Code)
 	}
 }
+
+func TestAPITokenRejectsPermissionEscalationAndPersistsAdminExecOptIn(t *testing.T) {
+	svc, _, handler, _, admin, _, database := setupTokenTestEnv(t)
+	ctx := context.Background()
+	access := auth.NewAccessChecker(database.DB)
+	svc.SetAccessChecker(access)
+
+	// Create a project so the member can be scoped to it.
+	if _, err := database.Exec(`INSERT INTO projects (id, name, created_at) VALUES ('proj-a', 'Project A', CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
+	obsPerms, _ := auth.PresetPermissions(auth.TokenPresetObserver)
+	memberSummary, err := access.CreateManagedUser(ctx, auth.CreateUserRequest{
+		Name:        "Observer Member",
+		Email:       "observer@example.com",
+		Password:    "password123",
+		Role:        "member",
+		Permissions: &obsPerms,
+		ProjectIDs:  []string{"proj-a"},
+	})
+	if err != nil {
+		t.Fatalf("create member: %v", err)
+	}
+	member, memberSess, err := svc.Login(ctx, "observer@example.com", "password123")
+	if err != nil {
+		t.Fatalf("login member: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+
+	// 1. Observer member trying to create a sysadmin token gets 403.
+	body, _ := json.Marshal(map[string]any{"name": "Escalated", "preset": "sysadmin", "projectScope": "proj-a"})
+	req := httptest.NewRequest("POST", "/api/auth/tokens", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+memberSess)
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("observer creating sysadmin token got %d (%s), want 403", rr.Code, rr.Body.String())
+	}
+
+	// 2. Observer member creating an unscoped or out-of-scope observer token gets 403.
+	if _, err := svc.CreateAPIToken(ctx, member, auth.CreateAPITokenRequest{Name: "Unscoped", Preset: auth.TokenPresetObserver}, "127.0.0.1"); err == nil {
+		t.Fatal("expected non-admin unscoped token to be rejected")
+	}
+	if _, err := svc.CreateAPIToken(ctx, member, auth.CreateAPITokenRequest{Name: "WrongProj", Preset: auth.TokenPresetObserver, ProjectScope: "proj-b"}, "127.0.0.1"); err == nil {
+		t.Fatal("expected out-of-scope project token to be rejected")
+	}
+	// In-scope observer token succeeds.
+	if _, err := svc.CreateAPIToken(ctx, member, auth.CreateAPITokenRequest{Name: "Valid Obs", Preset: auth.TokenPresetObserver, ProjectScope: "proj-a"}, "127.0.0.1"); err != nil {
+		t.Fatalf("expected valid observer token, got %v", err)
+	}
+
+	// 3. Admin without canExecContainers cannot mint token with canExecContainers=true.
+	execPerms, _ := auth.PresetPermissions(auth.TokenPresetObserver)
+	execPerms.CanExecContainers = true
+	if _, err := svc.CreateAPIToken(ctx, admin, auth.CreateAPITokenRequest{Name: "Exec Probe", Permissions: &execPerms}, "127.0.0.1"); err == nil {
+		t.Fatal("expected admin without canExecContainers opt-in to be rejected")
+	}
+
+	// 4. Updating admin with canExecContainers=true persists it and allows minting exec token.
+	adminExec := auth.UserPermissions{CanExecContainers: true}
+	if _, err := access.UpdateManagedUser(ctx, admin.ID, admin.ID, auth.UpdateUserRequest{Permissions: &adminExec}); err != nil {
+		t.Fatalf("UpdateManagedUser admin exec: %v", err)
+	}
+	repo := auth.NewSQLiteRepository(database.DB)
+	reloaded, err := repo.GetUserByID(ctx, admin.ID)
+	if err != nil || reloaded == nil || !reloaded.Permissions.CanExecContainers {
+		t.Fatalf("admin canExecContainers was not persisted: %+v err=%v", reloaded, err)
+	}
+	if _, err := svc.CreateAPIToken(ctx, reloaded, auth.CreateAPITokenRequest{Name: "Exec Probe", Permissions: &execPerms}, "127.0.0.1"); err != nil {
+		t.Fatalf("expected admin with canExecContainers opt-in to mint exec token, got %v", err)
+	}
+	_ = memberSummary
+}

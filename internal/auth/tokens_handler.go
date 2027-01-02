@@ -85,6 +85,10 @@ func (h *Handler) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := h.service.CreateAPIToken(r.Context(), user, req, ClientIP(r))
 	if err != nil {
+		if errors.Is(err, ErrPermissionEscalation) {
+			httputil.WriteError(w, http.StatusForbidden, err.Error())
+			return
+		}
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -110,6 +114,10 @@ func (h *Handler) handleUpdateAPIToken(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, ErrAPITokenNotFound) {
 			httputil.WriteError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		if errors.Is(err, ErrPermissionEscalation) {
+			httputil.WriteError(w, http.StatusForbidden, err.Error())
 			return
 		}
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

@@ -39,7 +39,52 @@ func ValidateVolumeSource(source string) error {
 	if !strings.Contains(src, "/") && !strings.Contains(src, `\`) && src != "." && src != ".." {
 		return nil
 	}
+	// Control-plane paths are always rejected; sensitive host paths warn for
+	// admins and are rejected for non-admin workloads by callers.
+	if err := controlPlaneVolumeError(src); err != nil {
+		return err
+	}
 	return nil
+}
+
+func controlPlaneVolumeError(src string) error {
+	clean := filepath.Clean(src)
+	abs, _ := filepath.Abs(clean)
+	controlPlaneExact := []string{"/app/data"}
+	for _, envName := range []string{"GOPOD_DATA_DIR", "HOST_DATA_DIR", "QUADLET_DIR"} {
+		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
+			controlPlaneExact = append(controlPlaneExact, filepath.Clean(v))
+		}
+	}
+	if dbPath := strings.TrimSpace(os.Getenv("GOPOD_DB_PATH")); dbPath != "" {
+		controlPlaneExact = append(controlPlaneExact, filepath.Dir(filepath.Clean(dbPath)))
+	}
+	for _, cp := range controlPlaneExact {
+		if cp == "" || cp == "." || cp == "/" {
+			continue
+		}
+		if clean == cp || strings.HasPrefix(clean, cp+"/") ||
+			(abs != "" && (abs == cp || strings.HasPrefix(abs, cp+"/"))) {
+			return fmt.Errorf("volume mount %q exposes GOPOD control-plane storage", src)
+		}
+	}
+	for _, sub := range []string{"/.local/share/gopod", "/.config/containers/systemd", "/.config/gopod"} {
+		for _, candidate := range []string{clean, abs} {
+			if candidate == "" {
+				continue
+			}
+			if strings.HasSuffix(candidate, sub) || strings.Contains(candidate, sub+"/") {
+				return fmt.Errorf("volume mount %q exposes a GOPOD control-plane directory", src)
+			}
+		}
+	}
+	return nil
+}
+
+// IsSensitiveHostVolumeSource returns a human-readable reason if source binds
+// a sensitive host path or runtime socket (allowed only for admins with warning).
+func IsSensitiveHostVolumeSource(source string) string {
+	return VolumeSourceWarning(source)
 }
 
 // VolumeSourceWarning returns a human-readable, non-blocking warning for host

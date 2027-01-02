@@ -224,6 +224,9 @@ func buildPlatformCredentialsActions(deps Deps) []Action {
 				case "create":
 					return create(in.Name)
 				case "delete":
+					if !caller.HasPermission(auth.PermissionDeleteServices) && !caller.HasPermission(auth.PermissionDeleteProjects) {
+						return nil, fmt.Errorf("%w: deleting global credentials requires delete permissions", ErrForbidden)
+					}
 					id := strings.TrimSpace(in.ID)
 					if id == "" {
 						return nil, fmt.Errorf("%w: id is required", ErrBadInput)
@@ -275,8 +278,11 @@ func buildPlatformCredentialsActions(deps Deps) []Action {
 						}
 					}
 					// Podman secret names must be unique in the daemon store, so
-					// rotate in place removes the old secret before creating the new.
+					// rotate in place validates the new value before removing the old secret.
 					if kind == "secret" && name == oldName {
+						if strings.TrimSpace(in.SecretValue) == "" {
+							return nil, fmt.Errorf("%w: secretValue is required to rotate a secret", ErrBadInput)
+						}
 						if err := deleteByID(id); err != nil {
 							return nil, err
 						}

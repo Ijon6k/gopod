@@ -18,6 +18,8 @@
 		useKumoToastManager
 	} from '$lib/components/ui';
 	import { tokensApi, type APIToken, type TokenPreset } from '$lib/api/tokens';
+	import { PRESET_META, presetAllowedFor, ROLE_PRESET_ORDER } from '$lib/api/auth/presets';
+	import { authStore } from '$lib/stores/auth.svelte';
 	import { projectsApi } from '$lib/api/projects/api';
 	import CreateApiTokenModal from './CreateApiTokenModal.svelte';
 	import McpConnectionCard from './McpConnectionCard.svelte';
@@ -37,6 +39,9 @@
 
 	const origin = $derived(
 		typeof window !== 'undefined' ? window.location.origin : 'https://your-gopod-host'
+	);
+	const allowedPresets = $derived(
+		ROLE_PRESET_ORDER.filter((p) => presetAllowedFor(p, authStore.effectivePermissions))
 	);
 
 	function formatRelative(iso?: string): string {
@@ -264,9 +269,22 @@
 													}
 												}}
 												options={[
-													{ label: 'Observer', value: 'observer' },
-													{ label: 'Operator', value: 'operator' },
-													{ label: 'Sysadmin', value: 'sysadmin' }
+													...allowedPresets.map((p) => ({ label: PRESET_META[p].label, value: p })),
+													...(!allowedPresets.includes(
+														tok.preset as (typeof ROLE_PRESET_ORDER)[number]
+													)
+														? [
+																{
+																	label:
+																		tok.preset === 'custom'
+																			? 'Custom'
+																			: PRESET_META[
+																					tok.preset as (typeof ROLE_PRESET_ORDER)[number]
+																				]?.label || tok.preset,
+																	value: tok.preset
+																}
+															]
+														: [])
 												]}
 											/>
 										</div>

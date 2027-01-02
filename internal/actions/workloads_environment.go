@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/ijon6k/gopod/internal/auth"
@@ -112,12 +113,13 @@ func buildWorkloadsEnvironmentActions(deps Deps) []Action {
 				var merged []workload.EnvVar
 				newRaw := svc.EnvRaw
 				if in.RawContent != nil {
-					parsed, perr := parseEnvFile(*in.RawContent)
+					restored := restoreMaskedSecretsInRawEnv(*in.RawContent, oldVars)
+					parsed, perr := parseEnvFile(restored)
 					if perr != nil {
 						return nil, perr
 					}
 					merged = mergeEnvVarsWithSecretFlags(parsed, oldVars)
-					newRaw = *in.RawContent
+					newRaw = restored
 				} else {
 					removeSet := make(map[string]bool, len(in.Remove))
 					for _, k := range in.Remove {
@@ -132,13 +134,23 @@ func buildWorkloadsEnvironmentActions(deps Deps) []Action {
 						idx[ev.Key] = len(merged)
 						merged = append(merged, ev)
 					}
+					canReveal := caller.HasPermission(auth.PermissionRevealSecrets)
 					for _, ev := range in.Upsert {
 						k := strings.TrimSpace(ev.Key)
 						if k == "" {
 							continue
 						}
+						if strings.ContainsAny(k, "\r\n\x00=") || strings.ContainsAny(ev.Value, "\r\n\x00") {
+							return nil, fmt.Errorf("%w: env key or value for %q must not contain newlines or NUL bytes", ErrBadInput, k)
+						}
 						ev.Key = k
 						if pos, ok := idx[k]; ok {
+							if merged[pos].Secret && !canReveal {
+								ev.Secret = true
+							}
+							if merged[pos].Secret && ev.Value == workload.EnvSecretMask {
+								ev.Value = merged[pos].Value
+							}
 							merged[pos] = ev
 						} else {
 							idx[k] = len(merged)
@@ -146,7 +158,11 @@ func buildWorkloadsEnvironmentActions(deps Deps) []Action {
 						}
 					}
 					if newRaw != "" {
-						newRaw = applyItemsToRawEnv(newRaw, in.Upsert, in.Remove)
+						updatedRaw, rerr := applyItemsToRawEnv(newRaw, in.Upsert, in.Remove)
+						if rerr != nil {
+							return nil, rerr
+						}
+						newRaw = updatedRaw
 					}
 				}
 				diff := diffEnvVars(oldVars, merged)

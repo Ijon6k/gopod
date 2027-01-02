@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ijon6k/gopod/internal/auth"
+	"github.com/ijon6k/gopod/internal/podman"
 	"github.com/ijon6k/gopod/pkg/crypto"
 	"github.com/ijon6k/gopod/pkg/httputil"
 
@@ -95,6 +96,12 @@ func (h *Handler) ensureProjectAccess(w http.ResponseWriter, r *http.Request, pr
 	return true
 }
 
+// UnsafeWorkloadReason returns a non-empty message when a non-admin workload
+// requests privileged capabilities, raw Quadlet units, or sensitive host mounts.
+func UnsafeWorkloadReason(s Service, existing *Service) string {
+	return unsafeWorkloadReason(s, existing)
+}
+
 func unsafeWorkloadReason(s Service, existing *Service) string {
 	if strings.EqualFold(strings.TrimSpace(s.Type), "quadlet") || strings.EqualFold(strings.TrimSpace(s.RuntimeTarget), "quadlet") {
 		return "Administrator privileges required to create or run Quadlet services"
@@ -118,12 +125,20 @@ func unsafeWorkloadReason(s Service, existing *Service) string {
 		if strings.EqualFold(strings.TrimSpace(s.Advanced.Runtime.UserNamespace), "host") {
 			return "Administrator privileges required for host user namespace"
 		}
+		for _, v := range s.Advanced.Storage.Volumes {
+			if reason := podman.IsSensitiveHostVolumeSource(v.Source); reason != "" {
+				return "Administrator privileges required for sensitive host volume mount: " + reason
+			}
+		}
 	}
 	if k8sContainsUnsafeHostAccess(s.K8sYaml) {
 		return "Administrator privileges required for Kubernetes hostPath, host network/PID/IPC, or privileged securityContext"
 	}
 	if composeContainsUnsafeDirectives(s.ComposeYaml) {
 		return "Administrator privileges required for Compose privileged, host networking/namespaces, capabilities, or devices"
+	}
+	if reason := composeSensitiveVolumeReason(s.ComposeYaml); reason != "" {
+		return "Administrator privileges required for sensitive host volume mount: " + reason
 	}
 	return ""
 }

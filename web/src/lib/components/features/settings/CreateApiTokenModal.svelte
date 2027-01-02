@@ -19,7 +19,14 @@
 		type APIToken,
 		type TokenPreset
 	} from '$lib/api/tokens';
+	import {
+		clampPermissionsToCeiling,
+		PRESET_META,
+		presetAllowedFor,
+		ROLE_PRESET_ORDER
+	} from '$lib/api/auth/presets';
 	import type { PermissionKey, UserPermissions } from '$lib/api/auth/types';
+	import { authStore } from '$lib/stores/auth.svelte';
 
 	interface Props {
 		open: boolean;
@@ -47,18 +54,32 @@
 	let revealedTokenMeta = $state<APIToken | null>(null);
 	let revealClient = $state<'claude' | 'cursor' | 'antigravity'>('claude');
 
+	const ceiling = $derived(authStore.effectivePermissions);
+	const allowedPresets = $derived(ROLE_PRESET_ORDER.filter((p) => presetAllowedFor(p, ceiling)));
+	const presetOptions = $derived([
+		...allowedPresets.map((p) => ({ label: PRESET_META[p].tokenLabel, value: p })),
+		{ label: 'Custom', value: 'custom' }
+	]);
+
 	$effect(() => {
 		if (open) {
 			formName = '';
-			formPreset = 'observer';
+			const defaultPreset = (
+				allowedPresets.includes('observer') ? 'observer' : allowedPresets[0] || 'custom'
+			) as TokenPreset;
+			formPreset = defaultPreset;
 			formProjectScope = '__all__';
 			formExpiryDays = '90';
-			formPerms = { ...TOKEN_PRESET_PERMISSIONS.observer };
-			showCustomPerms = false;
+			formPerms =
+				defaultPreset === 'custom'
+					? clampPermissionsToCeiling(TOKEN_PRESET_PERMISSIONS.observer, ceiling)
+					: { ...TOKEN_PRESET_PERMISSIONS[defaultPreset] };
+			showCustomPerms = defaultPreset === 'custom';
 		}
 	});
 
 	function applyPreset(preset: TokenPreset) {
+		if (preset !== 'custom' && !presetAllowedFor(preset, ceiling)) return;
 		formPreset = preset;
 		if (preset !== 'custom') {
 			formPerms = { ...TOKEN_PRESET_PERMISSIONS[preset] };
@@ -66,8 +87,9 @@
 	}
 
 	function togglePermission(key: PermissionKey) {
+		if (!ceiling[key]) return;
 		formPerms = { ...formPerms, [key]: !formPerms[key] };
-		if (key === 'canControlRuntime' && formPerms.canControlRuntime) {
+		if (key === 'canControlRuntime' && formPerms.canControlRuntime && ceiling.canAccessRuntime) {
 			formPerms.canAccessRuntime = true;
 		}
 		formPreset = 'custom';
@@ -192,12 +214,7 @@
 						applyPreset(v);
 					}
 				}}
-				options={[
-					{ label: 'Observer (read-only)', value: 'observer' },
-					{ label: 'Operator (deploy & ops, no deletes)', value: 'operator' },
-					{ label: 'Sysadmin (full, secret reveal OFF)', value: 'sysadmin' },
-					{ label: 'Custom', value: 'custom' }
-				]}
+				options={presetOptions}
 			/>
 
 			<Select
@@ -250,13 +267,17 @@
 				<div class="grid gap-2 border-t border-[var(--border-subtle)] p-3 sm:grid-cols-2">
 					{#each TOKEN_PERMISSION_OPTIONS as opt (opt.key)}
 						{@const checked = formPerms[opt.key]}
+						{@const allowed = Boolean(ceiling[opt.key])}
 						<label
-							class="flex cursor-pointer items-start gap-2.5 rounded-md border px-2.5 py-2 text-[13px] transition-colors {checked
-								? 'border-[var(--accent)]/40 bg-[var(--bg-surface)]'
-								: 'border-transparent hover:bg-[var(--bg-surface)]/60'}"
+							class="flex items-start gap-2.5 rounded-md border px-2.5 py-2 text-[13px] transition-colors {!allowed
+								? 'cursor-not-allowed border-transparent opacity-55'
+								: checked
+									? 'cursor-pointer border-[var(--accent)]/40 bg-[var(--bg-surface)]'
+									: 'cursor-pointer border-transparent hover:bg-[var(--bg-surface)]/60'}"
 						>
 							<Checkbox
 								{checked}
+								disabled={!allowed}
 								onCheckedChange={() => togglePermission(opt.key)}
 								class="mt-0.5 shrink-0"
 							/>
@@ -267,7 +288,9 @@
 										<Badge variant="error">Sensitive</Badge>
 									{/if}
 								</span>
-								<span class="text-xs leading-snug text-[var(--text-tertiary)]">{opt.hint}</span>
+								<span class="text-xs leading-snug text-[var(--text-tertiary)]">
+									{allowed ? opt.hint : 'Not granted on your account'}
+								</span>
 							</div>
 						</label>
 					{/each}

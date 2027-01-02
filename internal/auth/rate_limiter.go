@@ -67,6 +67,12 @@ func ClientIP(r *http.Request) string {
 		return peer
 	}
 
+	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+		if parsed := net.ParseIP(strings.Trim(cfIP, "[]")); parsed != nil && !isTrustedProxy(parsed.String()) {
+			return parsed.String()
+		}
+	}
+
 	xff := r.Header.Get("X-Forwarded-For")
 	if xff == "" {
 		return peer

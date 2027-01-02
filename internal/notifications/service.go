@@ -35,11 +35,34 @@ type AuditRecorder interface {
 }
 
 var allowedEvents = map[string]bool{
-	EventDeploySucceeded: true,
-	EventDeployFailed:    true,
-	EventBackupSucceeded: true,
-	EventBackupFailed:    true,
-	EventContainerAlert:  true,
+	EventDeploySucceeded:  true,
+	EventDeployFailed:     true,
+	EventBackupSucceeded:  true,
+	EventBackupFailed:     true,
+	EventContainerAlert:   true,
+	EventServiceLifecycle: true,
+	EventDomainChanged:    true,
+	EventSecurityAlert:    true,
+}
+
+type auditMetaKey struct{}
+
+// AuditMeta carries request actor and source IP into notification mutations.
+type AuditMeta struct {
+	Actor string
+	IP    string
+}
+
+// WithAuditMeta attaches actor/IP metadata to ctx for notification audit events.
+func WithAuditMeta(ctx context.Context, actor, ip string) context.Context {
+	return context.WithValue(ctx, auditMetaKey{}, AuditMeta{Actor: actor, IP: ip})
+}
+
+func auditMetaFromContext(ctx context.Context) AuditMeta {
+	if v, ok := ctx.Value(auditMetaKey{}).(AuditMeta); ok {
+		return v
+	}
+	return AuditMeta{}
 }
 
 // Service manages encrypted notification channels and dispatches alerts.
@@ -61,7 +84,8 @@ func (s *Service) recordAudit(ctx context.Context, action, target, status string
 	if s.audit == nil {
 		return
 	}
-	_ = s.audit.Record(ctx, action, "", target, "notifications", "", status)
+	meta := auditMetaFromContext(ctx)
+	_ = s.audit.Record(ctx, action, meta.Actor, target, "notifications", meta.IP, status)
 }
 
 // NewService constructs a notifications Service backed by SQLite.
@@ -95,7 +119,28 @@ func NewService(db *sql.DB) *Service {
 					return nil, fmt.Errorf("webhook host %q resolved to blocked IP %s", host, ipAddr.IP.String())
 				}
 			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+			// Prefer IPv4 addresses ahead of IPv6 to avoid intermittent hangs/failures
+			// on rootless Podman bridges without working IPv6 egress.
+			ordered := make([]net.IP, 0, len(ips))
+			for _, ipAddr := range ips {
+				if ipAddr.IP.To4() != nil {
+					ordered = append(ordered, ipAddr.IP)
+				}
+			}
+			for _, ipAddr := range ips {
+				if ipAddr.IP.To4() == nil {
+					ordered = append(ordered, ipAddr.IP)
+				}
+			}
+			var lastErr error
+			for _, ip := range ordered {
+				conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if dialErr == nil {
+					return conn, nil
+				}
+				lastErr = dialErr
+			}
+			return nil, fmt.Errorf("dial webhook host %q: %w", host, lastErr)
 		},
 	}
 	svc.httpClient = &http.Client{
@@ -242,7 +287,7 @@ func (s *Service) ListChannels(ctx context.Context) ([]Channel, error) {
 		return []Channel{}, nil
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, provider, config_enc, events_json, enabled, created_at
+		SELECT id, name, provider, config_enc, events_json, project_id, service_id, enabled, last_error, last_sent_at, created_at
 		FROM notification_channels
 		ORDER BY created_at DESC
 	`)
@@ -255,8 +300,13 @@ func (s *Service) ListChannels(ctx context.Context) ([]Channel, error) {
 	for rows.Next() {
 		var ch Channel
 		var cfgEnc, eventsJSON string
-		if err := rows.Scan(&ch.ID, &ch.Name, &ch.Provider, &cfgEnc, &eventsJSON, &ch.Enabled, &ch.CreatedAt); err != nil {
+		var lastSent sql.NullTime
+		if err := rows.Scan(&ch.ID, &ch.Name, &ch.Provider, &cfgEnc, &eventsJSON, &ch.ProjectID, &ch.ServiceID, &ch.Enabled, &ch.LastError, &lastSent, &ch.CreatedAt); err != nil {
 			return nil, err
+		}
+		if lastSent.Valid {
+			t := lastSent.Time
+			ch.LastSentAt = &t
 		}
 		_ = json.Unmarshal([]byte(eventsJSON), &ch.Events)
 		if cfgEnc != "" {
@@ -326,14 +376,23 @@ func (s *Service) CreateChannel(ctx context.Context, req UpsertChannelRequest) (
 		enabled = *req.Enabled
 	}
 
+	projectID := ""
+	if req.ProjectID != nil {
+		projectID = strings.TrimSpace(*req.ProjectID)
+	}
+	serviceID := ""
+	if req.ServiceID != nil {
+		serviceID = strings.TrimSpace(*req.ServiceID)
+	}
+
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
 	id := "notif-" + hex.EncodeToString(b)
 
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO notification_channels (id, name, provider, config_enc, events_json, enabled)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, id, name, provider, cfgEnc, string(eventsJSON), enabled); err != nil {
+		INSERT INTO notification_channels (id, name, provider, config_enc, events_json, project_id, service_id, enabled)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, id, name, provider, cfgEnc, string(eventsJSON), projectID, serviceID, enabled); err != nil {
 		return nil, err
 	}
 
@@ -342,6 +401,8 @@ func (s *Service) CreateChannel(ctx context.Context, req UpsertChannelRequest) (
 		Name:      name,
 		Provider:  provider,
 		Events:    events,
+		ProjectID: projectID,
+		ServiceID: serviceID,
 		Enabled:   enabled,
 		ChatID:    cfg.ChatID,
 		HasSecret: true,
@@ -360,11 +421,11 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, req UpsertChanne
 	}
 	var existingProvider, existingCfgEnc string
 	var existingEnabled bool
-	var existingName, existingEventsJSON string
+	var existingName, existingEventsJSON, existingProjectID, existingServiceID string
 	err := s.db.QueryRowContext(ctx, `
-		SELECT name, provider, config_enc, events_json, enabled
+		SELECT name, provider, config_enc, events_json, project_id, service_id, enabled
 		FROM notification_channels WHERE id = ?
-	`, id).Scan(&existingName, &existingProvider, &existingCfgEnc, &existingEventsJSON, &existingEnabled)
+	`, id).Scan(&existingName, &existingProvider, &existingCfgEnc, &existingEventsJSON, &existingProjectID, &existingServiceID, &existingEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("notification channel not found")
 	}
@@ -419,6 +480,20 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, req UpsertChanne
 		}
 		existingEventsJSON = string(b)
 	}
+	if req.ProjectID != nil {
+		next := strings.TrimSpace(*req.ProjectID)
+		if next != existingProjectID {
+			existingProjectID = next
+			changed = append(changed, "projectId")
+		}
+	}
+	if req.ServiceID != nil {
+		next := strings.TrimSpace(*req.ServiceID)
+		if next != existingServiceID {
+			existingServiceID = next
+			changed = append(changed, "serviceId")
+		}
+	}
 	if req.Enabled != nil {
 		if *req.Enabled != existingEnabled {
 			changed = append(changed, "enabled")
@@ -434,9 +509,9 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, req UpsertChanne
 
 	if _, err := s.db.ExecContext(ctx, `
 		UPDATE notification_channels
-		SET name = ?, config_enc = ?, events_json = ?, enabled = ?
+		SET name = ?, config_enc = ?, events_json = ?, project_id = ?, service_id = ?, enabled = ?
 		WHERE id = ?
-	`, existingName, cfgEnc, existingEventsJSON, existingEnabled, id); err != nil {
+	`, existingName, cfgEnc, existingEventsJSON, existingProjectID, existingServiceID, existingEnabled, id); err != nil {
 		return nil, err
 	}
 
@@ -503,6 +578,7 @@ func (s *Service) TestChannel(ctx context.Context, id string) error {
 		return err
 	}
 	err = s.sendProvider(ctx, provider, cfg, "test", "GOPOD Notification Test", fmt.Sprintf("Channel %q is connected and ready.", name), map[string]string{"Status": "OK"})
+	s.recordDeliveryResult(ctx, id, err)
 	status := "success"
 	if err != nil {
 		status = "failure"
@@ -511,17 +587,62 @@ func (s *Service) TestChannel(ctx context.Context, id string) error {
 	return err
 }
 
+func (s *Service) recordDeliveryResult(ctx context.Context, id string, deliveryErr error) {
+	if s.db == nil || id == "" {
+		return
+	}
+	if deliveryErr == nil {
+		_, _ = s.db.ExecContext(ctx, `
+			UPDATE notification_channels
+			SET last_sent_at = ?, last_error = ''
+			WHERE id = ?
+		`, time.Now().UTC(), id)
+		return
+	}
+	msg := deliveryErr.Error()
+	if len(msg) > 240 {
+		msg = msg[:240]
+	}
+	_, _ = s.db.ExecContext(ctx, `
+		UPDATE notification_channels
+		SET last_error = ?
+		WHERE id = ?
+	`, msg, id)
+}
+
+func matchesScope(channelProjectID, channelServiceID string, fields map[string]string) bool {
+	if channelProjectID != "" {
+		val := strings.TrimSpace(fields["projectId"])
+		if val == "" {
+			val = strings.TrimSpace(fields["Project"])
+		}
+		if !strings.EqualFold(val, channelProjectID) {
+			return false
+		}
+	}
+	if channelServiceID != "" {
+		val := strings.TrimSpace(fields["serviceId"])
+		if val == "" {
+			val = strings.TrimSpace(fields["Service"])
+		}
+		if !strings.EqualFold(val, channelServiceID) {
+			return false
+		}
+	}
+	return true
+}
+
 // NotifyAsync fans out matching events asynchronously with a bounded timeout.
 func (s *Service) NotifyAsync(event, title, message string, fields map[string]string) {
 	if s == nil || s.db == nil {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT name, provider, config_enc, events_json
+			SELECT id, name, provider, config_enc, events_json, project_id, service_id
 			FROM notification_channels WHERE enabled = 1
 		`)
 		if err != nil {
@@ -530,14 +651,15 @@ func (s *Service) NotifyAsync(event, title, message string, fields map[string]st
 		defer rows.Close()
 
 		type target struct {
+			id       string
 			name     string
 			provider string
 			cfg      ChannelConfig
 		}
 		var targets []target
 		for rows.Next() {
-			var name, provider, cfgEnc, evJSON string
-			if err := rows.Scan(&name, &provider, &cfgEnc, &evJSON); err != nil {
+			var id, name, provider, cfgEnc, evJSON, projectID, serviceID string
+			if err := rows.Scan(&id, &name, &provider, &cfgEnc, &evJSON, &projectID, &serviceID); err != nil {
 				continue
 			}
 			var subscribed []string
@@ -549,7 +671,7 @@ func (s *Service) NotifyAsync(event, title, message string, fields map[string]st
 					break
 				}
 			}
-			if !matched {
+			if !matched || !matchesScope(projectID, serviceID, fields) {
 				continue
 			}
 			dec, derr := crypto.Decrypt(cfgEnc)
@@ -560,7 +682,7 @@ func (s *Service) NotifyAsync(event, title, message string, fields map[string]st
 			if json.Unmarshal([]byte(dec), &cfg) != nil {
 				continue
 			}
-			targets = append(targets, target{name: name, provider: provider, cfg: cfg})
+			targets = append(targets, target{id: id, name: name, provider: provider, cfg: cfg})
 		}
 		if err := rows.Err(); err != nil {
 			log.Printf("[notifications] channel listing failed: %v", err)
@@ -568,8 +690,10 @@ func (s *Service) NotifyAsync(event, title, message string, fields map[string]st
 		}
 
 		for _, t := range targets {
-			if err := s.sendProvider(ctx, t.provider, t.cfg, event, title, message, fields); err != nil {
-				log.Printf("[notifications] channel %q (%s) delivery failed: %v", t.name, t.provider, err)
+			delivErr := s.sendProvider(ctx, t.provider, t.cfg, event, title, message, fields)
+			s.recordDeliveryResult(ctx, t.id, delivErr)
+			if delivErr != nil {
+				log.Printf("[notifications] channel %q (%s) delivery failed: %v", t.name, t.provider, delivErr)
 			}
 		}
 	}()
@@ -645,19 +769,42 @@ func (s *Service) postJSON(ctx context.Context, targetURL string, payload any) e
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	backoffs := []time.Duration{0, 400 * time.Millisecond, 1200 * time.Millisecond}
+	var lastErr error
+	for attempt, wait := range backoffs {
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(bodyBytes))
+		if reqErr != nil {
+			return reqErr
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, doErr := s.httpClient.Do(req)
+		if doErr != nil {
+			lastErr = doErr
+			if attempt < len(backoffs)-1 && ctx.Err() == nil {
+				continue
+			}
+			return lastErr
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			_ = resp.Body.Close()
+			return nil
+		}
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("provider returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		_ = resp.Body.Close()
+		lastErr = fmt.Errorf("provider returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+		if !retryable || attempt == len(backoffs)-1 || ctx.Err() != nil {
+			return lastErr
+		}
 	}
-	return nil
+	return lastErr
 }

@@ -36,7 +36,16 @@ func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, list)
 }
 
+func (h *Handler) auditContext(r *http.Request) *http.Request {
+	actor := ""
+	if user, ok := auth.UserFromContext(r.Context()); ok && user != nil {
+		actor = user.Email
+	}
+	return r.WithContext(WithAuditMeta(r.Context(), actor, auth.ClientIP(r)))
+}
+
 func (h *Handler) handleCreate(w http.ResponseWriter, r *http.Request) {
+	r = h.auditContext(r)
 	var req UpsertChannelRequest
 	if err := httputil.DecodeJSONBody(w, r, &req, 0); err != nil {
 		httputil.WriteDecodeError(w, err)
@@ -51,6 +60,7 @@ func (h *Handler) handleCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	r = h.auditContext(r)
 	id := r.PathValue("id")
 	var req UpsertChannelRequest
 	if err := httputil.DecodeJSONBody(w, r, &req, 0); err != nil {
@@ -66,6 +76,7 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
+	r = h.auditContext(r)
 	id := r.PathValue("id")
 	if err := h.service.DeleteChannel(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
@@ -75,6 +86,7 @@ func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleTest(w http.ResponseWriter, r *http.Request) {
+	r = h.auditContext(r)
 	id := r.PathValue("id")
 	if err := h.service.TestChannel(r.Context(), id); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

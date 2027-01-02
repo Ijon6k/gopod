@@ -127,36 +127,48 @@
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 			<!-- The hostname currently has no persistence endpoint; like the other
 			     host facts it renders read-only instead of silently discarding edits -->
-			<Field label="Hostname">
+			<div class="flex flex-col gap-1.5">
+				<label for="setting-hostname" class="text-xs font-medium text-[var(--text-secondary)]">
+					Hostname
+				</label>
 				<Input id="setting-hostname" value={hostname} class="font-mono text-xs" disabled />
-			</Field>
+			</div>
 
-			<Field label="Host IP address">
+			<div class="flex flex-col gap-1.5">
+				<label for="setting-ip" class="text-xs font-medium text-[var(--text-secondary)]">
+					Host IP address
+				</label>
 				<Input
 					id="setting-ip"
 					value={sysInfo?.ip || server.ip || '127.0.0.1'}
 					class="font-mono text-xs"
 					disabled
 				/>
-			</Field>
+			</div>
 
-			<Field label="Operating system">
+			<div class="flex flex-col gap-1.5">
+				<label for="setting-os" class="text-xs font-medium text-[var(--text-secondary)]">
+					Operating system
+				</label>
 				<Input
 					id="setting-os"
 					value={sysInfo?.os || server.os || 'Linux'}
 					class="font-mono text-xs"
 					disabled
 				/>
-			</Field>
+			</div>
 
-			<Field label="Kernel version">
+			<div class="flex flex-col gap-1.5">
+				<label for="setting-kernel" class="text-xs font-medium text-[var(--text-secondary)]">
+					Kernel version
+				</label>
 				<Input
 					id="setting-kernel"
 					value={sysInfo?.kernel || server.kernel || 'N/A'}
 					class="font-mono text-xs"
 					disabled
 				/>
-			</Field>
+			</div>
 		</div>
 
 		<div
@@ -221,13 +233,17 @@
 			<div class="flex flex-col justify-end gap-2.5 pb-1">
 				<label class="flex cursor-pointer items-center justify-between gap-3 text-xs">
 					<span class="text-[var(--text-secondary)]">Automatic HTTPS / TLS</span>
-					<Switch bind:checked={panelTls} />
+					<Switch bind:checked={panelTls} aria-label="Automatic HTTPS / TLS" />
 				</label>
 				<label class="flex cursor-pointer items-center justify-between gap-3 text-xs">
 					<span class="text-[var(--text-secondary)]">
 						Lock catch-all :80 listener (404 unmapped)
 					</span>
-					<Switch bind:checked={panelLockCatchall} disabled={!panelDomain.trim()} />
+					<Switch
+						bind:checked={panelLockCatchall}
+						disabled={!panelDomain.trim()}
+						aria-label="Lock catch-all :80 listener"
+					/>
 				</label>
 			</div>
 		</div>

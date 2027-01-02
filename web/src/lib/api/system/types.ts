@@ -235,10 +235,14 @@ export interface NotificationChannel {
 	name: string;
 	provider: 'discord' | 'telegram';
 	events: string[];
+	projectId?: string;
+	serviceId?: string;
 	enabled: boolean;
 	webhookHint?: string;
 	chatId?: string;
 	hasSecret: boolean;
+	lastError?: string;
+	lastSentAt?: string;
 	createdAt: string;
 }
 

@@ -762,17 +762,23 @@ func (s *Service) registerCronJob(sched VolumeSchedule) {
 			}
 			if s.notifier != nil {
 				s.notifier.NotifyAsync("backup.failed", "Scheduled Backup Failed: "+sched.VolumeName,
-					err.Error(), map[string]string{"Target": sched.VolumeName, "Project": sched.ProjectID})
+					err.Error(), map[string]string{"Target": sched.VolumeName, "Project": sched.ProjectID, "projectId": sched.ProjectID, "serviceId": sched.ServiceID})
 			}
-		} else if sched.RetentionCount > 0 && s.repo != nil {
-			allSnaps, _ := s.repo.ListSnapshots(ctx, sched.ProjectID)
-			var volSnaps []VolumeSnapshot
-			for _, sn := range allSnaps {
-				if sn.VolumeName == sched.VolumeName && sn.Status != "failed" {
-					volSnaps = append(volSnaps, sn)
+		} else {
+			if s.notifier != nil {
+				s.notifier.NotifyAsync("backup.succeeded", "Scheduled Backup Completed: "+sched.VolumeName,
+					"Scheduled backup finished successfully.", map[string]string{"Target": sched.VolumeName, "Project": sched.ProjectID, "projectId": sched.ProjectID, "serviceId": sched.ServiceID})
+			}
+			if sched.RetentionCount > 0 && s.repo != nil {
+				allSnaps, _ := s.repo.ListSnapshots(ctx, sched.ProjectID)
+				var volSnaps []VolumeSnapshot
+				for _, sn := range allSnaps {
+					if sn.VolumeName == sched.VolumeName && sn.Status != "failed" {
+						volSnaps = append(volSnaps, sn)
+					}
 				}
+				s.pruneSnapshotsByRetention(ctx, volSnaps, sched.RetentionCount)
 			}
-			s.pruneSnapshotsByRetention(ctx, volSnaps, sched.RetentionCount)
 		}
 	})
 }

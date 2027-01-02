@@ -226,6 +226,8 @@ export const systemApi = {
 		botToken?: string;
 		chatId?: string;
 		events: string[];
+		projectId?: string;
+		serviceId?: string;
 		enabled?: boolean;
 	}): Promise<NotificationChannel> {
 		const res = await apiClient.post<NotificationChannel>('/notifications', data);
@@ -240,6 +242,8 @@ export const systemApi = {
 			botToken?: string;
 			chatId?: string;
 			events?: string[];
+			projectId?: string;
+			serviceId?: string;
 			enabled?: boolean;
 		}
 	): Promise<NotificationChannel> {

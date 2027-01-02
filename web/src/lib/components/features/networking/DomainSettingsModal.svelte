@@ -31,7 +31,7 @@
 	let selectedServiceId = $state('');
 	let targetContainer = $state('');
 	let containerPort = $state(3000);
-	let tls = $state(true);
+	let tls = $state(false);
 	let pathPrefix = $state('/');
 	let stripPathPrefix = $state(false);
 	let cors = $state(false);
@@ -117,7 +117,7 @@
 			selectedServiceId = services[0]?.id || '';
 			targetContainer = '';
 			containerPort = services[0]?.port || 3000;
-			tls = true;
+			tls = false;
 			pathPrefix = '/';
 			stripPathPrefix = false;
 			cors = false;

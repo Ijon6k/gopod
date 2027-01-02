@@ -263,3 +263,49 @@ func TestValidateWebhookURLHardening(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationScopingAndRetry(t *testing.T) {
+	if !matchesScope("", "", map[string]string{"projectId": "p1"}) {
+		t.Fatal("global channel should match all events")
+	}
+	if !matchesScope("proj-a", "", map[string]string{"projectId": "proj-a"}) {
+		t.Fatal("project-scoped channel should match matching projectId")
+	}
+	if !matchesScope("proj-a", "", map[string]string{"Project": "PROJ-A"}) {
+		t.Fatal("project-scoped channel should match case-insensitive Project field")
+	}
+	if matchesScope("proj-a", "", map[string]string{"projectId": "proj-b"}) {
+		t.Fatal("project-scoped channel must not match other project")
+	}
+	if !matchesScope("proj-a", "svc-1", map[string]string{"projectId": "proj-a", "serviceId": "svc-1"}) {
+		t.Fatal("service-scoped channel should match exact project and service")
+	}
+	if matchesScope("proj-a", "svc-1", map[string]string{"projectId": "proj-a", "serviceId": "svc-2"}) {
+		t.Fatal("service-scoped channel must not match other service")
+	}
+
+	normalized := normalizeEvents([]string{EventServiceLifecycle, EventDomainChanged, EventSecurityAlert, EventBackupSucceeded, "unknown.event"})
+	if len(normalized) != 4 {
+		t.Fatalf("expected 4 valid events, got %v", normalized)
+	}
+
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attempts++
+		if attempts == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("temporary error"))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	svc := &Service{httpClient: srv.Client()}
+	if err := svc.postJSON(context.Background(), srv.URL, map[string]string{"ok": "1"}); err != nil {
+		t.Fatalf("expected retry to succeed on 2nd attempt, got %v", err)
+	}
+	if attempts != 2 {
+		t.Fatalf("expected exactly 2 attempts, got %d", attempts)
+	}
+}

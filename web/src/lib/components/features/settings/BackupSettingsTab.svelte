@@ -2,9 +2,10 @@
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import { dataStore } from '$lib/data';
-	import { formatTimeAgo } from '$lib/utils/format';
+	import { formatTimeAgo, pluralize } from '$lib/utils/format';
 	import type { VolumeSnapshot } from '$lib/api/storage/types';
 	import {
+		Banner,
 		Button,
 		Field,
 		Select,
@@ -76,6 +77,12 @@
 	let verifyTarget = $state<VolumeSnapshot | null>(null);
 	let verifyResult = $state<SystemBackupVerification | null>(null);
 	let isVerifying = $state(false);
+
+	const httpDestinations = $derived(
+		dataStore.backupDestinations.filter((d) =>
+			d.endpoint.trim().toLowerCase().startsWith('http://')
+		)
+	);
 
 	// Single source for both destination selects on this tab.
 	const destinationItems = $derived([
@@ -254,6 +261,18 @@
 </script>
 
 <div class="flex flex-col gap-6">
+	{#if httpDestinations.length > 0}
+		<Banner variant="alert" size="sm">
+			<div class="text-xs leading-relaxed">
+				<strong>Unencrypted S3 transport:</strong>
+				{httpDestinations.map((d) => d.name).join(', ')}
+				{pluralize(httpDestinations.length, 'uses', 'use')} plain <code>http://</code>. System
+				backups bundle your database and master key — use <code>https://</code> for any non-local or
+				remote destination, or set <code>GOPOD_BACKUP_PASSPHRASE</code>.
+			</div>
+		</Banner>
+	{/if}
+
 	<!-- Top Section: 2-Column Responsive Layout -->
 	<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
 		<!-- Manual Backup Trigger Card -->
@@ -348,7 +367,9 @@
 						</h3>
 					</div>
 					<div class="flex items-center gap-2">
-						<span class="text-xs text-[var(--text-secondary)]">Schedule active:</span>
+						<span class="text-xs text-[var(--text-secondary)]">
+							{schedEnabled ? 'Active' : 'Paused'}
+						</span>
 						<Switch
 							bind:checked={schedEnabled}
 							disabled={isSavingSchedule}
@@ -440,7 +461,7 @@
 					Disaster recovery archives
 				</h3>
 			</div>
-			<Badge variant="neutral">{backups.length} snapshots</Badge>
+			<Badge variant="neutral">{backups.length} {pluralize(backups.length, 'snapshot')}</Badge>
 		</div>
 
 		{#if isLoading}

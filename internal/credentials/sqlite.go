@@ -83,7 +83,7 @@ func (r *SQLiteRepository) DeleteSSHKey(ctx context.Context, id string) error {
 // ── Git tokens ──
 
 func (r *SQLiteRepository) ListGitTokens(ctx context.Context) ([]GitToken, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT id, name, provider, username, token, created_at FROM git_tokens ORDER BY created_at DESC")
+	rows, err := r.db.QueryContext(ctx, "SELECT id, name, provider, COALESCE(base_url, ''), username, token, created_at FROM git_tokens ORDER BY created_at DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (r *SQLiteRepository) ListGitTokens(ctx context.Context) ([]GitToken, error
 	var tokens []GitToken
 	for rows.Next() {
 		var t GitToken
-		if err := rows.Scan(&t.ID, &t.Name, &t.Provider, &t.Username, &t.Token, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Provider, &t.BaseURL, &t.Username, &t.Token, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		if dec, err := crypto.Decrypt(t.Token); err == nil {
@@ -108,8 +108,8 @@ func (r *SQLiteRepository) ListGitTokens(ctx context.Context) ([]GitToken, error
 
 func (r *SQLiteRepository) GetGitToken(ctx context.Context, id string) (*GitToken, error) {
 	var t GitToken
-	err := r.db.QueryRowContext(ctx, "SELECT id, name, provider, username, token, created_at FROM git_tokens WHERE id = ?", id).
-		Scan(&t.ID, &t.Name, &t.Provider, &t.Username, &t.Token, &t.CreatedAt)
+	err := r.db.QueryRowContext(ctx, "SELECT id, name, provider, COALESCE(base_url, ''), username, token, created_at FROM git_tokens WHERE id = ?", id).
+		Scan(&t.ID, &t.Name, &t.Provider, &t.BaseURL, &t.Username, &t.Token, &t.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -130,8 +130,8 @@ func (r *SQLiteRepository) CreateGitToken(ctx context.Context, t GitToken) error
 		return fmt.Errorf("failed to encrypt git token: %w", err)
 	}
 	_, err = r.db.ExecContext(ctx,
-		"INSERT INTO git_tokens (id, name, provider, username, token) VALUES (?, ?, ?, ?, ?)",
-		t.ID, t.Name, t.Provider, t.Username, encToken,
+		"INSERT INTO git_tokens (id, name, provider, base_url, username, token) VALUES (?, ?, ?, ?, ?, ?)",
+		t.ID, t.Name, t.Provider, t.BaseURL, t.Username, encToken,
 	)
 	return err
 }

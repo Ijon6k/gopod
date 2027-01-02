@@ -75,7 +75,8 @@ func buildPlatformCredentialsActions(deps Deps) []Action {
 				"name":        strProp("Credential name"),
 				"publicKey":   strProp("SSH public key (optional; pair with privateKey)"),
 				"privateKey":  strProp("SSH private key PEM (optional; if omitted a keypair is generated)"),
-				"provider":    strProp("Git provider: github, gitlab, gitea, or custom"),
+				"provider":    strProp("Git provider: github, gitlab, gitea, forgejo, or custom"),
+				"baseUrl":     strProp("Optional self-hosted Git instance base URL (e.g. https://git.example.com)"),
 				"username":    strProp("Git/registry username"),
 				"url":         strProp("Registry URL"),
 				"token":       strProp("Git access token or registry token"),
@@ -100,6 +101,7 @@ func buildPlatformCredentialsActions(deps Deps) []Action {
 					PublicKey   string `json:"publicKey"`
 					PrivateKey  string `json:"privateKey"`
 					Provider    string `json:"provider"`
+					BaseURL     string `json:"baseUrl"`
 					Username    string `json:"username"`
 					URL         string `json:"url"`
 					Token       string `json:"token"`
@@ -143,7 +145,7 @@ func buildPlatformCredentialsActions(deps Deps) []Action {
 						return credentialSSHKeyMeta(*saved, true), nil
 					case "gitToken":
 						saved, err := deps.Credentials.CreateGitToken(ctx, credentials.GitToken{
-							Name: name, Provider: in.Provider, Username: in.Username, Token: in.Token,
+							Name: name, Provider: in.Provider, BaseURL: in.BaseURL, Username: in.Username, Token: in.Token,
 						})
 						if err != nil {
 							return nil, err
@@ -301,6 +303,68 @@ func buildPlatformCredentialsActions(deps Deps) []Action {
 					return created, nil
 				default:
 					return nil, fmt.Errorf("%w: action must be create, rotate, or delete", ErrBadInput)
+				}
+			},
+		},
+		{
+			Name:        "git_providers_browse",
+			Category:    "credentials",
+			Description: "List Git providers (metadata only), test credentials (admin only), or browse repositories and branches on GitHub, GitLab, Gitea, and Forgejo.",
+			InputSchema: objSchema(map[string]any{
+				"action":       enumProp("Operation", "list", "test", "repos", "branches"),
+				"credentialId": strProp("Git provider token ID (for test/repos/branches)"),
+				"query":        strProp("Optional search filter (for repos)"),
+				"repo":         strProp("Repository full name, e.g. owner/repo (for branches)"),
+			}, "action"),
+			Permission: auth.PermissionCreateServices,
+			RiskLevel:  RiskRead,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if deps.Credentials == nil {
+					return nil, errors.New("credentials service unavailable")
+				}
+				var in struct {
+					Action       string `json:"action"`
+					CredentialID string `json:"credentialId"`
+					Query        string `json:"query"`
+					Repo         string `json:"repo"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "list":
+					tokens, err := deps.Credentials.ListGitTokens(ctx)
+					if err != nil {
+						return nil, err
+					}
+					meta := make([]map[string]any, 0, len(tokens))
+					for _, t := range tokens {
+						meta = append(meta, map[string]any{"id": t.ID, "name": t.Name, "provider": t.Provider, "baseUrl": t.BaseURL, "username": t.Username})
+					}
+					return map[string]any{"providers": meta}, nil
+				case "test":
+					if caller.User == nil || !caller.User.IsAdmin() || caller.IsProjectScopedToken() {
+						return nil, fmt.Errorf("%w: administrator privileges required", ErrForbidden)
+					}
+					user, err := deps.Credentials.TestGitToken(ctx, in.CredentialID)
+					if err != nil {
+						return map[string]any{"ok": false, "error": err.Error()}, nil
+					}
+					return map[string]any{"ok": true, "username": user}, nil
+				case "repos":
+					repos, err := deps.Credentials.ListGitRepos(ctx, in.CredentialID, in.Query)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"repos": repos}, nil
+				case "branches":
+					branches, err := deps.Credentials.ListGitBranches(ctx, in.CredentialID, in.Repo)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"branches": branches}, nil
+				default:
+					return nil, fmt.Errorf("%w: action must be list, test, repos, or branches", ErrBadInput)
 				}
 			},
 		},

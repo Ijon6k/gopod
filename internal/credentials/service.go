@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
+	"net/url"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -27,7 +29,13 @@ var secretNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 
 // Service encapsulates credentials management business logic.
 type Service struct {
-	repo Repository
+	repo       Repository
+	httpClient *http.Client
+}
+
+// SetHTTPClient overrides the outbound HTTP client used by Git provider API helpers (tests).
+func (s *Service) SetHTTPClient(c *http.Client) {
+	s.httpClient = c
 }
 
 // NewService creates a new credentials domain service.
@@ -182,7 +190,7 @@ func (s *Service) CreateGitToken(ctx context.Context, t GitToken) (*GitToken, er
 		if strings.TrimSpace(t.Username) == "" {
 			t.Username = "x-access-token"
 		}
-	case "gitlab", "gitea":
+	case "gitlab", "gitea", "forgejo":
 		if strings.TrimSpace(t.Username) == "" {
 			t.Username = "oauth2"
 		}
@@ -194,6 +202,13 @@ func (s *Service) CreateGitToken(ctx context.Context, t GitToken) (*GitToken, er
 		return nil, errors.New("git provider is required")
 	default:
 		return nil, fmt.Errorf("unsupported Git provider %q", t.Provider)
+	}
+	t.BaseURL = strings.TrimRight(strings.TrimSpace(t.BaseURL), "/")
+	if t.BaseURL != "" {
+		u, err := url.Parse(t.BaseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, errors.New("baseUrl must be a valid http:// or https:// URL")
+		}
 	}
 	t.Name = strings.TrimSpace(t.Name)
 	t.Username = strings.TrimSpace(t.Username)

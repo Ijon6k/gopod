@@ -37,7 +37,8 @@ export const gitTokenSchema = z
 			.string()
 			.min(2, 'Token name must be at least 2 characters')
 			.max(64, 'Token name cannot exceed 64 characters'),
-		provider: z.enum(['github', 'gitlab', 'gitea', 'custom']),
+		provider: z.enum(['github', 'gitlab', 'gitea', 'forgejo', 'custom']),
+		baseUrl: z.string().max(256, 'Base URL is too long').optional(),
 		username: z.string().max(128, 'Username cannot exceed 128 characters').optional(),
 		token: z.string().min(1, 'Access token is required')
 	})

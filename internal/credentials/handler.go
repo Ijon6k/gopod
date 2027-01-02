@@ -31,6 +31,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/credentials/git-tokens", h.middleware.RequireAdmin(h.handleListGitTokens))
 	mux.HandleFunc("POST /api/credentials/git-tokens", h.middleware.RequireAdmin(h.handleCreateGitToken))
 	mux.HandleFunc("DELETE /api/credentials/git-tokens/{id}", h.middleware.RequireAdmin(h.handleDeleteGitToken))
+	mux.HandleFunc("POST /api/credentials/git-tokens/{id}/test", h.middleware.RequireAdmin(h.handleTestGitToken))
+	mux.HandleFunc("GET /api/credentials/git-tokens/{id}/repos", h.middleware.RequireAuth(h.handleListGitRepos))
+	mux.HandleFunc("GET /api/credentials/git-tokens/{id}/branches", h.middleware.RequireAuth(h.handleListGitBranches))
+	mux.HandleFunc("GET /api/git-providers", h.middleware.RequireAuth(h.handleListGitProviderSummaries))
 
 	mux.HandleFunc("GET /api/credentials/registries", h.middleware.RequireAdmin(h.handleListRegistries))
 	mux.HandleFunc("POST /api/credentials/registries", h.middleware.RequireAdmin(h.handleCreateRegistry))
@@ -192,4 +196,67 @@ func (h *Handler) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Secret deleted"})
+}
+
+func (h *Handler) canBrowseGitProviders(r *http.Request) bool {
+	if h.middleware == nil || h.middleware.IsAdmin(r) {
+		return true
+	}
+	return h.middleware.HasPermission(r, auth.PermissionCreateServices) || h.middleware.HasPermission(r, auth.PermissionDeployServices)
+}
+
+func (h *Handler) handleListGitProviderSummaries(w http.ResponseWriter, r *http.Request) {
+	if !h.canBrowseGitProviders(r) {
+		httputil.WriteError(w, http.StatusForbidden, "Permission 'canCreateServices' or 'canDeployServices' required")
+		return
+	}
+	tokens, err := h.service.ListGitTokens(r.Context())
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for i := range tokens {
+		tokens[i].Token = ""
+	}
+	httputil.WriteJSON(w, http.StatusOK, tokens)
+}
+
+func (h *Handler) handleTestGitToken(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	user, err := h.service.TestGitToken(r.Context(), id)
+	if err != nil {
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "username": user})
+}
+
+func (h *Handler) handleListGitRepos(w http.ResponseWriter, r *http.Request) {
+	if !h.canBrowseGitProviders(r) {
+		httputil.WriteError(w, http.StatusForbidden, "Permission 'canCreateServices' or 'canDeployServices' required")
+		return
+	}
+	id := r.PathValue("id")
+	query := r.URL.Query().Get("query")
+	repos, err := h.service.ListGitRepos(r.Context(), id, query)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, repos)
+}
+
+func (h *Handler) handleListGitBranches(w http.ResponseWriter, r *http.Request) {
+	if !h.canBrowseGitProviders(r) {
+		httputil.WriteError(w, http.StatusForbidden, "Permission 'canCreateServices' or 'canDeployServices' required")
+		return
+	}
+	id := r.PathValue("id")
+	repo := r.URL.Query().Get("repo")
+	branches, err := h.service.ListGitBranches(r.Context(), id, repo)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, branches)
 }

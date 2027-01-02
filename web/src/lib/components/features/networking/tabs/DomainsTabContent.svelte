@@ -28,7 +28,7 @@
 		Check,
 		ArrowsClockwise
 	} from 'phosphor-svelte';
-	import { dataStore } from '$lib/data';
+	import { dataStore, projects, services } from '$lib/data';
 
 	interface Props {
 		server: Server;
@@ -42,6 +42,17 @@
 
 	const toast = useKumoToastManager();
 	let revalidatingIds = $state<Set<string>>(new Set());
+
+	let projectNameById = $derived(new Map(projects.map((p) => [p.id, p.name])));
+	let serviceNameById = $derived(new Map(services.map((s) => [s.id, s.name])));
+
+	function resolveServiceName(d: Domain): string {
+		return d.serviceName?.trim() || serviceNameById.get(d.serviceId) || '';
+	}
+
+	function resolveProjectName(d: Domain): string {
+		return d.projectName?.trim() || projectNameById.get(d.projectId) || d.projectId;
+	}
 
 	function getDomainUrl(d: Domain): string {
 		return buildDomainUrl(d, caddyHttpPort, caddyHttpsPort, true);
@@ -206,15 +217,42 @@
 									</div>
 								</TableCell>
 
-								<!-- Upstream Service & Container Port -->
+								<!-- Upstream Service & Container Port (2-line hierarchy) -->
 								<TableCell class="px-3 py-3 whitespace-nowrap">
-									<div class="flex flex-col">
-										<span class="font-medium text-[var(--text-primary)]">
-											{domain.serviceName}
-										</span>
-										<span class="font-mono text-[11px] text-[var(--text-tertiary)]">
-											{domain.projectId} · port {domain.containerPort}
-										</span>
+									{@const svcName = resolveServiceName(domain)}
+									{@const projName = resolveProjectName(domain)}
+									{@const port = domain.containerPort ?? domain.targetPort ?? domain.proxyPort}
+									{@const showTarget = domain.targetContainer && domain.targetContainer !== svcName}
+									<div class="flex flex-col gap-0.5">
+										<div class="flex items-center gap-1 text-[13px]">
+											{#if svcName}
+												<a
+													href="/projects/{domain.projectId}/services/{domain.serviceId}"
+													class="font-medium text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline"
+												>
+													{svcName}
+												</a>
+												{#if showTarget}
+													<span class="text-[var(--text-tertiary)]">
+														/ {domain.targetContainer}
+													</span>
+												{/if}
+											{:else}
+												<span class="font-mono text-[var(--text-tertiary)]">
+													{domain.serviceId}
+												</span>
+												<Badge variant="warning" class="ml-1 text-[10px]">Missing</Badge>
+											{/if}
+											{#if port}
+												<span class="font-mono text-xs text-[var(--text-secondary)]">:{port}</span>
+											{/if}
+										</div>
+										<a
+											href="/projects/{domain.projectId}"
+											class="w-fit text-[11.5px] text-[var(--text-tertiary)] hover:text-[var(--text-secondary)] hover:underline"
+										>
+											{projName}
+										</a>
 									</div>
 								</TableCell>
 

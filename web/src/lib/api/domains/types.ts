@@ -18,6 +18,7 @@ export interface Domain {
 	id: string;
 	hostname: string;
 	projectId: string;
+	projectName?: string;
 	serviceId: string;
 	serviceName?: string;
 	targetContainer?: string;

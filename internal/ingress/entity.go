@@ -9,7 +9,9 @@ import (
 type Domain struct {
 	ID              string `json:"id"`
 	ProjectID       string `json:"projectId"`
+	ProjectName     string `json:"projectName,omitempty"`
 	ServiceID       string `json:"serviceId"`
+	ServiceName     string `json:"serviceName,omitempty"`
 	TargetContainer string `json:"targetContainer,omitempty"`
 	Hostname        string `json:"hostname"`
 	ContainerPort   int    `json:"containerPort"`

@@ -334,4 +334,28 @@ func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
 	if code != cli.ExitOK || action != "batch_service_lifecycle" || payload["dryRun"] != true {
 		t.Fatalf("batch lifecycle code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"projects", "env", "get", "proj-1"}, &payload, &action)
+	if code != cli.ExitOK || action != "projects_env_get" || payload["projectId"] != "proj-1" {
+		t.Fatalf("projects env get code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"projects", "env", "set", "proj-1", "APP_ENV=prod", "PORT=3000"}, &payload, &action)
+	if code != cli.ExitOK || action != "projects_env_set" || payload["projectId"] != "proj-1" || !strings.Contains(payload["envRaw"].(string), "APP_ENV=prod") {
+		t.Fatalf("projects env set code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"backups", "recovery-key", "status"}, &payload, &action)
+	if code != cli.ExitOK || action != "system_backup_recovery_key" || payload["action"] != "status" {
+		t.Fatalf("backups recovery-key status code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"backups", "recovery-key", "test-decrypt", "sys-1", "--secret", "GOPOD-RK-SECRET-V1:abc"}, &payload, &action)
+	if code != cli.ExitOK || action != "system_backup_recovery_key" || payload["action"] != "test_decrypt" || payload["snapshotId"] != "sys-1" {
+		t.Fatalf("backups recovery-key test-decrypt code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
 }

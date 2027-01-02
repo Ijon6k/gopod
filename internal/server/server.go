@@ -160,6 +160,10 @@ func NewServer(cfg Config) (*Server, error) {
 	deployer.SetGitHubAppTokenProvider(githubAppService)
 	deployer.SetServiceRepo(serviceRepo)
 	workloadService := services.NewWorkloadService(serviceRepo, deployer, logMgr)
+	workloadService.SetProjectEnvProvider(func(ctx context.Context, projectID string) ([]services.EnvVar, error) {
+		vars, _, err := projectService.GetProjectEnv(ctx, projectID)
+		return vars, err
+	})
 	githubAppService.SetDispatcher(&githubAppDispatcher{
 		repo:     serviceRepo,
 		workload: workloadService,

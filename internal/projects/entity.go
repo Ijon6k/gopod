@@ -37,3 +37,10 @@ type CreateProjectInput struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
+
+// ProjectEnv represents project-level shared environment variables inherited by
+// every service in the project (service-level keys override matching keys).
+type ProjectEnv struct {
+	EnvVars []services.EnvVar `json:"envVars"`
+	EnvRaw  string            `json:"envRaw"`
+}

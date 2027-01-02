@@ -12,7 +12,8 @@
 	import {
 		ProjectBackupsView,
 		ProjectServicesTab,
-		ProjectDeploymentsTab
+		ProjectDeploymentsTab,
+		ProjectEnvTab
 	} from '$lib/components/features/projects';
 	import type { WorkloadChoice } from '$lib/components/features/services/create/WorkloadTypeSelector.svelte';
 	import { SpinnerGap, SquaresFour, List, ShareNetwork } from 'phosphor-svelte';
@@ -88,11 +89,12 @@
 		};
 	});
 
-	let activeTab = $state<'services' | 'backups' | 'deployments'>('services');
+	let activeTab = $state<'services' | 'env' | 'backups' | 'deployments'>('services');
 	let selectedCategory = $state<'all' | 'application' | 'quadlet' | 'compose' | 'database'>('all');
 	let viewMode = $state<'cards' | 'table' | 'topology'>('cards');
 	let projectTabs = $derived([
 		{ id: 'services', label: `Services (${services.length})` },
+		{ id: 'env', label: 'Environment' },
 		{ id: 'backups', label: 'Volumes & Backups' },
 		{ id: 'deployments', label: `Deployments (${projectDeployments.length})` }
 	]);
@@ -221,6 +223,8 @@
 					limit={5}
 				/>
 			{/if}
+		{:else if activeTab === 'env'}
+			<ProjectEnvTab projectId={project.id} />
 		{:else if activeTab === 'backups'}
 			<ProjectBackupsView projectId={project.id} />
 		{:else if activeTab === 'deployments'}

@@ -9,26 +9,32 @@ import (
 	"time"
 )
 
-const usageProjects = `Usage: gopod projects <list|get|create|update|delete> [args]
+const usageProjects = `Usage: gopod projects <list|get|create|update|delete|env> [args]
 
   list                                    List accessible projects
   get <projectId>                         Show a project with services and domains
   create <name> [--id slug] [--description text]
   update <projectId> [--name n] [--description text]
   delete <projectId>                      Delete an empty project
+  env get <projectId>                     Show shared project environment variables
+  env set <projectId> [--file .env | KEY=VAL ...]
+                                          Set shared project environment variables
 
 Examples:
   gopod projects list
   gopod projects create "Web Shop" --id shop
   gopod projects update shop --description "Public storefront"
+  gopod projects env get shop
+  gopod projects env set shop --file .env.shared
 `
 
 func runProjects(e *env, args []string) error {
-	var id, name, desc string
+	var id, name, desc, envFile string
 	pos, err := subFlags("projects", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&id, "id", "", "project slug")
 		fs.StringVar(&name, "name", "", "project name")
 		fs.StringVar(&desc, "description", "", "description")
+		fs.StringVar(&envFile, "file", "", "path to .env file for env set")
 	})
 	if err != nil {
 		return err
@@ -64,6 +70,43 @@ func runProjects(e *env, args []string) error {
 			return err
 		}
 		return e.action("projects_delete", map[string]any{"projectId": rest[0]})
+	case "env":
+		subverb, srest := sub(rest)
+		switch subverb {
+		case "get", "show", "":
+			if err := requireArgs(srest, 1, "gopod projects env get <projectId>"); err != nil {
+				return err
+			}
+			return e.action("projects_env_get", map[string]any{"projectId": srest[0]})
+		case "set":
+			if err := requireArgs(srest, 1, "gopod projects env set <projectId> [--file .env | KEY=VAL ...]"); err != nil {
+				return err
+			}
+			pid := srest[0]
+			payload := map[string]any{"projectId": pid}
+			if envFile != "" {
+				raw, err := os.ReadFile(envFile)
+				if err != nil {
+					return fmt.Errorf("read env file: %w", err)
+				}
+				payload["envRaw"] = string(raw)
+			} else {
+				var lines []string
+				for _, kv := range srest[1:] {
+					if !strings.Contains(kv, "=") {
+						return fmt.Errorf("invalid env entry %q (expected KEY=VALUE)", kv)
+					}
+					lines = append(lines, kv)
+				}
+				if len(lines) == 0 {
+					return errors.New("provide --file <.env> or one or more KEY=VALUE arguments")
+				}
+				payload["envRaw"] = strings.Join(lines, "\n")
+			}
+			return e.action("projects_env_set", payload)
+		default:
+			return fmt.Errorf("unknown projects env subcommand %q", subverb)
+		}
 	default:
 		return fmt.Errorf("unknown projects subcommand %q", verb)
 	}

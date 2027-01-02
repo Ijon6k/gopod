@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Service, ServiceSecretMount, EnvVar } from '$lib/types';
-	import { Input, Select, Radio, CopyButton } from '$lib/components/ui';
+	import { Badge, Input, Select, Radio, CopyButton } from '$lib/components/ui';
 	import CodeEditor from '$lib/components/ui/CodeEditor.svelte';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
@@ -62,6 +62,23 @@
 	let revealError = $state<string | null>(null);
 	let fileInputRef = $state<HTMLInputElement | null>(null);
 	let activeServiceId = $state<string | null>(null);
+	let projectEnvVars = $state<EnvVar[]>([]);
+	let showInherited = $state(true);
+
+	let serviceEnvKeys = $derived(
+		new Set(
+			envText
+				.split('\n')
+				.map((l) => l.trim())
+				.filter((l) => l && !l.startsWith('#') && l.includes('='))
+				.map((l) =>
+					l
+						.slice(0, l.indexOf('='))
+						.replace(/^export\s+/, '')
+						.trim()
+				)
+		)
+	);
 
 	$effect(() => {
 		if (service.id !== activeServiceId) {
@@ -71,8 +88,24 @@
 			initialText = txt;
 			isMasked = txt.trim().length > 0;
 			revealError = null;
+			if (service.projectId) {
+				api.projects
+					.getEnv(service.projectId)
+					.then((res) => {
+						projectEnvVars = res.envVars ?? [];
+					})
+					.catch(() => {
+						projectEnvVars = [];
+					});
+			}
 		}
 	});
+
+	function overrideProjectVar(ev: EnvVar) {
+		if (serviceEnvKeys.has(ev.key)) return;
+		const line = `${ev.key}=${ev.secret ? '' : ev.value}`;
+		envText = envText.trim() ? `${envText.trimEnd()}\n${line}` : line;
+	}
 
 	function maskedKeys(): string[] {
 		return (service.envVars ?? [])
@@ -274,6 +307,50 @@
 </script>
 
 <div class="flex w-full flex-col gap-8">
+	{#if projectEnvVars.length > 0}
+		<section
+			class="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)]"
+		>
+			<button
+				type="button"
+				class="flex w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left text-xs font-medium text-[var(--text-primary)]"
+				onclick={() => (showInherited = !showInherited)}
+			>
+				<span>Inherited from project ({projectEnvVars.length})</span>
+				<span class="text-[11px] text-[var(--text-tertiary)]">
+					{showInherited ? 'Hide' : 'Show'}
+				</span>
+			</button>
+			{#if showInherited}
+				<div class="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+					{#each projectEnvVars as pv (pv.key)}
+						{@const isOverridden = serviceEnvKeys.has(pv.key)}
+						<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
+							<div class="flex min-w-0 items-center gap-2">
+								<code class="font-mono font-medium text-[var(--text-primary)]">{pv.key}</code>
+								{#if isOverridden}
+									<Badge variant="warning">Overridden</Badge>
+								{:else}
+									<Badge variant="neutral">Inherited</Badge>
+								{/if}
+							</div>
+							<div class="flex items-center gap-2">
+								<span class="font-mono text-[11px] text-[var(--text-tertiary)]">
+									{pv.secret ? ENV_SECRET_MASK : pv.value}
+								</span>
+								{#if !isOverridden}
+									<Button variant="secondary" size="xs" onclick={() => overrideProjectVar(pv)}>
+										Override
+									</Button>
+								{/if}
+							</div>
+						</div>
+					{/each}
+				</div>
+			{/if}
+		</section>
+	{/if}
+
 	<!-- ══════════════════════════════════════════════════════════════
 	     1. ENVIRONMENT VARIABLES (Text Editor with Masking)
 	     ══════════════════════════════════════════════════════════════ -->

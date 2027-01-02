@@ -172,7 +172,7 @@ Examples:
 
 func runBackups(e *env, args []string) error {
 	var project, volume, service, destination, name, endpoint, region, bucket, prefix string
-	var accessKey, secretKey, cron, label, engine, database, username, password, container string
+	var accessKey, secretKey, cron, label, engine, database, username, password, container, secret string
 	var retention int
 	var pathStyle, disabled bool
 	pos, err := subFlags("backups", args, func(fs *flag.FlagSet) {
@@ -194,6 +194,7 @@ func runBackups(e *env, args []string) error {
 		fs.StringVar(&username, "username", "", "database username")
 		fs.StringVar(&password, "password", "", "database password")
 		fs.StringVar(&container, "container", "", "container name override")
+		fs.StringVar(&secret, "secret", "", "recovery key or backup passphrase for test-decrypt")
 		fs.IntVar(&retention, "retention", 0, "schedule retention count (default 7)")
 		fs.BoolVar(&pathStyle, "path-style", false, "use path-style S3 URLs")
 		fs.BoolVar(&disabled, "disabled", false, "create schedule disabled")
@@ -242,6 +243,26 @@ func runBackups(e *env, args []string) error {
 			return e.action("backup_destinations", map[string]any{"action": "delete", "destinationId": srest[0]})
 		default:
 			return fmt.Errorf("unknown backups destinations subcommand %q", subverb)
+		}
+	case "recovery-key":
+		subverb, srest := sub(rest)
+		switch subverb {
+		case "status", "":
+			return e.action("system_backup_recovery_key", map[string]any{"action": "status"})
+		case "generate":
+			return e.action("system_backup_recovery_key", map[string]any{"action": "generate"})
+		case "disable":
+			return e.action("system_backup_recovery_key", map[string]any{"action": "disable"})
+		case "test-decrypt":
+			if err := requireArgs(srest, 1, "gopod backups recovery-key test-decrypt <snapshotId> --secret <key>"); err != nil {
+				return err
+			}
+			if secret == "" {
+				return errors.New("--secret is required for test-decrypt")
+			}
+			return e.action("system_backup_recovery_key", map[string]any{"action": "test_decrypt", "snapshotId": srest[0], "secret": secret})
+		default:
+			return fmt.Errorf("unknown backups recovery-key subcommand %q", subverb)
 		}
 	case "schedules", "schedule":
 		subverb, srest := sub(rest)

@@ -166,5 +166,73 @@ func buildWorkloadsProjectsActions(deps Deps) []Action {
 				return map[string]any{"deleted": true, "projectId": in.ProjectID}, nil
 			},
 		},
+		{
+			Name:          "projects_env_get",
+			Category:      "projects",
+			Description:   "Get project-level shared environment variables inherited by all services in the project (secrets masked).",
+			InputSchema:   objSchema(map[string]any{"projectId": strProp("Project ID")}, "projectId"),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ProjectID string `json:"projectId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, in.ProjectID); err != nil {
+					return nil, err
+				}
+				vars, envRaw, err := deps.Projects.GetProjectEnv(ctx, in.ProjectID)
+				if err != nil {
+					return nil, err
+				}
+				return projects.RedactProjectEnvMasks(vars, envRaw), nil
+			},
+		},
+		{
+			Name:        "projects_env_set",
+			Category:    "projects",
+			Description: "Set project-level shared environment variables (accepts structured vars array and/or raw .env text). Masked secrets preserve their stored values.",
+			InputSchema: objSchema(map[string]any{
+				"projectId": strProp("Project ID"),
+				"vars": map[string]any{
+					"type":        "array",
+					"description": "Structured list of {key, value, secret} entries",
+				},
+				"envRaw": strProp("Optional raw .env content (comments and order preserved)"),
+			}, "projectId"),
+			Permission:    auth.PermissionDeployServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ProjectID string            `json:"projectId"`
+					Vars      []services.EnvVar `json:"vars"`
+					EnvRaw    string            `json:"envRaw"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, in.ProjectID); err != nil {
+					return nil, err
+				}
+				vars := in.Vars
+				if len(vars) == 0 && strings.TrimSpace(in.EnvRaw) != "" {
+					parsed, err := parseEnvFile(in.EnvRaw)
+					if err != nil {
+						return nil, err
+					}
+					existing, _, _ := deps.Projects.GetProjectEnv(ctx, in.ProjectID)
+					vars = mergeEnvVarsWithSecretFlags(parsed, existing)
+				}
+				saved, savedRaw, err := deps.Projects.UpdateProjectEnv(ctx, in.ProjectID, vars, in.EnvRaw)
+				if err != nil {
+					return nil, err
+				}
+				return projects.RedactProjectEnvMasks(saved, savedRaw), nil
+			},
+		},
 	}
 }

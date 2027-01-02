@@ -76,6 +76,36 @@ export const systemApi = {
 		return res.data;
 	},
 
+	async getRecoveryKeyStatus(): Promise<import('./types').RecoveryKeyStatus> {
+		const res = await apiClient.get<import('./types').RecoveryKeyStatus>(
+			'/system/backup/recovery-key'
+		);
+		return res.data;
+	},
+
+	async generateRecoveryKey(): Promise<import('./types').RecoveryKeyGenerated> {
+		const res = await apiClient.post<import('./types').RecoveryKeyGenerated>(
+			'/system/backup/recovery-key/generate'
+		);
+		return res.data;
+	},
+
+	async disableRecoveryKey(): Promise<{ message: string }> {
+		const res = await apiClient.delete<{ message: string }>('/system/backup/recovery-key');
+		return res.data;
+	},
+
+	async testDecryptBackup(
+		id: string,
+		secret: string
+	): Promise<import('./types').DecryptBackupKeyResult> {
+		const res = await apiClient.post<import('./types').DecryptBackupKeyResult>(
+			`/system/backups/${encodeURIComponent(id)}/test-decrypt`,
+			{ secret }
+		);
+		return res.data;
+	},
+
 	async createBackup(destinationId?: string): Promise<import('../storage/types').VolumeSnapshot> {
 		const res = await apiClient.post<import('../storage/types').VolumeSnapshot>('/system/backup', {
 			destinationId

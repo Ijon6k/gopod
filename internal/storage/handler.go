@@ -70,6 +70,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/system/backup", h.middleware.RequireAdmin(h.handleCreateSystemBackup))
 	mux.HandleFunc("GET /api/system/backups", h.middleware.RequireAdmin(h.handleListSystemBackups))
 	mux.HandleFunc("GET /api/system/backups/{id}/verify", h.middleware.RequireAdmin(h.handleVerifySystemBackup))
+	mux.HandleFunc("POST /api/system/backups/{id}/test-decrypt", h.middleware.RequireAdmin(h.handleTestDecryptBackupKey))
+	mux.HandleFunc("GET /api/system/backup/recovery-key", h.middleware.RequireAdmin(h.handleGetRecoveryKeyStatus))
+	mux.HandleFunc("POST /api/system/backup/recovery-key/generate", h.middleware.RequireAdmin(h.handleGenerateRecoveryKey))
+	mux.HandleFunc("DELETE /api/system/backup/recovery-key", h.middleware.RequireAdmin(h.handleDisableRecoveryKey))
 	mux.HandleFunc("GET /api/system/backup/schedule", h.middleware.RequireAdmin(h.handleGetSystemBackupSchedule))
 	mux.HandleFunc("POST /api/system/backup/schedule", h.middleware.RequireAdmin(h.handleSaveSystemBackupSchedule))
 	mux.HandleFunc("GET /api/system/security/key-status", h.middleware.RequireAdmin(h.handleGetKeyStatus))
@@ -529,4 +533,51 @@ func (h *Handler) handleSaveSystemBackupSchedule(w http.ResponseWriter, r *http.
 func (h *Handler) handleGetKeyStatus(w http.ResponseWriter, r *http.Request) {
 	status := h.service.GetKeyStatus()
 	httputil.WriteJSON(w, http.StatusOK, status)
+}
+
+func (h *Handler) handleGetRecoveryKeyStatus(w http.ResponseWriter, r *http.Request) {
+	status := h.service.GetRecoveryKeyStatus(r.Context())
+	httputil.WriteJSON(w, http.StatusOK, status)
+}
+
+func (h *Handler) handleGenerateRecoveryKey(w http.ResponseWriter, r *http.Request) {
+	generated, err := h.service.GenerateRecoveryKey(r.Context())
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusCreated, generated)
+}
+
+func (h *Handler) handleDisableRecoveryKey(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.DisableRecoveryKey(r.Context()); err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Backup recovery key disabled"})
+}
+
+func (h *Handler) handleTestDecryptBackupKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Secret string `json:"secret"`
+	}
+	if err := httputil.DecodeJSONBody(w, r, &req, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	if strings.TrimSpace(req.Secret) == "" {
+		httputil.WriteError(w, http.StatusBadRequest, "secret is required")
+		return
+	}
+	res, err := h.service.TestDecryptBackupKey(r.Context(), id, req.Secret)
+	if err != nil {
+		if errors.Is(err, ErrSnapshotNotFound) {
+			httputil.WriteError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, res)
 }

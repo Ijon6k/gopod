@@ -134,6 +134,7 @@ export interface SystemBackupVerification {
 	manifestCreatedAt?: string;
 	manifestKeyFromEnv: boolean;
 	keyBundleFound: boolean;
+	keyEncryptionMode?: 'none' | 'passphrase' | 'recovery_key' | string;
 	databaseFound: boolean;
 	/** "ok" or the integrity failure description; empty when not probed. */
 	databaseIntegrity?: string;
@@ -142,6 +143,29 @@ export interface SystemBackupVerification {
 	entries?: string[];
 	errors?: string[];
 	warnings?: string[];
+}
+
+export interface RecoveryKeyStatus {
+	enabled: boolean;
+	mode: 'recovery_key' | 'passphrase_env' | 'none' | string;
+	publicKey?: string;
+	fingerprint?: string;
+	updatedAt?: string;
+}
+
+export interface RecoveryKeyGenerated {
+	publicKey: string;
+	privateKey: string;
+	fingerprint: string;
+}
+
+export interface DecryptBackupKeyResult {
+	valid: boolean;
+	mode?: 'recovery_key' | 'passphrase' | string;
+	decryptedBytes?: number;
+	fingerprint?: string;
+	matchesManifest: boolean;
+	error?: string;
 }
 
 export interface PanelSettings {

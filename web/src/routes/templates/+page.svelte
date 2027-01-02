@@ -30,6 +30,8 @@
 	let category = $state('All');
 	let sourceFilter = $state('all');
 	let view = $state<'grid' | 'list'>('grid');
+	const PAGE_SIZE_OPTIONS = [12, 24, 48];
+
 	let pageNum = $state(1);
 	let pageSize = $state(12);
 
@@ -74,15 +76,12 @@
 	);
 
 	let pageCount = $derived(Math.max(1, Math.ceil(filtered.length / pageSize)));
-	let paged = $derived(filtered.slice((pageNum - 1) * pageSize, pageNum * pageSize));
-	let filterKey = $derived(`${search}|${category}|${sourceFilter}`);
+	let currentPage = $derived(Math.min(pageNum, pageCount));
+	let paged = $derived(filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize));
 
-	$effect(() => {
-		if (filterKey.length >= 0) pageNum = 1;
-	});
-	$effect(() => {
-		if (pageNum > pageCount) pageNum = pageCount;
-	});
+	function resetPage() {
+		pageNum = 1;
+	}
 
 	async function load() {
 		loading = true;
@@ -158,23 +157,23 @@
 
 	<div class="flex flex-wrap items-center gap-2">
 		<div class="min-w-[220px] flex-1 sm:max-w-xs">
-			<SearchInput bind:value={search} placeholder="Search templates..." />
+			<SearchInput bind:value={search} oninput={resetPage} placeholder="Search templates..." />
 		</div>
 		<div class="w-[155px]">
 			<Select
 				label=""
-				value={category}
+				bind:value={category}
 				options={categoryOptions}
-				onValueChange={(v) => typeof v === 'string' && (category = v)}
+				onValueChange={resetPage}
 				size="sm"
 			/>
 		</div>
 		<div class="w-[190px]">
 			<Select
 				label=""
-				value={sourceFilter}
+				bind:value={sourceFilter}
 				options={sourceOptions}
-				onValueChange={(v) => typeof v === 'string' && (sourceFilter = v)}
+				onValueChange={resetPage}
 				size="sm"
 			/>
 		</div>
@@ -249,6 +248,7 @@
 						search = '';
 						category = 'All';
 						sourceFilter = 'all';
+						resetPage();
 					}}
 				>
 					Reset filters
@@ -270,10 +270,11 @@
 				{/each}
 			</div>
 			<TablePagination
-				bind:page={pageNum}
+				page={currentPage}
+				onPageChange={(p) => (pageNum = p)}
 				bind:pageSize
 				totalCount={filtered.length}
-				pageSizeOptions={[12, 24, 48]}
+				pageSizeOptions={PAGE_SIZE_OPTIONS}
 				itemName="templates"
 			/>
 		</div>
@@ -341,10 +342,11 @@
 				</tbody>
 			</table>
 			<TablePagination
-				bind:page={pageNum}
+				page={currentPage}
+				onPageChange={(p) => (pageNum = p)}
 				bind:pageSize
 				totalCount={filtered.length}
-				pageSizeOptions={[12, 24, 48]}
+				pageSizeOptions={PAGE_SIZE_OPTIONS}
 				itemName="templates"
 			/>
 		</div>

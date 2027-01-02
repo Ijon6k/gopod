@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api';
 	import type { TemplateItem, TemplatePreview } from '$lib/api/templates/api';
@@ -34,27 +35,32 @@
 	let serviceName = $state('');
 
 	$effect(() => {
-		if (!selected) return;
-		preview = null;
-		previewError = null;
-		deployError = null;
-		const nextEnv: Record<string, string> = {};
-		for (const ev of selected.env ?? []) nextEnv[ev.key] = ev.default ?? '';
-		envValues = nextEnv;
-		serviceName = selected.name
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, '-')
-			.replace(/^-|-$/g, '');
-		targetProject = initialProject || projects[0]?.id || '';
-		void runPreview();
+		const current = selected;
+		if (!current) return;
+		untrack(() => {
+			preview = null;
+			previewError = null;
+			deployError = null;
+			const nextEnv: Record<string, string> = {};
+			for (const ev of current.env ?? []) nextEnv[ev.key] = ev.default ?? '';
+			envValues = nextEnv;
+			serviceName = current.name
+				.toLowerCase()
+				.replace(/[^a-z0-9]+/g, '-')
+				.replace(/^-|-$/g, '');
+			targetProject = initialProject || projects[0]?.id || '';
+			void runPreview(current.id, nextEnv);
+		});
 	});
 
-	async function runPreview() {
-		if (!selected) return;
+	async function runPreview(templateId?: string, envOverride?: Record<string, string>) {
+		const id = templateId ?? selected?.id;
+		if (!id) return;
+		const env = envOverride ?? envValues;
 		previewing = true;
 		previewError = null;
 		try {
-			preview = await api.templates.preview({ templateId: selected.id, env: envValues });
+			preview = await api.templates.preview({ templateId: id, env });
 		} catch (err: unknown) {
 			preview = null;
 			previewError = (err as { message?: string })?.message || 'Preview failed';

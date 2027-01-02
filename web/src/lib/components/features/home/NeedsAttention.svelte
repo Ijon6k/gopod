@@ -108,7 +108,7 @@
 		<div class="divide-y divide-[var(--border-subtle)]">
 			{#each displayed as item (item.fingerprint)}
 				<div
-					class="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-table-row)] px-4 py-2.5 transition-colors hover:bg-[var(--bg-table-row-hover)]"
+					class="flex flex-col gap-2 bg-[var(--bg-table-row)] px-4 py-2.5 transition-colors hover:bg-[var(--bg-table-row-hover)] sm:flex-row sm:items-center sm:justify-between sm:gap-3"
 				>
 					<div class="flex min-w-0 flex-1 items-start gap-2.5">
 						<span
@@ -135,7 +135,7 @@
 							</p>
 						</div>
 					</div>
-					<div class="flex shrink-0 items-center gap-1">
+					<div class="flex shrink-0 items-center justify-end gap-1 pl-4 sm:pl-0">
 						<Button
 							variant="ghost"
 							size="sm"

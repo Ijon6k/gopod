@@ -18,7 +18,9 @@
 	import HomeKpiRow from '$lib/components/features/home/HomeKpiRow.svelte';
 	import NeedsAttention from '$lib/components/features/home/NeedsAttention.svelte';
 	import ProjectList from '$lib/components/features/home/ProjectList.svelte';
+	import ActiveDomainsCard from '$lib/components/features/home/ActiveDomainsCard.svelte';
 	import RecentDeployments from '$lib/components/features/home/RecentDeployments.svelte';
+	import QuickActionsCard from '$lib/components/features/home/QuickActionsCard.svelte';
 	import OnboardingCard from '$lib/components/features/home/OnboardingCard.svelte';
 	import { detectHomeIncidents } from '$lib/components/features/home/home-helpers';
 
@@ -44,8 +46,10 @@
 	function shortUptime(raw?: string): string {
 		if (!raw) return '';
 		const cleaned = raw
-			.replace(/\s*\d+(?:\.\d+)?s$/, '')
+			.replace(/\s*\([^)]*\)\s*/g, ' ')
+			.replace(/\s*\d+(?:\.\d+)?s\b/g, '')
 			.replace(/^0h\s*/, '')
+			.replace(/\s+/g, ' ')
 			.trim();
 		return cleaned || '< 1m';
 	}
@@ -76,12 +80,14 @@
 	<PageHeader title="Overview">
 		{#snippet meta()}
 			{#if booted}
-				<span class="inline-flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
+				<span
+					class="inline-flex min-w-0 items-center gap-2 text-xs text-[var(--text-tertiary)] sm:whitespace-nowrap"
+				>
 					<span
-						class="size-1.5 animate-pulse rounded-full bg-[var(--status-green)]"
+						class="size-1.5 shrink-0 animate-pulse rounded-full bg-[var(--status-green)]"
 						aria-hidden="true"
 					></span>
-					{hostMeta}
+					<span class="truncate">{hostMeta}</span>
 				</span>
 			{/if}
 		{/snippet}
@@ -109,15 +115,20 @@
 		{#if freshInstall}
 			<OnboardingCard />
 		{:else}
-			<div class="grid grid-cols-12 gap-4">
-				<ProjectList
-					{projects}
-					{services}
-					{deployments}
-					{domains}
-					class="col-span-12 lg:col-span-7"
-				/>
-				<RecentDeployments {deployments} class="col-span-12 lg:col-span-5" />
+			<div class="grid grid-cols-12 items-start gap-4">
+				<div class="col-span-12 flex flex-col gap-4 lg:col-span-7">
+					<ProjectList {projects} {services} {deployments} {domains} />
+					<ActiveDomainsCard {domains} {projects} {services} />
+				</div>
+				<div class="col-span-12 flex flex-col gap-4 lg:col-span-5">
+					<RecentDeployments {deployments} />
+					<QuickActionsCard
+						{server}
+						{containers}
+						projectsCount={projects.length}
+						domainsCount={domains.length}
+					/>
+				</div>
 			</div>
 		{/if}
 	{:else}

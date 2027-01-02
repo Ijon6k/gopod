@@ -127,14 +127,16 @@
 	<div class="flex w-full flex-col gap-3">
 		<!-- Consolidated Tabs + Service Filter + View Switcher Row (Project identity & actions live in Topbar) -->
 		<div
-			class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-0"
+			class="flex flex-col gap-2.5 border-b border-[var(--border)] sm:flex-row sm:items-center sm:justify-between sm:gap-2"
 		>
-			<div class="min-w-0 flex-1 [&>*]:border-b-0">
+			<div class="w-full overflow-x-auto sm:w-auto sm:min-w-0 sm:flex-1 [&>*]:border-b-0">
 				<Tabs tabs={projectTabs} bind:active={activeTab} />
 			</div>
 
 			{#if activeTab === 'services'}
-				<div class="flex items-center gap-2 pb-1.5">
+				<div
+					class="flex w-full items-center justify-between gap-2 pb-2 sm:w-auto sm:justify-end sm:pb-1.5"
+				>
 					<Select
 						value={selectedCategory}
 						onValueChange={(val) => {

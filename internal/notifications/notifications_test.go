@@ -123,3 +123,95 @@ func TestNotificationsCRUDAndDelivery(t *testing.T) {
 		t.Fatalf("ListChannels got %d (%v), want 2", len(list), err)
 	}
 }
+
+type fakeAuditRecorder struct {
+	events []string
+}
+
+func (f *fakeAuditRecorder) Record(_ context.Context, action, _, target, _, _, status string) error {
+	f.events = append(f.events, action+"|"+target+"|"+status)
+	return nil
+}
+
+func TestNotificationsValidationSecretPreservationAndAudit(t *testing.T) {
+	// Strict validation rejects non-Discord webhook hosts and malformed Telegram config.
+	if _, err := validateWebhookURL("https://example.com/api/webhooks/123/abc", false, false); err == nil {
+		t.Fatal("expected non-Discord webhook host to be rejected")
+	}
+	if _, err := validateWebhookURL("https://discord.com/other/path", false, false); err == nil {
+		t.Fatal("expected invalid Discord webhook path to be rejected")
+	}
+	if _, err := validateWebhookURL("https://discord.com/api/webhooks/12345/abcdef", false, false); err != nil {
+		t.Fatalf("expected valid Discord webhook URL to pass, got %v", err)
+	}
+	if err := validateTelegramConfig("bad-token", "-100123456", false); err == nil {
+		t.Fatal("expected invalid telegram bot token to fail")
+	}
+	if err := validateTelegramConfig("123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ", "not-a-chat-id", false); err == nil {
+		t.Fatal("expected invalid telegram chat id to fail")
+	}
+	if err := validateTelegramConfig("123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ", "-1001234567890", false); err != nil {
+		t.Fatalf("expected valid telegram config to pass, got %v", err)
+	}
+
+	tmp := t.TempDir()
+	if err := crypto.InitMasterKey(tmp); err != nil {
+		t.Fatalf("InitMasterKey: %v", err)
+	}
+	database, err := db.Open(filepath.Join(tmp, "notif-audit.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	rec := &fakeAuditRecorder{}
+	svc := NewService(database.DB)
+	svc.allowTestHTTP = true
+	svc.allowTestLoopback = true
+	svc.telegramAPIBase = srv.URL
+	svc.SetAuditRecorder(rec)
+
+	ctx := context.Background()
+	ch, err := svc.CreateChannel(ctx, UpsertChannelRequest{
+		Name:     "Ops Bot",
+		Provider: "telegram",
+		BotToken: "12345:SUPERSECRETTOKEN",
+		ChatID:   "-100999888",
+		Events:   []string{EventDeployFailed},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	// Editing label with blank BotToken must keep the stored encrypted token working.
+	updated, err := svc.UpdateChannel(ctx, ch.ID, UpsertChannelRequest{
+		Name:     "Ops Bot Renamed",
+		BotToken: "",
+		Events:   []string{EventDeployFailed, EventBackupFailed},
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if updated.Name != "Ops Bot Renamed" || !updated.HasSecret {
+		t.Fatalf("expected renamed channel keeping secret, got %+v", updated)
+	}
+	if err := svc.TestChannel(ctx, ch.ID); err != nil {
+		t.Fatalf("test channel after blank-secret edit failed: %v", err)
+	}
+	if err := svc.DeleteChannel(ctx, ch.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	joined := strings.Join(rec.events, "\n")
+	if strings.Contains(joined, "SUPERSECRETTOKEN") {
+		t.Fatalf("audit log leaked telegram secret: %s", joined)
+	}
+	for _, want := range []string{"notification.create|", "notification.update|", "notification.test|", "notification.delete|"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing audit event %q in:\n%s", want, joined)
+		}
+	}
+}

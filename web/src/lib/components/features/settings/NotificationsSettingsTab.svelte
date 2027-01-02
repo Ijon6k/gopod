@@ -20,9 +20,10 @@
 		TableCell,
 		ConfirmDialog
 	} from '$lib/components/ui';
+	import { Banner } from '$lib/components/ui';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
-	import { BellRinging, Plus, PaperPlaneTilt, Trash } from 'phosphor-svelte';
+	import { BellRinging, PencilSimple, Plus, PaperPlaneTilt, Trash } from 'phosphor-svelte';
 
 	const toast = useKumoToastManager();
 
@@ -36,6 +37,7 @@
 	let channels = $state<NotificationChannel[]>([]);
 	let isLoading = $state(true);
 	let showForm = $state(false);
+	let editingChannel = $state<NotificationChannel | null>(null);
 	let isSaving = $state(false);
 	let testingId = $state<string | null>(null);
 	let deletingChannel = $state<NotificationChannel | null>(null);
@@ -70,32 +72,83 @@
 		}
 	}
 
-	async function handleCreate() {
+	function openCreateForm() {
+		editingChannel = null;
+		formName = '';
+		formProvider = 'discord';
+		formWebhookUrl = '';
+		formBotToken = '';
+		formChatId = '';
+		formEvents = ['deploy.failed', 'backup.failed'];
+		showForm = true;
+	}
+
+	function openEditForm(ch: NotificationChannel) {
+		editingChannel = ch;
+		formName = ch.name;
+		formProvider = ch.provider === 'telegram' ? 'telegram' : 'discord';
+		formWebhookUrl = '';
+		formBotToken = '';
+		formChatId = ch.chatId || '';
+		formEvents = [...(ch.events || ['deploy.failed', 'backup.failed'])];
+		showForm = true;
+	}
+
+	function closeForm() {
+		showForm = false;
+		editingChannel = null;
+		formWebhookUrl = '';
+		formBotToken = '';
+	}
+
+	async function handleSave() {
 		if (isSaving) return;
 		isSaving = true;
 		try {
-			const created = await api.system.createNotification({
-				name: formName.trim(),
-				provider: formProvider,
-				webhookUrl: formProvider === 'discord' ? formWebhookUrl.trim() : undefined,
-				botToken: formProvider === 'telegram' ? formBotToken.trim() : undefined,
-				chatId: formProvider === 'telegram' ? formChatId.trim() : undefined,
-				events: formEvents,
-				enabled: true
-			});
-			channels = [created, ...channels];
-			formName = '';
-			formWebhookUrl = '';
-			formBotToken = '';
-			formChatId = '';
-			showForm = false;
-			toast.add({
-				title: 'Notification channel added',
-				description: `"${created.name}" (${created.provider}) saved and encrypted.`,
-				variant: 'default'
-			});
+			if (editingChannel) {
+				const updated = await api.system.updateNotification(editingChannel.id, {
+					name: formName.trim(),
+					webhookUrl:
+						formProvider === 'discord' && formWebhookUrl.trim() ? formWebhookUrl.trim() : undefined,
+					botToken:
+						formProvider === 'telegram' && formBotToken.trim() ? formBotToken.trim() : undefined,
+					chatId: formProvider === 'telegram' ? formChatId.trim() : undefined,
+					events: formEvents
+				});
+				channels = channels.map((item) => (item.id === updated.id ? updated : item));
+				closeForm();
+				toast.add({
+					title: 'Notification channel updated',
+					description: `Saved changes to "${updated.name}".`,
+					variant: 'default'
+				});
+			} else {
+				const created = await api.system.createNotification({
+					name: formName.trim(),
+					provider: formProvider,
+					webhookUrl: formProvider === 'discord' ? formWebhookUrl.trim() : undefined,
+					botToken: formProvider === 'telegram' ? formBotToken.trim() : undefined,
+					chatId: formProvider === 'telegram' ? formChatId.trim() : undefined,
+					events: formEvents,
+					enabled: true
+				});
+				channels = [created, ...channels];
+				closeForm();
+				toast.add({
+					title: 'Notification channel added',
+					description: `"${created.name}" (${created.provider}) saved and encrypted.`,
+					variant: 'default'
+				});
+			}
 		} catch (err: any) {
-			toast.add(errorToastOptions('Failed to add notification channel', err?.message));
+			toast.add(
+				errorToastOptions(
+					editingChannel
+						? 'Failed to update notification channel'
+						: 'Failed to add notification channel',
+					err?.message
+				)
+			);
 		} finally {
 			isSaving = false;
 		}
@@ -161,7 +214,7 @@
 					</p>
 				</div>
 			</div>
-			<Button variant="primary" size="sm" onclick={() => (showForm = !showForm)}>
+			<Button variant="primary" size="sm" onclick={openCreateForm}>
 				<Plus size={14} />
 				<span>Add channel</span>
 			</Button>
@@ -171,6 +224,9 @@
 			<div
 				class="flex flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-surface)] p-4"
 			>
+				<div class="text-[13px] font-medium text-[var(--text-primary)]">
+					{editingChannel ? `Edit channel: ${editingChannel.name}` : 'New notification channel'}
+				</div>
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					<Field label="Channel label">
 						<Input bind:value={formName} placeholder="Homelab Ops Discord" class="text-xs" />
@@ -178,6 +234,7 @@
 					<Field label="Provider">
 						<Select
 							value={formProvider}
+							disabled={editingChannel !== null}
 							onValueChange={(v: any) => {
 								if (v === 'discord' || v === 'telegram') formProvider = v;
 							}}
@@ -195,17 +252,28 @@
 						<PasswordInput
 							bind:value={formWebhookUrl}
 							size="sm"
-							placeholder="https://discord.com/api/webhooks/..."
+							placeholder={editingChannel
+								? 'Leave blank to keep existing webhook URL'
+								: 'https://discord.com/api/webhooks/...'}
 							class="font-mono text-xs"
 						/>
 					</Field>
+					<Banner variant="default" size="sm">
+						<div class="text-xs text-[var(--text-secondary)]">
+							<strong>Setup tip:</strong> Open Discord
+							<em>Server Settings → Integrations → Webhooks → New Webhook</em>, choose a channel,
+							and paste the copied webhook URL here.
+						</div>
+					</Banner>
 				{:else}
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						<Field label="Bot token">
 							<PasswordInput
 								bind:value={formBotToken}
 								size="sm"
-								placeholder="123456:ABC-DEF..."
+								placeholder={editingChannel
+									? 'Leave blank to keep existing bot token'
+									: '123456:ABC-DEF...'}
 								class="font-mono text-xs"
 							/>
 						</Field>
@@ -217,6 +285,13 @@
 							/>
 						</Field>
 					</div>
+					<Banner variant="default" size="sm">
+						<div class="text-xs text-[var(--text-secondary)]">
+							<strong>Setup tip:</strong> Message <code>@BotFather</code> (<code>/newbot</code>) to
+							obtain your bot token. Send a message to your bot or group, then copy your numeric
+							chat ID (personal DM ID, negative group ID, or <code>-100…</code> supergroup ID).
+						</div>
+					</Banner>
 				{/if}
 
 				<div class="flex flex-col gap-2">
@@ -237,9 +312,9 @@
 				</div>
 
 				<div class="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-3">
-					<Button variant="secondary" size="sm" onclick={() => (showForm = false)}>Cancel</Button>
-					<Button variant="primary" size="sm" onclick={handleCreate} disabled={isSaving}>
-						{isSaving ? 'Saving...' : 'Save channel'}
+					<Button variant="secondary" size="sm" onclick={closeForm}>Cancel</Button>
+					<Button variant="primary" size="sm" onclick={handleSave} disabled={isSaving}>
+						{isSaving ? 'Saving...' : editingChannel ? 'Save changes' : 'Save channel'}
 					</Button>
 				</div>
 			</div>
@@ -317,6 +392,15 @@
 											<PaperPlaneTilt size={13} />
 											<span>{testingId === ch.id ? 'Sending...' : 'Test'}</span>
 										</Button>
+										<button
+											type="button"
+											onclick={() => openEditForm(ch)}
+											class="flex h-7 w-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+											title="Edit channel"
+											aria-label="Edit channel"
+										>
+											<PencilSimple size={14} />
+										</button>
 										<button
 											type="button"
 											onclick={() => (deletingChannel = ch)}

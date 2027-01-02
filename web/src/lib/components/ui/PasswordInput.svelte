@@ -51,6 +51,7 @@
 			type={visible ? 'text' : 'password'}
 			bind:value
 			{placeholder}
+			aria-label={label}
 			autocomplete={autocomplete as any}
 			{required}
 			{disabled}

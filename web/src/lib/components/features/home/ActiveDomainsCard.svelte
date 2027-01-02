@@ -18,12 +18,21 @@
 	let projectNames = $derived(new Map(projects.map((p) => [p.id, p.name])));
 	let serviceNames = $derived(new Map(services.map((s) => [s.id, s.name])));
 
+	function domainTone(d: Domain): 'green' | 'amber' | 'red' {
+		const s = (d.dnsStatus || d.dnsCheck?.status || d.status || '').toLowerCase();
+		if (s === 'valid' || s === 'cloudflare' || s === 'local' || s === 'active') return 'green';
+		if (s === 'pending' || s === '') return 'amber';
+		return 'red';
+	}
+
 	let visibleDomains = $derived(
 		[...domains]
 			.sort((a, b) => {
-				const statusRank = (d: Domain) =>
-					d.status === 'active' ? 0 : d.status === 'pending' ? 1 : 2;
-				const sr = statusRank(a) - statusRank(b);
+				const rank = (d: Domain) => {
+					const tone = domainTone(d);
+					return tone === 'green' ? 0 : tone === 'amber' ? 1 : 2;
+				};
+				const sr = rank(a) - rank(b);
 				if (sr !== 0) return sr;
 				if (a.tls !== b.tls) return a.tls ? -1 : 1;
 				return a.hostname.localeCompare(b.hostname);
@@ -77,6 +86,7 @@
 		<div class="flex flex-col divide-y divide-[var(--border-subtle)]">
 			{#each visibleDomains as d (d.id)}
 				{@const url = getDomainUrl(d)}
+				{@const tone = domainTone(d)}
 				<div
 					class="flex items-center justify-between gap-3 bg-[var(--bg-table-row)] px-4 py-2.5 transition-colors hover:bg-[var(--bg-table-row-hover)]"
 				>
@@ -85,9 +95,9 @@
 							<span
 								class={cn(
 									'size-1.5 shrink-0 rounded-full',
-									d.status === 'active'
+									tone === 'green'
 										? 'bg-[var(--status-green)]'
-										: d.status === 'pending'
+										: tone === 'amber'
 											? 'bg-[var(--status-amber)]'
 											: 'bg-[var(--status-red)]'
 								)}

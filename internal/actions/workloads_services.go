@@ -479,5 +479,62 @@ func buildWorkloadsServicesActions(deps Deps) []Action {
 				}
 			},
 		},
+		{
+			Name:        "services_clone",
+			Category:    "services",
+			Description: "Duplicate an existing service into a new stopped service (optionally cross-project, without runtime bindings or domains).",
+			InputSchema: objSchema(map[string]any{
+				"serviceId":       strProp("Source service ID to clone"),
+				"name":            strProp("Optional name for the cloned service (defaults to <name>-copy)"),
+				"targetProjectId": strProp("Optional target project ID (defaults to source project)"),
+				"copyEnv":         boolProp("Copy environment variables into the clone (default true)"),
+			}, "serviceId"),
+			Permission:    auth.PermissionCreateServices,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ServiceID       string `json:"serviceId"`
+					Name            string `json:"name"`
+					TargetProjectID string `json:"targetProjectId"`
+					CopyEnv         *bool  `json:"copyEnv"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				src, err := deps.Services.GetService(ctx, strings.TrimSpace(in.ServiceID))
+				if err != nil {
+					return nil, err
+				}
+				if src == nil {
+					return nil, errors.New("service not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, src.ProjectID); err != nil {
+					return nil, err
+				}
+				if deps.Access != nil && caller.User != nil && !caller.User.IsAdmin() {
+					allowed, err := deps.Access.CanAccessService(ctx, caller.User.ID, src.ProjectID, src.ID)
+					if err != nil || !allowed {
+						return nil, fmt.Errorf("%w: access to source service denied", ErrForbidden)
+					}
+				}
+				targetPID := strings.TrimSpace(in.TargetProjectID)
+				if targetPID == "" {
+					targetPID = src.ProjectID
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, targetPID); err != nil {
+					return nil, err
+				}
+				cloned, err := deps.Services.CloneService(ctx, src.ID, services.CloneServiceInput{
+					Name:            in.Name,
+					TargetProjectID: targetPID,
+					CopyEnv:         in.CopyEnv,
+				})
+				if err != nil {
+					return nil, err
+				}
+				return services.RedactService(*cloned), nil
+			},
+		},
 	}
 }

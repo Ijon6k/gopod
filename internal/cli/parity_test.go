@@ -358,4 +358,10 @@ func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
 	if code != cli.ExitOK || action != "system_backup_recovery_key" || payload["action"] != "test_decrypt" || payload["snapshotId"] != "sys-1" {
 		t.Fatalf("backups recovery-key test-decrypt code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"services", "clone", "svc-1", "--name", "svc-staging", "--project", "proj-2", "--no-env"}, &payload, &action)
+	if code != cli.ExitOK || action != "services_clone" || payload["serviceId"] != "svc-1" || payload["name"] != "svc-staging" || payload["targetProjectId"] != "proj-2" || payload["copyEnv"] != false {
+		t.Fatalf("services clone code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
 }

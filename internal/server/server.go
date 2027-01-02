@@ -311,6 +311,7 @@ func NewServer(cfg Config) (*Server, error) {
 	templatesHandler.SetAuditRecorder(auditService)
 
 	activity.Init(sqlDB)
+	auditService.SetEngineEventEmitter(activity.EmitEngineEvent)
 	if !keyOnDisk {
 		activity.EmitEngineEvent(context.Background(), "warn", "system", "", "", "engine", "system.encryption_key_missing",
 			"No persisted encryption key found: new secrets could not be decrypted after a restart.", nil)

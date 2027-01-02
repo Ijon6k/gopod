@@ -108,13 +108,16 @@ func (h *Handler) handleEngineEvents(w http.ResponseWriter, r *http.Request) {
 			limit = parsed
 		}
 	}
-	items, total, err := h.store.ListEngineEvents(r.Context(),
-		q.Get("level"),
-		q.Get("serviceId"),
-		projectID,
-		q.Get("since"),
-		limit,
-	)
+	items, total, err := h.store.ListEngineEventsFiltered(r.Context(), EngineEventFilter{
+		Level:     q.Get("level"),
+		Subsystem: q.Get("subsystem"),
+		ServiceID: q.Get("serviceId"),
+		ProjectID: projectID,
+		RequestID: q.Get("requestId"),
+		Query:     q.Get("q"),
+		Since:     q.Get("since"),
+		Limit:     limit,
+	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "Failed to retrieve engine events")
 		return

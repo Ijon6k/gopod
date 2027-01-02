@@ -17,17 +17,17 @@ type WhoAmIResponse struct {
 	ProjectScope         string          `json:"projectScope,omitempty"`
 }
 
-func (h *Handler) requireSessionUser(w http.ResponseWriter, r *http.Request) (*User, bool) {
+func (h *Handler) requireSessionUser(w http.ResponseWriter, r *http.Request) (*User, *http.Request, bool) {
 	if IsAPITokenString(ExtractBearerToken(r)) {
 		httputil.WriteError(w, http.StatusForbidden, "API tokens cannot manage API tokens. Use a browser session.")
-		return nil, false
+		return nil, r, false
 	}
 	session, user, err := h.service.GetSessionUser(r)
 	if err != nil || session == nil || user == nil {
 		httputil.WriteError(w, http.StatusUnauthorized, "Authentication required. Please sign in.")
-		return nil, false
+		return nil, r, false
 	}
-	return user, true
+	return user, ApplyRequestMeta(r, user, nil), true
 }
 
 func (h *Handler) handleWhoAmI(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +61,7 @@ func (h *Handler) handleWhoAmI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleListAPITokens(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireSessionUser(w, r)
+	user, r, ok := h.requireSessionUser(w, r)
 	if !ok {
 		return
 	}
@@ -74,7 +74,7 @@ func (h *Handler) handleListAPITokens(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireSessionUser(w, r)
+	user, r, ok := h.requireSessionUser(w, r)
 	if !ok {
 		return
 	}
@@ -96,7 +96,7 @@ func (h *Handler) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateAPIToken(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireSessionUser(w, r)
+	user, r, ok := h.requireSessionUser(w, r)
 	if !ok {
 		return
 	}
@@ -127,7 +127,7 @@ func (h *Handler) handleUpdateAPIToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteAPIToken(w http.ResponseWriter, r *http.Request) {
-	user, ok := h.requireSessionUser(w, r)
+	user, r, ok := h.requireSessionUser(w, r)
 	if !ok {
 		return
 	}
@@ -150,7 +150,7 @@ func (h *Handler) handleDeleteAPIToken(w http.ResponseWriter, r *http.Request) {
 
 // handleToolCounts returns MCP tool counts for token presets.
 func (h *Handler) handleToolCounts(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireSessionUser(w, r); !ok {
+	if _, _, ok := h.requireSessionUser(w, r); !ok {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, h.service.ToolCountsSummary())

@@ -17,7 +17,7 @@
 	} from '$lib/components/ui';
 	import { api } from '$lib/api';
 	import type { AuditLog } from '$lib/api/audit/types';
-	import { ArrowClockwise, X } from 'phosphor-svelte';
+	import { ArrowClockwise, TerminalWindow, X } from 'phosphor-svelte';
 	import type { Project, Service } from '$lib/types';
 	import {
 		activityStatusVariant,
@@ -32,9 +32,18 @@
 	interface Props {
 		projects: Project[];
 		services: Service[];
+		onTraceRequest?: (requestId: string) => void;
 	}
 
-	let { projects, services }: Props = $props();
+	let { projects, services, onTraceRequest }: Props = $props();
+
+	function outcomeDotClass(outcome: string): string {
+		const s = (outcome || '').toLowerCase();
+		if (s === 'success') return 'bg-[var(--status-green)]';
+		if (s === 'failed' || s === 'failure' || s === 'error') return 'bg-[var(--status-red)]';
+		if (s === 'denied' || s === 'cancelled') return 'bg-[var(--status-amber)]';
+		return 'bg-[var(--text-tertiary)]';
+	}
 
 	let items = $state<AuditLog[]>([]);
 	let nextCursor = $state('');
@@ -349,12 +358,12 @@
 						<TableHead
 							class="px-3.5 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] normal-case"
 						>
-							Actor
+							Actor &amp; Credential
 						</TableHead>
 						<TableHead
 							class="px-3 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] normal-case"
 						>
-							Action
+							Action &amp; Outcome
 						</TableHead>
 						<TableHead
 							class="px-3 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] normal-case"
@@ -362,19 +371,9 @@
 							Target
 						</TableHead>
 						<TableHead
-							class="px-3 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] normal-case"
+							class="px-3.5 py-2.5 text-right text-[13px] font-semibold text-[var(--text-secondary)] normal-case"
 						>
-							Outcome
-						</TableHead>
-						<TableHead
-							class="px-3 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] normal-case"
-						>
-							When
-						</TableHead>
-						<TableHead
-							class="px-3.5 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] normal-case"
-						>
-							Source IP
+							Time
 						</TableHead>
 					</TableRow>
 				</TableHeader>
@@ -382,7 +381,7 @@
 					{#if loading && items.length === 0}
 						<TableRow>
 							<TableCell
-								colspan={6}
+								colspan={4}
 								class="py-12 text-center text-[13px] text-[var(--text-tertiary)]"
 							>
 								Loading audit events...
@@ -390,7 +389,7 @@
 						</TableRow>
 					{:else if items.length === 0}
 						<TableRow>
-							<TableCell colspan={6} class="py-12 text-center">
+							<TableCell colspan={4} class="py-12 text-center">
 								<div class="mx-auto flex max-w-md flex-col items-center gap-2 text-center">
 									<p class="m-0 text-[13px] font-medium text-[var(--text-primary)]">
 										No audit events found
@@ -411,29 +410,47 @@
 									: 'bg-[var(--bg-table-row)] hover:bg-[var(--bg-table-row-hover)]'}"
 							>
 								<TableCell class="px-3.5 py-3 align-top">
-									<div class="flex min-w-[180px] flex-col gap-0.5">
-										<div class="flex items-center gap-1.5">
+									<div class="flex min-w-[200px] flex-col gap-0.5">
+										<div class="flex flex-wrap items-center gap-1.5">
 											<span class="text-[13px] font-medium text-[var(--text-primary)]">
 												{actorPrimary(item)}
 											</span>
 											<Badge variant={sourceVariant(item)} size="sm">
 												{sourceLabel(item)}
 											</Badge>
+											{#if item.tokenName}
+												<Badge variant="outline" size="sm" class="font-mono text-[11px]">
+													{item.tokenName}
+												</Badge>
+											{/if}
 										</div>
-										{#if actorSubline(item).length > 0}
-											<span class="max-w-[240px] truncate text-[11px] text-[var(--text-tertiary)]">
-												{actorSubline(item).join(' · ')}
-											</span>
-										{/if}
+										<span class="max-w-[280px] truncate text-[11.5px] text-[var(--text-tertiary)]">
+											{[
+												item.actorEmail && item.actorEmail !== actorPrimary(item)
+													? item.actorEmail
+													: '',
+												item.ip || ''
+											]
+												.filter(Boolean)
+												.join(' · ') || '—'}
+										</span>
 									</div>
 								</TableCell>
-								<TableCell class="min-w-[200px] px-3 py-3 align-top">
+								<TableCell class="min-w-[240px] px-3 py-3 align-top">
 									<div class="flex flex-col gap-0.5">
-										<span class="font-mono text-[13px] font-medium text-[var(--text-primary)]">
-											{item.action || '-'}
-										</span>
+										<div class="flex items-center gap-2">
+											<span
+												class="h-2 w-2 shrink-0 rounded-full {outcomeDotClass(
+													item.outcome || item.status
+												)}"
+												title={item.outcome || item.status || 'success'}
+											></span>
+											<span class="font-mono text-[13px] font-medium text-[var(--text-primary)]">
+												{item.action || '-'}
+											</span>
+										</div>
 										{#if item.summary}
-											<span class="max-w-[320px] truncate text-xs text-[var(--text-tertiary)]">
+											<span class="max-w-[380px] truncate pl-4 text-xs text-[var(--text-tertiary)]">
 												{item.summary}
 											</span>
 										{/if}
@@ -455,21 +472,11 @@
 										<span class="text-[var(--text-secondary)]">{targetLabel(item)}</span>
 									{/if}
 								</TableCell>
-								<TableCell class="px-3 py-3 align-top whitespace-nowrap">
-									<Badge variant={activityStatusVariant(item.outcome || item.status)} size="sm">
-										{item.outcome || item.status || 'success'}
-									</Badge>
-								</TableCell>
 								<TableCell
-									class="px-3 py-3 align-top text-[13px] whitespace-nowrap text-[var(--text-tertiary)]"
+									class="px-3.5 py-3 text-right align-top text-[13px] whitespace-nowrap text-[var(--text-tertiary)]"
 									title={formatTime(item.createdAt)}
 								>
 									{timeAgo(item.createdAt)}
-								</TableCell>
-								<TableCell
-									class="px-3.5 py-3 align-top font-mono text-xs whitespace-nowrap text-[var(--text-secondary)]"
-								>
-									{item.ip || '-'}
 								</TableCell>
 							</TableRow>
 						{/each}
@@ -568,8 +575,23 @@
 					</dd>
 					{#if selected.requestId}
 						<dt class="text-[var(--text-tertiary)]">Request ID</dt>
-						<dd class="m-0 font-mono text-xs text-[var(--text-primary)]">
-							{selected.requestId}
+						<dd
+							class="m-0 flex flex-wrap items-center gap-2 font-mono text-xs text-[var(--text-primary)]"
+						>
+							<span>{selected.requestId}</span>
+							{#if onTraceRequest}
+								<Button
+									variant="secondary"
+									size="sm"
+									onclick={() => {
+										const reqId = selected?.requestId;
+										selected = null;
+										if (reqId) onTraceRequest(reqId);
+									}}
+								>
+									<TerminalWindow size={13} /> Trace in Console
+								</Button>
+							{/if}
 						</dd>
 					{/if}
 					{#if selected.userAgent}

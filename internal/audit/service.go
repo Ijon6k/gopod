@@ -11,14 +11,23 @@ import (
 	"github.com/ijon6k/gopod/internal/requestmeta"
 )
 
+// EngineEventEmitter forwards structured audit mutations into the unified engine console stream.
+type EngineEventEmitter func(ctx context.Context, level, scope, serviceID, projectID, actor, action, message string, data any)
+
 // Service coordinates audit logging business logic.
 type Service struct {
-	repo Repository
+	repo    Repository
+	emitter EngineEventEmitter
 }
 
 // NewService creates a new audit Service.
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
+}
+
+// SetEngineEventEmitter wires a non-blocking emitter into the unified engine console stream.
+func (s *Service) SetEngineEventEmitter(fn EngineEventEmitter) {
+	s.emitter = fn
 }
 
 // Record records a compatibility audit event, enriched with request metadata.
@@ -129,7 +138,48 @@ func (s *Service) RecordEvent(ctx context.Context, ev Event) error {
 	if len(log.Summary) > 1000 {
 		log.Summary = log.Summary[:1000]
 	}
-	return s.repo.Create(ctx, log)
+	err := s.repo.Create(ctx, log)
+	if err == nil && s.emitter != nil {
+		level := "info"
+		switch strings.ToLower(log.Outcome) {
+		case "failed", "failure", "error":
+			level = "error"
+		case "denied", "cancelled":
+			level = "warn"
+		}
+		scope := "system"
+		if log.ServiceID != "" {
+			scope = "service"
+		} else if log.ProjectID != "" {
+			scope = "project"
+		}
+		msg := log.Summary
+		if msg == "" {
+			if log.TargetLabel != "" {
+				msg = fmt.Sprintf("%s -> %s (%s)", log.Action, log.TargetLabel, log.Outcome)
+			} else {
+				msg = fmt.Sprintf("%s (%s)", log.Action, log.Outcome)
+			}
+		}
+		data := map[string]any{
+			"source":  log.Source,
+			"outcome": log.Outcome,
+		}
+		if log.TokenName != "" {
+			data["token"] = log.TokenName
+		}
+		if log.RequestID != "" {
+			data["requestId"] = log.RequestID
+		}
+		if log.TargetLabel != "" {
+			data["target"] = log.TargetLabel
+		}
+		if log.Error != "" {
+			data["error"] = log.Error
+		}
+		s.emitter(ctx, level, scope, log.ServiceID, log.ProjectID, log.Actor, log.Action, msg, data)
+	}
+	return err
 }
 
 // List returns audit logs filtered by category and limited to limit.

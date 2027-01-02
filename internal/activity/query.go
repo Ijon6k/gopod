@@ -33,9 +33,12 @@ func parseTimeFlexible(s string) (time.Time, bool) {
 func scanEngineEvent(rows *sql.Rows) (EngineEvent, error) {
 	var e EngineEvent
 	var tsRaw any
-	err := rows.Scan(&e.ID, &tsRaw, &e.Level, &e.Scope, &e.ServiceID, &e.ProjectID, &e.Actor, &e.Action, &e.Message, &e.Data)
+	err := rows.Scan(&e.ID, &tsRaw, &e.Level, &e.Scope, &e.Subsystem, &e.RequestID, &e.ServiceID, &e.ProjectID, &e.Actor, &e.Action, &e.Message, &e.Data)
 	if err != nil {
 		return e, err
+	}
+	if e.Subsystem == "" {
+		e.Subsystem = DeriveSubsystem(e.Action)
 	}
 	e.TS = coerceTime(tsRaw)
 	return e, nil
@@ -64,11 +67,35 @@ func coerceTime(v any) time.Time {
 	return time.Time{}
 }
 
+// EngineEventFilter holds optional filters for querying the engine console stream.
+type EngineEventFilter struct {
+	Level     string
+	Subsystem string
+	ServiceID string
+	ProjectID string
+	RequestID string
+	Query     string
+	Since     string
+	Limit     int
+}
+
 // ListEngineEvents returns filtered engine events newest-first plus total count.
 func (s *Store) ListEngineEvents(ctx context.Context, level, serviceID, projectID, since string, limit int) ([]EngineEvent, int, error) {
+	return s.ListEngineEventsFiltered(ctx, EngineEventFilter{
+		Level:     level,
+		ServiceID: serviceID,
+		ProjectID: projectID,
+		Since:     since,
+		Limit:     limit,
+	})
+}
+
+// ListEngineEventsFiltered returns engine events matching the supplied filters newest-first.
+func (s *Store) ListEngineEventsFiltered(ctx context.Context, f EngineEventFilter) ([]EngineEvent, int, error) {
 	if s == nil || s.db == nil {
 		return []EngineEvent{}, 0, nil
 	}
+	limit := f.Limit
 	if limit <= 0 {
 		limit = 100
 	}
@@ -77,19 +104,32 @@ func (s *Store) ListEngineEvents(ctx context.Context, level, serviceID, projectI
 	}
 	var conds []string
 	var args []any
-	if v := strings.TrimSpace(level); v != "" && v != "all" {
+	if v := strings.TrimSpace(f.Level); v != "" && v != "all" {
 		conds = append(conds, "level = ?")
 		args = append(args, strings.ToLower(v))
 	}
-	if v := strings.TrimSpace(serviceID); v != "" {
+	if v := strings.TrimSpace(f.Subsystem); v != "" && v != "all" {
+		conds = append(conds, "LOWER(subsystem) = ?")
+		args = append(args, strings.ToLower(v))
+	}
+	if v := strings.TrimSpace(f.ServiceID); v != "" {
 		conds = append(conds, "service_id = ?")
 		args = append(args, v)
 	}
-	if v := strings.TrimSpace(projectID); v != "" {
+	if v := strings.TrimSpace(f.ProjectID); v != "" {
 		conds = append(conds, "project_id = ?")
 		args = append(args, v)
 	}
-	if v := strings.TrimSpace(since); v != "" {
+	if v := strings.TrimSpace(f.RequestID); v != "" {
+		conds = append(conds, "request_id = ?")
+		args = append(args, v)
+	}
+	if v := strings.TrimSpace(f.Query); v != "" {
+		like := "%" + v + "%"
+		conds = append(conds, "(message LIKE ? OR action LIKE ? OR actor LIKE ? OR request_id LIKE ? OR service_id LIKE ?)")
+		args = append(args, like, like, like, like, like)
+	}
+	if v := strings.TrimSpace(f.Since); v != "" {
 		if t, ok := parseTimeFlexible(v); ok {
 			conds = append(conds, "ts >= ?")
 			args = append(args, t.UTC())
@@ -102,7 +142,7 @@ func (s *Store) ListEngineEvents(ctx context.Context, level, serviceID, projectI
 	total := 0
 	_ = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM engine_events "+where, args...).Scan(&total)
 
-	q := "SELECT id, ts, level, scope, service_id, project_id, actor, action, message, data FROM engine_events " + where + " ORDER BY ts DESC, rowid DESC LIMIT ?"
+	q := "SELECT id, ts, level, scope, subsystem, request_id, service_id, project_id, actor, action, message, data FROM engine_events " + where + " ORDER BY ts DESC, rowid DESC LIMIT ?"
 	qargs := append(append([]any{}, args...), limit)
 	rows, err := s.db.QueryContext(ctx, q, qargs...)
 	if err != nil {

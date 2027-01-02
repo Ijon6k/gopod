@@ -53,6 +53,33 @@ func sharedDB() *sql.DB {
 	return defaultDB
 }
 
+// DeriveSubsystem maps an operational action string to a canonical console subsystem.
+func DeriveSubsystem(action string) string {
+	a := strings.ToLower(strings.TrimSpace(action))
+	switch {
+	case strings.HasPrefix(a, "mcp."):
+		return "mcp"
+	case strings.HasPrefix(a, "deploy.") || strings.HasPrefix(a, "service.deploy") || strings.HasPrefix(a, "quadlet."):
+		return "deploy"
+	case strings.HasPrefix(a, "ingress.") || strings.HasPrefix(a, "domain.") || strings.HasPrefix(a, "caddy."):
+		return "ingress"
+	case strings.HasPrefix(a, "backup.") || strings.HasPrefix(a, "storage.") || strings.HasPrefix(a, "volume.snapshot"):
+		return "backup"
+	case strings.HasPrefix(a, "notification."):
+		return "notifications"
+	case strings.HasPrefix(a, "template."):
+		return "templates"
+	case strings.HasPrefix(a, "gc."):
+		return "gc"
+	case strings.HasPrefix(a, "auth.") || strings.HasPrefix(a, "api_token.") || strings.HasPrefix(a, "user.") || strings.HasPrefix(a, "session."):
+		return "auth"
+	case strings.HasPrefix(a, "runtime.") || strings.HasPrefix(a, "container.") || strings.HasPrefix(a, "pod.") || strings.HasPrefix(a, "image.") || strings.HasPrefix(a, "volume.") || strings.HasPrefix(a, "network.") || strings.HasPrefix(a, "service."):
+		return "runtime"
+	default:
+		return "system"
+	}
+}
+
 // EmitEngineEvent inserts a best-effort engine event and enforces the ring
 // buffer cap with a single delete statement. Never returns an error to the
 // caller and never panics.
@@ -62,24 +89,31 @@ func EmitEngineEvent(ctx context.Context, level, scope, serviceID, projectID, ac
 	if db == nil {
 		return
 	}
+	meta := requestmeta.From(ctx)
 	level = strings.ToLower(strings.TrimSpace(level))
 	switch level {
 	case "debug", "info", "warn", "error":
 	default:
-		if level == "" {
-			level = "info"
-		} else {
-			level = "info"
-		}
+		level = "info"
 	}
 	scope = strings.ToLower(strings.TrimSpace(scope))
 	switch scope {
 	case "service", "project", "system":
 	default:
-		if scope == "" {
-			scope = "system"
-		} else {
-			scope = "system"
+		scope = "system"
+	}
+	subsystem := DeriveSubsystem(action)
+	reqID := strings.TrimSpace(meta.RequestID)
+	if strings.TrimSpace(actor) == "" {
+		switch {
+		case meta.Email != "":
+			actor = meta.Email
+		case meta.Name != "":
+			actor = meta.Name
+		case meta.TokenName != "":
+			actor = "token:" + meta.TokenName
+		default:
+			actor = "system"
 		}
 	}
 
@@ -113,8 +147,8 @@ func EmitEngineEvent(ctx context.Context, level, scope, serviceID, projectID, ac
 	qctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	_, _ = db.ExecContext(qctx,
-		`INSERT INTO engine_events (id, ts, level, scope, service_id, project_id, actor, action, message, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, now, level, scope, serviceID, projectID, actor, action, message, dataStr,
+		`INSERT INTO engine_events (id, ts, level, scope, subsystem, request_id, service_id, project_id, actor, action, message, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, now, level, scope, subsystem, reqID, serviceID, projectID, actor, action, message, dataStr,
 	)
 	// Ring-buffer cap, amortized: with equal-second timestamps the ordering by
 	// rowid is the honest insertion order. Best-effort by design.

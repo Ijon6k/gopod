@@ -5,8 +5,11 @@ export const engineEventsApi = {
 	async list(params?: EngineEventsParams): Promise<EngineEventsResponse> {
 		const query: Record<string, string> = {};
 		if (params?.level) query.level = params.level;
+		if (params?.subsystem) query.subsystem = params.subsystem;
 		if (params?.serviceId) query.serviceId = params.serviceId;
 		if (params?.projectId) query.projectId = params.projectId;
+		if (params?.requestId) query.requestId = params.requestId;
+		if (params?.q) query.q = params.q;
 		if (params?.since) query.since = params.since;
 		if (params?.limit !== undefined) query.limit = String(params.limit);
 

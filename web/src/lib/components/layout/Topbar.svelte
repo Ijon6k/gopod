@@ -77,7 +77,12 @@
 			return { items, project, service };
 		}
 
-		return { items: parts.length ? [parts[0]] : ['Home'], project: undefined, service: undefined };
+		const sectionKey = parts.length ? '/' + parts[0] : '/';
+		if (labels[sectionKey]) {
+			return { items: labels[sectionKey], project: undefined, service: undefined };
+		}
+		const fallback = parts.length ? parts[0].charAt(0).toUpperCase() + parts[0].slice(1) : 'Home';
+		return { items: [fallback], project: undefined, service: undefined };
 	});
 
 	let projectServices = $derived(

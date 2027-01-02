@@ -56,6 +56,7 @@ func (s *Store) SeedBuiltins(ctx context.Context) error {
 	var marker string
 	err := s.db.QueryRowContext(ctx, "SELECT value FROM system_settings WHERE key = ?", builtinSeedKey).Scan(&marker)
 	if err == nil && marker != "" {
+		s.backfillBuiltinIcons(ctx)
 		return nil
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -68,6 +69,22 @@ func (s *Store) SeedBuiltins(ctx context.Context) error {
 // without modifying or deleting custom templates.
 func (s *Store) RestoreBuiltins(ctx context.Context) (int64, error) {
 	return s.insertBuiltinsCount(ctx, true)
+}
+
+func (s *Store) backfillBuiltinIcons(ctx context.Context) {
+	var items []Template
+	if err := json.Unmarshal(templatesdata.BuiltinCatalogJSON, &items); err != nil {
+		return
+	}
+	for _, t := range items {
+		if t.IconURL == "" {
+			continue
+		}
+		_, _ = s.db.ExecContext(ctx,
+			"UPDATE templates SET icon_url = ? WHERE id = ? AND source = 'builtin' AND icon_url = ''",
+			t.IconURL, t.ID,
+		)
+	}
 }
 
 func (s *Store) insertBuiltins(ctx context.Context, setMarker bool) error {

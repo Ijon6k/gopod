@@ -140,6 +140,7 @@
 					class="flex w-full items-center justify-between gap-2 pb-2 sm:w-auto sm:justify-end sm:pb-1.5"
 				>
 					<Select
+						aria-label="Filter services by type"
 						value={selectedCategory}
 						onValueChange={(val) => {
 							if (

@@ -72,6 +72,9 @@ func (s *Store) RestoreBuiltins(ctx context.Context) (int64, error) {
 }
 
 func (s *Store) backfillBuiltinIcons(ctx context.Context) {
+	_, _ = s.db.ExecContext(ctx,
+		"UPDATE templates SET icon_url = '' WHERE source = 'builtin' AND icon_url IN ('/template-icons/adguard-home.svg', '/template-icons/jellyfin.svg')",
+	)
 	var items []Template
 	if err := json.Unmarshal(templatesdata.BuiltinCatalogJSON, &items); err != nil {
 		return

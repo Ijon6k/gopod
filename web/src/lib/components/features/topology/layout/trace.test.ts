@@ -64,6 +64,94 @@ describe('computeConnectedTrace', () => {
 		expect(res.edgeIds.has('edge-dom-p1-caddy')).toBe(true);
 		expect(res.edgeIds.has('edge-dom-p2-caddy')).toBe(false);
 	});
+
+	it('traces merged multi-domain caddy->container cables accurately in both directions', () => {
+		const mergedNodes = [
+			{ id: 'dom-dom-2aeaa16d', type: 'domain' as const, title: 's3console.seise.my.id' },
+			{ id: 'dom-dom-97f7c5d9', type: 'domain' as const, title: 's3.seise.my.id' },
+			{ id: 'dom-other', type: 'domain' as const, title: 'other.seise.my.id' },
+			{ id: 'caddy-gateway', type: 'proxy' as const, title: 'Caddy Ingress' },
+			{ id: 'c-rustfs', type: 'container' as const, title: 'rustfs-1' },
+			{ id: 'vol-rustfs', type: 'volume' as const, title: 'rustfs_data' },
+			{ id: 'c-other', type: 'container' as const, title: 'other-1' }
+		];
+		const mergedEdges = [
+			{
+				id: 'edge-dom-dom-2aeaa16d-caddy',
+				sourceId: 'dom-dom-2aeaa16d',
+				targetId: 'caddy-gateway',
+				routeDomainIds: ['dom-2aeaa16d'],
+				routeHostnames: ['s3console.seise.my.id'],
+				kind: 'ingress' as const
+			},
+			{
+				id: 'edge-dom-dom-97f7c5d9-caddy',
+				sourceId: 'dom-dom-97f7c5d9',
+				targetId: 'caddy-gateway',
+				routeDomainIds: ['dom-97f7c5d9'],
+				routeHostnames: ['s3.seise.my.id'],
+				kind: 'ingress' as const
+			},
+			{
+				id: 'edge-dom-other-caddy',
+				sourceId: 'dom-other',
+				targetId: 'caddy-gateway',
+				routeDomainIds: ['other'],
+				routeHostnames: ['other.seise.my.id'],
+				kind: 'ingress' as const
+			},
+			{
+				id: 'edge-caddy-target-dom-2aeaa16d-c-rustfs',
+				sourceId: 'caddy-gateway',
+				targetId: 'c-rustfs',
+				label: 's3console.seise.my.id + s3.seise.my.id',
+				routeDomainIds: ['dom-2aeaa16d', 'dom-97f7c5d9'],
+				routeHostnames: ['s3console.seise.my.id', 's3.seise.my.id'],
+				kind: 'ingress' as const
+			},
+			{
+				id: 'edge-caddy-target-other-c-other',
+				sourceId: 'caddy-gateway',
+				targetId: 'c-other',
+				label: 'other.seise.my.id',
+				routeDomainIds: ['other'],
+				routeHostnames: ['other.seise.my.id'],
+				kind: 'ingress' as const
+			},
+			{
+				id: 'edge-c-rustfs-vol',
+				sourceId: 'c-rustfs',
+				targetId: 'vol-rustfs',
+				kind: 'storage' as const
+			}
+		];
+
+		// Second domain must still traverse merged cable without highlighting unrelated routes
+		const secondDom = computeConnectedTrace('dom-dom-97f7c5d9', mergedEdges, mergedNodes);
+		expect(secondDom.nodeIds.has('c-rustfs')).toBe(true);
+		expect(secondDom.nodeIds.has('vol-rustfs')).toBe(true);
+		expect(secondDom.edgeIds.has('edge-caddy-target-dom-2aeaa16d-c-rustfs')).toBe(true);
+		expect(secondDom.nodeIds.has('dom-dom-2aeaa16d')).toBe(false);
+		expect(secondDom.nodeIds.has('c-other')).toBe(false);
+
+		// Clicking container traces back upstream to BOTH domains sharing the merged cable
+		const fromContainer = computeConnectedTrace('c-rustfs', mergedEdges, mergedNodes);
+		expect(fromContainer.nodeIds.has('dom-dom-2aeaa16d')).toBe(true);
+		expect(fromContainer.nodeIds.has('dom-dom-97f7c5d9')).toBe(true);
+		expect(fromContainer.nodeIds.has('dom-other')).toBe(false);
+
+		// Clicking merged cable highlights BOTH domains, container, and volume
+		const fromCable = computeEdgeTrace(
+			'edge-caddy-target-dom-2aeaa16d-c-rustfs',
+			mergedEdges,
+			mergedNodes
+		);
+		expect(fromCable.nodeIds.has('dom-dom-2aeaa16d')).toBe(true);
+		expect(fromCable.nodeIds.has('dom-dom-97f7c5d9')).toBe(true);
+		expect(fromCable.nodeIds.has('c-rustfs')).toBe(true);
+		expect(fromCable.nodeIds.has('vol-rustfs')).toBe(true);
+		expect(fromCable.nodeIds.has('dom-other')).toBe(false);
+	});
 });
 
 describe('resolveDomainTrace', () => {

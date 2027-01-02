@@ -356,6 +356,8 @@ export function computeProjectFocusLayout({
 				id: `edge-${domNode.id}-caddy`,
 				sourceId: domNode.id,
 				targetId: caddyNode.id,
+				routeDomainIds: [dom.id],
+				routeHostnames: [dom.hostname],
 				kind: 'ingress'
 			});
 
@@ -365,6 +367,8 @@ export function computeProjectFocusLayout({
 					sourceId: caddyNode.id,
 					targetId: resolvedTargetId,
 					label: dom.hostname,
+					routeDomainIds: [dom.id],
+					routeHostnames: [dom.hostname],
 					kind: 'ingress'
 				});
 			}
@@ -545,6 +549,8 @@ export function computeProjectFocusLayout({
 		const labels = [first.label, ...rest.map((e) => e.label)].filter(Boolean);
 		const uniqueLabels = [...new Set(labels)];
 		first.label = uniqueLabels.join(' + ');
+		first.routeDomainIds = [...new Set(g.flatMap((e) => e.routeDomainIds || []))];
+		first.routeHostnames = [...new Set(g.flatMap((e) => e.routeHostnames || []))];
 		for (const e of rest) {
 			const idx = edges.indexOf(e);
 			if (idx >= 0) edges.splice(idx, 1);

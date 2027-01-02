@@ -9,6 +9,9 @@ export class ProjectsDomainStore {
 	deployments = $state<Deployment[]>([]);
 	domains = $state<Domain[]>([]);
 
+	/** Hook wired by DataStore to refresh runtime containers/ports/volumes after lifecycle changes. */
+	onRuntimeChange?: () => void;
+
 	// Deployment watchers keyed by service id. A new deploy replaces the
 	// previous watcher; cleanup() stops every one of them.
 	private deploymentWatchers = new Map<string, () => void>();
@@ -185,6 +188,8 @@ export class ProjectsDomainStore {
 		this.projects = this.projects.filter((p) => p.id !== id);
 		this.services = this.services.filter((s) => s.projectId !== id);
 		this.domains = this.domains.filter((d) => d.projectId !== id);
+		this.deployments = this.deployments.filter((d) => d.projectId !== id);
+		this.onRuntimeChange?.();
 	}
 
 	async addService(service: Service): Promise<Service> {
@@ -253,6 +258,8 @@ export class ProjectsDomainStore {
 		}
 		this.services = this.services.filter((s) => s.id !== id);
 		this.domains = this.domains.filter((d) => d.serviceId !== id);
+		this.deployments = this.deployments.filter((d) => d.serviceId !== id);
+		this.onRuntimeChange?.();
 	}
 
 	async startService(serviceId: string): Promise<Service> {
@@ -265,6 +272,7 @@ export class ProjectsDomainStore {
 			if (svc) {
 				svc.status = res.status || 'running';
 			}
+			this.onRuntimeChange?.();
 			return res;
 		} catch (err) {
 			if (svc) {
@@ -284,6 +292,7 @@ export class ProjectsDomainStore {
 			if (svc) {
 				svc.status = res.status || 'stopped';
 			}
+			this.onRuntimeChange?.();
 			return res;
 		} catch (err) {
 			if (svc) {
@@ -303,6 +312,7 @@ export class ProjectsDomainStore {
 			if (svc) {
 				svc.status = res.status || 'running';
 			}
+			this.onRuntimeChange?.();
 			return res;
 		} catch (err) {
 			if (svc) {
@@ -465,6 +475,7 @@ export class ProjectsDomainStore {
 							}
 						}
 						stop();
+						this.onRuntimeChange?.();
 					}
 				}
 			} catch (_) {
@@ -485,6 +496,7 @@ export class ProjectsDomainStore {
 					}
 					if (slowAttempts > SLOW_TICKS) {
 						stop();
+						this.onRuntimeChange?.();
 					}
 				} else {
 					stop();
@@ -508,6 +520,7 @@ export class ProjectsDomainStore {
 		if (idx >= 0 && res) {
 			this.services[idx] = res;
 		}
+		this.onRuntimeChange?.();
 		return res;
 	}
 
@@ -527,6 +540,7 @@ export class ProjectsDomainStore {
 			this.services[idx] = res;
 		}
 		await this.fetchProjectsData();
+		this.onRuntimeChange?.();
 		return res;
 	}
 
@@ -537,6 +551,7 @@ export class ProjectsDomainStore {
 			this.services[idx] = res;
 		}
 		await this.fetchProjectsData();
+		this.onRuntimeChange?.();
 		return res;
 	}
 

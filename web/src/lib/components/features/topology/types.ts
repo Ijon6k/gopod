@@ -62,6 +62,8 @@ export interface TopologyEdge {
 	targetY?: number;
 	path?: string;
 	label?: string;
+	routeDomainIds?: string[];
+	routeHostnames?: string[];
 	dashed?: boolean;
 	kind?:
 		| 'ingress'

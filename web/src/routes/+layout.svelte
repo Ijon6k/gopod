@@ -104,8 +104,17 @@
 			}, 60000);
 		})();
 
+		const handleVisibilityChange = () => {
+			if (authStore.isAuthenticated && document.visibilityState === 'visible') {
+				void authStore.checkStatus();
+				void dataStore.fetchInitialData(15_000);
+			}
+		};
+		document.addEventListener('visibilitychange', handleVisibilityChange);
+
 		return () => {
 			if (heartbeatTimer) clearInterval(heartbeatTimer);
+			document.removeEventListener('visibilitychange', handleVisibilityChange);
 		};
 	});
 

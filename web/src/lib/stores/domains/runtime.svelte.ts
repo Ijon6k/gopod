@@ -9,6 +9,9 @@ export class RuntimeDomainStore {
 	networks = $state<Network[]>([]);
 	ports = $state<PortMapping[]>([]);
 	quadlets = $state<QuadletUnit[]>([]);
+	/** Hook wired by DataStore to keep containers/ports/stats synced after runtime mutations. */
+	onRuntimeChange?: () => void;
+
 	/** True while the first fetchRuntimeData of the session is in flight. */
 	loading = $state(false);
 	private inFlightFetch: Promise<void> | null = null;
@@ -56,6 +59,7 @@ export class RuntimeDomainStore {
 
 	async restartContainer(id: string) {
 		await api.runtime.containers.restart(id);
+		this.onRuntimeChange?.();
 	}
 
 	async deleteContainer(id: string, force = false) {
@@ -63,6 +67,7 @@ export class RuntimeDomainStore {
 		// request must not drop a row that still exists.
 		await api.runtime.containers.delete(id, force);
 		this.containers = this.containers.filter((c) => c.id !== id);
+		this.onRuntimeChange?.();
 	}
 
 	async startPod(id: string) {
@@ -117,14 +122,17 @@ export class RuntimeDomainStore {
 
 	async pruneImages(all = false) {
 		await api.runtime.images.prune(all);
+		this.onRuntimeChange?.();
 	}
 
 	async pruneVolumes() {
 		await api.runtime.volumes.prune();
+		this.onRuntimeChange?.();
 	}
 
 	async pruneSystem() {
 		await api.system.prune();
+		this.onRuntimeChange?.();
 	}
 
 	async fetchQuadlets() {

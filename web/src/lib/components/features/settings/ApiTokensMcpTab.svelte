@@ -76,7 +76,8 @@
 		try {
 			const [tokList, projList] = await Promise.all([
 				tokensApi.list(),
-				projectsApi.list().catch(() => [])
+				projectsApi.list().catch(() => []),
+				authStore.checkStatus().catch(() => null)
 			]);
 			tokens = tokList;
 			projects = projList.map((p) => ({ id: p.id, name: p.name }));

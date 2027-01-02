@@ -427,4 +427,16 @@ func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
 	if code != cli.ExitOK || action != "services_schedules" || payload["action"] != "create" || payload["serviceId"] != "svc-1" || payload["name"] != "nightly" || payload["cron"] != "0 3 * * *" {
 		t.Fatalf("services schedules create code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"runtime", "network", "create", "app-net", "--internal", "--subnet", "10.89.9.0/24"}, &payload, &action)
+	if code != cli.ExitOK || action != "runtime_action" || payload["kind"] != "network" || payload["action"] != "create" || payload["id"] != "app-net" || payload["internal"] != true || payload["subnet"] != "10.89.9.0/24" {
+		t.Fatalf("runtime network create code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"runtime", "network", "connect", "app-net", "--container", "api-1"}, &payload, &action)
+	if code != cli.ExitOK || action != "runtime_action" || payload["kind"] != "network" || payload["action"] != "connect" || payload["id"] != "app-net" || payload["container"] != "api-1" {
+		t.Fatalf("runtime network connect code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
 }

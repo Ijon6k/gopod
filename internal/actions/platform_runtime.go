@@ -54,12 +54,15 @@ func buildPlatformRuntimeActions(deps Deps) []Action {
 		{
 			Name:        "runtime_action",
 			Category:    "runtime",
-			Description: "Run a lifecycle action (start, stop, restart, remove) on a Podman container, pod, image, volume, or network.",
+			Description: "Run a lifecycle action on a Podman container, pod, image, volume, or network (networks also support create, connect, and disconnect).",
 			InputSchema: objSchema(map[string]any{
-				"kind":   enumProp("Target resource kind", "container", "pod", "image", "volume", "network"),
-				"id":     strProp("Container ID/name, pod ID/name, image ID, volume name, or network name"),
-				"action": enumProp("Action to run", "start", "stop", "restart", "remove"),
-				"force":  boolProp("Force removal when applicable"),
+				"kind":      enumProp("Target resource kind", "container", "pod", "image", "volume", "network"),
+				"id":        strProp("Container ID/name, pod ID/name, image ID, volume name, or network name"),
+				"action":    enumProp("Action to run", "start", "stop", "restart", "remove", "create", "connect", "disconnect"),
+				"container": strProp("Container ID or name (for network connect/disconnect)"),
+				"internal":  boolProp("Create an internal isolated network (for network create)"),
+				"subnet":    strProp("Optional CIDR subnet (for network create)"),
+				"force":     boolProp("Force removal when applicable"),
 			}, "kind", "id", "action"),
 			Permission: auth.PermissionControlRuntime,
 			RiskLevel:  RiskWrite,
@@ -68,10 +71,13 @@ func buildPlatformRuntimeActions(deps Deps) []Action {
 					return nil, fmt.Errorf("%w: project-scoped tokens cannot run cluster-wide runtime mutations", ErrForbidden)
 				}
 				var in struct {
-					Kind   string `json:"kind"`
-					ID     string `json:"id"`
-					Action string `json:"action"`
-					Force  bool   `json:"force"`
+					Kind      string `json:"kind"`
+					ID        string `json:"id"`
+					Action    string `json:"action"`
+					Container string `json:"container"`
+					Internal  bool   `json:"internal"`
+					Subnet    string `json:"subnet"`
+					Force     bool   `json:"force"`
 				}
 				if err := decodeArgs(raw, &in); err != nil {
 					return nil, err
@@ -119,10 +125,24 @@ func buildPlatformRuntimeActions(deps Deps) []Action {
 					}
 					err = deps.Runtime.DeleteVolume(ctx, id, in.Force)
 				case "network":
-					if strings.ToLower(in.Action) != "remove" {
-						return nil, fmt.Errorf("%w: network only supports remove", ErrBadInput)
+					switch strings.ToLower(in.Action) {
+					case "create":
+						err = deps.Runtime.CreateNetwork(ctx, id, in.Internal, in.Subnet)
+					case "remove":
+						err = deps.Runtime.RemoveNetwork(ctx, id)
+					case "connect":
+						if strings.TrimSpace(in.Container) == "" {
+							return nil, fmt.Errorf("%w: container is required for network connect", ErrBadInput)
+						}
+						err = deps.Runtime.ConnectNetwork(ctx, id, in.Container)
+					case "disconnect":
+						if strings.TrimSpace(in.Container) == "" {
+							return nil, fmt.Errorf("%w: container is required for network disconnect", ErrBadInput)
+						}
+						err = deps.Runtime.DisconnectNetwork(ctx, id, in.Container)
+					default:
+						return nil, fmt.Errorf("%w: invalid network action %q", ErrBadInput, in.Action)
 					}
-					err = deps.Runtime.RemoveNetwork(ctx, id)
 				default:
 					return nil, fmt.Errorf("%w: unsupported kind %q", ErrBadInput, in.Kind)
 				}

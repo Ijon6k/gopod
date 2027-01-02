@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -232,5 +234,57 @@ func TestDeleteSessionRemovesHashedAndLegacyRows(t *testing.T) {
 	}
 	if s, _, _ := repo.GetSession(ctx, "legacy-delete"); s != nil {
 		t.Fatalf("deleted legacy session must not resolve")
+	}
+}
+
+func TestSlidingSessionRenewsOnlyAfterUpdateAge(t *testing.T) {
+	repo, ctx := newSessionTestRepo(t)
+	svc := NewService(repo)
+	now := time.Now()
+
+	// Fresh session (expires in ~3 days): must NOT renew.
+	freshTok := "fresh-sliding-tok"
+	freshExp := now.Add(SessionTTL)
+	if err := repo.CreateSession(ctx, Session{
+		Token:     freshTok,
+		UserID:    "u-sess",
+		ExpiresAt: freshExp,
+	}); err != nil {
+		t.Fatalf("create fresh session: %v", err)
+	}
+	sess := &Session{Token: freshTok, UserID: "u-sess", ExpiresAt: freshExp}
+	req := httptest.NewRequest(http.MethodGet, "/api/projects", nil)
+	req.AddCookie(&http.Cookie{Name: "gopod_session", Value: freshTok})
+	rr := httptest.NewRecorder()
+	svc.RefreshSessionIfNeeded(rr, req, sess)
+	if len(rr.Result().Cookies()) != 0 {
+		t.Fatalf("expected no cookie refresh for fresh session, got %v", rr.Result().Cookies())
+	}
+
+	// Older session (>= 24h elapsed, < 2d left): MUST slide forward to ~3 days & set cookie.
+	oldTok := "old-sliding-tok"
+	oldExp := now.Add(SessionTTL - SessionUpdateAge - time.Minute)
+	if err := repo.CreateSession(ctx, Session{
+		Token:     oldTok,
+		UserID:    "u-sess",
+		ExpiresAt: oldExp,
+	}); err != nil {
+		t.Fatalf("create old session: %v", err)
+	}
+	oldSess := &Session{Token: oldTok, UserID: "u-sess", ExpiresAt: oldExp}
+	req2 := httptest.NewRequest(http.MethodGet, "/api/projects", nil)
+	req2.AddCookie(&http.Cookie{Name: "gopod_session", Value: oldTok})
+	rr2 := httptest.NewRecorder()
+	svc.RefreshSessionIfNeeded(rr2, req2, oldSess)
+	if !oldSess.ExpiresAt.After(now.Add(SessionTTL - 10*time.Second)) {
+		t.Fatalf("expected session extended near 3d TTL, got %v", oldSess.ExpiresAt)
+	}
+	cookies := rr2.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "gopod_session" || cookies[0].MaxAge != SessionCookieMaxAge {
+		t.Fatalf("expected refreshed gopod_session cookie with MaxAge=%d, got %v", SessionCookieMaxAge, cookies)
+	}
+	got, _, err := repo.GetSession(ctx, oldTok)
+	if err != nil || got == nil || !got.ExpiresAt.After(now.Add(SessionTTL-10*time.Second)) {
+		t.Fatalf("expected DB session extended, got sess=%v err=%v", got, err)
 	}
 }

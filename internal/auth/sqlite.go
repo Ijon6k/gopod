@@ -212,6 +212,18 @@ func (r *SQLiteRepository) TouchSessionLastSeen(ctx context.Context, token strin
 	return err
 }
 
+// ExtendSession slides a session's expiry and last_seen_at forward.
+func (r *SQLiteRepository) ExtendSession(ctx context.Context, token string, expiresAt time.Time) error {
+	if token == "" {
+		return nil
+	}
+	_, err := r.db.ExecContext(ctx,
+		"UPDATE sessions SET expires_at = ?, last_seen_at = ? WHERE token IN (?, ?)",
+		expiresAt, time.Now(), hashSessionToken(token), token,
+	)
+	return err
+}
+
 // BackfillSessionMeta fills empty ip_address or user_agent fields on existing sessions
 // (e.g. sessions created prior to schema metadata columns).
 func (r *SQLiteRepository) BackfillSessionMeta(ctx context.Context, token, ipAddr, userAgent string) error {

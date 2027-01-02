@@ -502,20 +502,30 @@ Inventory (read-only):
   containers | images | volumes | networks | pods | quadlets
 
 Mutations:
-  action <start|stop|restart|remove> <container|pod|image|volume|network> <id> [--force]
+  action <start|stop|restart|remove|create|connect|disconnect> <kind> <id> [--force]
   start|stop|restart <container|pod> <id>
   remove <container|pod|image|volume|network> <id> [--force]
+  network create <name> [--internal] [--subnet cidr]
+  network connect <name> --container <id>
+  network disconnect <name> --container <id>
+  network remove <name>
 
 Examples:
   gopod runtime containers
   gopod runtime restart container web-1
+  gopod runtime network create app-net --internal
+  gopod runtime network connect app-net --container api-1
   gopod runtime remove volume old_data --force
 `
 
 func runRuntime(e *env, args []string) error {
-	var force bool
+	var force, internal bool
+	var container, subnet string
 	pos, err := subFlags("runtime", args, func(fs *flag.FlagSet) {
 		fs.BoolVar(&force, "force", false, "force removal when applicable")
+		fs.BoolVar(&internal, "internal", false, "create an internal isolated network")
+		fs.StringVar(&subnet, "subnet", "", "CIDR subnet for network create")
+		fs.StringVar(&container, "container", "", "container name or ID for network connect/disconnect")
 	})
 	if err != nil {
 		return err
@@ -529,6 +539,32 @@ func runRuntime(e *env, args []string) error {
 			return fmt.Errorf("unexpected argument %q for runtime inventory", rest[0])
 		}
 		return e.action("runtime_inventory", map[string]any{"kind": kind})
+	case "network":
+		if len(rest) < 2 {
+			return errors.New("usage: gopod runtime network <create|connect|disconnect|remove> <name> [flags]")
+		}
+		subAct := strings.ToLower(strings.TrimSpace(rest[0]))
+		netName := rest[1]
+		a := map[string]any{"kind": "network", "id": netName, "action": subAct}
+		switch subAct {
+		case "create":
+			if internal {
+				a["internal"] = true
+			}
+			if subnet != "" {
+				a["subnet"] = subnet
+			}
+		case "connect", "disconnect":
+			if strings.TrimSpace(container) == "" {
+				return fmt.Errorf("--container is required for network %s", subAct)
+			}
+			a["container"] = container
+		case "remove", "rm":
+			a["action"] = "remove"
+		default:
+			return fmt.Errorf("unknown network action %q", subAct)
+		}
+		return e.action("runtime_action", a)
 	case "action", "start", "stop", "restart", "remove", "rm":
 		action := kind
 		if kind == "action" {

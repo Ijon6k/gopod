@@ -34,7 +34,7 @@
     "name": "AdGuard Home",
     "category": "Networking",
     "icon": "shield",
-    "iconUrl": "",
+    "iconUrl": "/template-icons/adguard-home.svg",
     "tags": [
       "dns",
       "adblock",
@@ -160,7 +160,7 @@
     "name": "Beszel Agent",
     "category": "Monitoring",
     "icon": "chart",
-    "iconUrl": "",
+    "iconUrl": "/template-icons/beszel.png",
     "tags": [
       "monitoring",
       "beszel",
@@ -1051,7 +1051,7 @@
     "name": "Jellyfin",
     "category": "Media",
     "icon": "play",
-    "iconUrl": "",
+    "iconUrl": "/template-icons/jellyfin.svg",
     "tags": [
       "media",
       "streaming",

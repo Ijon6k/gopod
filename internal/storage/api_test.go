@@ -123,6 +123,9 @@ func setupStorageHTTPTest(t *testing.T) (*Handler, *Service, *mockAuditRecorder,
 		name TEXT,
 		role TEXT,
 		permissions_json TEXT DEFAULT '{}',
+		totp_secret_encrypted TEXT DEFAULT '',
+		totp_enabled INTEGER NOT NULL DEFAULT 0,
+		recovery_codes_hash TEXT DEFAULT '',
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE TABLE sessions (

@@ -289,7 +289,26 @@
 									{/if}
 								</span>
 								<span class="text-xs leading-snug text-[var(--text-tertiary)]">
-									{allowed ? opt.hint : 'Not granted on your account'}
+									{#if allowed}
+										{opt.hint}
+									{:else if opt.key === 'canExecContainers'}
+										{#if authStore.user?.role === 'admin'}
+											Explicit opt-in — enable on your account in
+											<a
+												href="/access"
+												class="text-[var(--accent)] hover:underline"
+												onclick={onclose}
+											>
+												Access Control
+											</a>
+											first.
+										{:else}
+											Not granted on your account — ask an administrator to enable it in Access
+											Control.
+										{/if}
+									{:else}
+										Not granted on your account
+									{/if}
 								</span>
 							</div>
 						</label>

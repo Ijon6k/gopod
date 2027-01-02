@@ -308,6 +308,7 @@ func NewServer(cfg Config) (*Server, error) {
 		log.Printf("[WARN] Failed to seed built-in templates: %v", err)
 	}
 	templatesHandler := templates.NewHandler(templatesStore, authMiddleware, podmanClient.SocketPath)
+	templatesHandler.SetAuditRecorder(auditService)
 
 	activity.Init(sqlDB)
 	if !keyOnDisk {

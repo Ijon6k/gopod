@@ -42,6 +42,7 @@ export {
 	Empty,
 	Banner,
 	BannerAction,
+	Pagination,
 	useKumoToastManager
 } from 'kumo-svelte';
 

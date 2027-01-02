@@ -4,17 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
-)
 
-//go:embed catalog/builtin.json
-var catalogFS embed.FS
+	templatesdata "github.com/ijon6k/gopod/templates"
+)
 
 const builtinSeedKey = "templates_seeded_v2"
 
@@ -63,20 +61,32 @@ func (s *Store) SeedBuiltins(ctx context.Context) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("check template seed marker: %w", err)
 	}
-	data, err := catalogFS.ReadFile("catalog/builtin.json")
-	if err != nil {
-		return fmt.Errorf("read built-in catalog: %w", err)
-	}
+	return s.insertBuiltins(ctx, true)
+}
+
+// RestoreBuiltins explicitly re-inserts any missing built-in templates from templates/catalog.json
+// without modifying or deleting custom templates.
+func (s *Store) RestoreBuiltins(ctx context.Context) (int64, error) {
+	return s.insertBuiltinsCount(ctx, true)
+}
+
+func (s *Store) insertBuiltins(ctx context.Context, setMarker bool) error {
+	_, err := s.insertBuiltinsCount(ctx, setMarker)
+	return err
+}
+
+func (s *Store) insertBuiltinsCount(ctx context.Context, setMarker bool) (int64, error) {
 	var items []Template
-	if err := json.Unmarshal(data, &items); err != nil {
-		return fmt.Errorf("decode built-in catalog: %w", err)
+	if err := json.Unmarshal(templatesdata.BuiltinCatalogJSON, &items); err != nil {
+		return 0, fmt.Errorf("decode built-in catalog: %w", err)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var inserted int64
 	for i := range items {
 		t := items[i]
 		t.Source = "builtin"
@@ -85,15 +95,24 @@ func (s *Store) SeedBuiltins(ctx context.Context) error {
 		}
 		tagsJSON, _ := json.Marshal(t.Tags)
 		envJSON, _ := json.Marshal(t.Env)
-		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO templates ("+templateColumns+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-			t.ID, t.Name, t.Description, t.Category, t.Icon, t.IconURL, string(tagsJSON), t.Version, t.Source, t.Origin, t.Compose, string(envJSON), t.Notes, now, now); err != nil {
-			return fmt.Errorf("seed template %s: %w", t.ID, err)
+		res, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO templates ("+templateColumns+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+			t.ID, t.Name, t.Description, t.Category, t.Icon, t.IconURL, string(tagsJSON), t.Version, t.Source, t.Origin, t.Compose, string(envJSON), t.Notes, now, now)
+		if err != nil {
+			return 0, fmt.Errorf("seed template %s: %w", t.ID, err)
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			inserted += n
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", builtinSeedKey, "1", now); err != nil {
-		return fmt.Errorf("mark built-in catalog seeded: %w", err)
+	if setMarker {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at", builtinSeedKey, "1", now); err != nil {
+			return 0, fmt.Errorf("mark built-in catalog seeded: %w", err)
+		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return inserted, nil
 }
 
 // List returns templates matching the optional filters. Duplicate apps from
@@ -320,4 +339,58 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// DeleteBySource removes all templates matching the given source (e.g., "builtin").
+// Built-in seed marker remains set so cleared built-ins do not re-appear on restart.
+func (s *Store) DeleteBySource(ctx context.Context, source string) (int64, error) {
+	source = strings.ToLower(strings.TrimSpace(source))
+	if source == "" {
+		return 0, errors.New("source is required")
+	}
+	res, err := s.db.ExecContext(ctx, "DELETE FROM templates WHERE LOWER(source) = ?", source)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// OriginHasBuiltins reports whether any template with the given origin is built-in.
+func (s *Store) OriginHasBuiltins(ctx context.Context, origin string) (bool, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM templates WHERE origin = ? AND source = 'builtin'", strings.TrimSpace(origin)).Scan(&count)
+	return count > 0, err
+}
+
+// DeleteByOrigin removes all templates belonging to the given origin collection.
+func (s *Store) DeleteByOrigin(ctx context.Context, origin string) (int64, error) {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return 0, errors.New("origin is required")
+	}
+	res, err := s.db.ExecContext(ctx, "DELETE FROM templates WHERE origin = ?", origin)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// ListOrigins returns the distinct origin/collection names in stable alphabetical order.
+func (s *Store) ListOrigins(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT origin FROM templates WHERE TRIM(origin) != '' ORDER BY LOWER(origin)")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var origin string
+		if err := rows.Scan(&origin); err != nil {
+			return nil, err
+		}
+		out = append(out, origin)
+	}
+	return out, rows.Err()
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -16,9 +17,19 @@ import (
 )
 
 const (
-	maxImportBytes     = 1024 * 1024
+	maxImportBytes     = 4 * 1024 * 1024
 	maxImportTemplates = 100
 )
+
+// ImportResult reports parsed templates alongside skipped and truncated counts
+// for large or mixed third-party catalogs.
+type ImportResult struct {
+	Templates []Template
+	Skipped   int
+	Truncated int
+}
+
+var nonSlugChars = regexp.MustCompile(`[^a-z0-9]+`)
 
 var blockedImportCIDRs = mustParseCIDRs([]string{
 	"0.0.0.0/8",
@@ -46,6 +57,17 @@ func mustParseCIDRs(cidrs []string) []*net.IPNet {
 // {"templates": [...]}. Unknown fields are ignored and common aliases are
 // mapped onto the GOPOD template schema.
 func ParseImportedJSON(data []byte, defaultOrigin string) ([]Template, error) {
+	res, err := ParseImportedJSONWithStats(data, defaultOrigin)
+	if err != nil {
+		return nil, err
+	}
+	return res.Templates, nil
+}
+
+// ParseImportedJSONWithStats parses GOPOD and Portainer v2/v3 catalogs,
+// importing up to maxImportTemplates valid entries and reporting skipped or
+// truncated counts instead of rejecting an entire catalog.
+func ParseImportedJSONWithStats(data []byte, defaultOrigin string) (*ImportResult, error) {
 	trimmed := strings.TrimSpace(string(data))
 	if trimmed == "" {
 		return nil, errors.New("empty template JSON")
@@ -67,13 +89,17 @@ func ParseImportedJSON(data []byte, defaultOrigin string) ([]Template, error) {
 	default:
 		return nil, errors.New("template JSON must be an object or array")
 	}
-	if len(list) > maxImportTemplates {
-		return nil, fmt.Errorf("too many templates in import (%d, max %d)", len(list), maxImportTemplates)
+	res := &ImportResult{
+		Templates: make([]Template, 0, min(len(list), maxImportTemplates)),
 	}
-	out := make([]Template, 0, len(list))
 	for _, entry := range list {
+		if len(res.Templates) >= maxImportTemplates {
+			res.Truncated++
+			continue
+		}
 		obj, ok := entry.(map[string]any)
 		if !ok {
+			res.Skipped++
 			continue
 		}
 		t, err := parseImportedTemplate(obj, defaultOrigin)
@@ -81,23 +107,32 @@ func ParseImportedJSON(data []byte, defaultOrigin string) ([]Template, error) {
 			if len(list) == 1 {
 				return nil, err
 			}
+			res.Skipped++
 			continue
 		}
-		out = append(out, *t)
+		res.Templates = append(res.Templates, *t)
 	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("no importable templates found (%d entries skipped)", len(list))
+	if len(res.Templates) == 0 {
+		return nil, fmt.Errorf("no importable templates found (%d entries skipped)", res.Skipped)
 	}
-	return out, nil
+	return res, nil
 }
 
 func parseImportedTemplate(obj map[string]any, defaultOrigin string) (*Template, error) {
+	compose := firstString(obj, "compose", "composeYaml", "compose_yaml", "yaml")
+	if strings.TrimSpace(compose) == "" {
+		synthesized, ok := synthesizePortainerCompose(obj)
+		if !ok {
+			return nil, errors.New("imported template requires name/title and compose/composeYaml (or a Portainer type 1 container image)")
+		}
+		compose = synthesized
+	}
 	t := &Template{
 		Name:        firstString(obj, "name", "title"),
 		Description: firstString(obj, "description", "summary", "note"),
-		Compose:     firstString(obj, "compose", "composeYaml", "compose_yaml", "yaml"),
+		Compose:     compose,
 		Icon:        firstString(obj, "icon", "iconName"),
-		IconURL:     firstString(obj, "iconUrl", "icon_url", "logo", "logoUrl", "image"),
+		IconURL:     firstString(obj, "iconUrl", "icon_url", "logo", "logoUrl"),
 		Origin:      firstString(obj, "origin", "collection", "sourceName"),
 		Version:     firstString(obj, "version"),
 		Notes:       firstString(obj, "notes", "note"),
@@ -170,6 +205,139 @@ func parseImportedTemplate(obj map[string]any, defaultOrigin string) (*Template,
 		}
 	}
 	return t, nil
+}
+
+func synthesizePortainerCompose(obj map[string]any) (string, bool) {
+	image := firstString(obj, "image")
+	if image == "" {
+		return "", false
+	}
+	// Portainer v2/v3: type 1 is a standalone container. Types 2/3 are stacks
+	// referencing external repositories unless inline compose is present.
+	if rawType, ok := obj["type"]; ok {
+		if num, isNum := rawType.(float64); isNum && int(num) != 1 {
+			return "", false
+		}
+	}
+	if strings.ContainsAny(image, "\r\n\x00") {
+		return "", false
+	}
+	name := firstString(obj, "name", "title")
+	svcName := strings.Trim(nonSlugChars.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if svcName == "" {
+		svcName = "app"
+	}
+	restart := firstString(obj, "restart_policy")
+	if restart == "" {
+		restart = "unless-stopped"
+	}
+	var b strings.Builder
+	b.WriteString("services:\n")
+	fmt.Fprintf(&b, "  %s:\n", svcName)
+	fmt.Fprintf(&b, "    image: %s\n", yamlQuote(image))
+	fmt.Fprintf(&b, "    restart: %s\n", yamlQuote(restart))
+
+	if cmd := firstString(obj, "command"); cmd != "" && !strings.ContainsAny(cmd, "\r\n\x00") {
+		fmt.Fprintf(&b, "    command: %s\n", yamlQuote(cmd))
+	}
+
+	if ports, ok := obj["ports"].([]any); ok {
+		var mapped []string
+		for _, p := range ports {
+			s, ok := p.(string)
+			if !ok {
+				continue
+			}
+			s = strings.TrimSpace(s)
+			if s == "" || strings.ContainsAny(s, "\r\n\x00") {
+				continue
+			}
+			// Portainer sometimes provides bare container ports like "80/tcp".
+			if !strings.Contains(s, ":") {
+				s = strings.TrimSuffix(strings.TrimSuffix(s, "/tcp"), "/udp")
+				mapped = append(mapped, fmt.Sprintf("%s:%s", s, s))
+			} else {
+				mapped = append(mapped, s)
+			}
+		}
+		if len(mapped) > 0 {
+			b.WriteString("    ports:\n")
+			for _, m := range mapped {
+				fmt.Fprintf(&b, "      - %s\n", yamlQuote(m))
+			}
+		}
+	}
+
+	if rawEnv, ok := obj["env"].([]any); ok {
+		var envLines []string
+		for _, entry := range rawEnv {
+			ev, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			key := firstString(ev, "key", "name", "variable")
+			if key == "" || strings.ContainsAny(key, "\r\n\x00= ") {
+				continue
+			}
+			def := firstString(ev, "default", "defaultValue", "value")
+			if def != "" && !strings.ContainsAny(def, "\r\n\x00") {
+				envLines = append(envLines, fmt.Sprintf("%s: %s", key, yamlQuote(fmt.Sprintf("${%s:-%s}", key, def))))
+			} else {
+				envLines = append(envLines, fmt.Sprintf("%s: %s", key, yamlQuote(fmt.Sprintf("${%s:-}", key))))
+			}
+		}
+		if len(envLines) > 0 {
+			b.WriteString("    environment:\n")
+			for _, line := range envLines {
+				fmt.Fprintf(&b, "      %s\n", line)
+			}
+		}
+	}
+
+	var namedVolumes []string
+	var volMounts []string
+	if vols, ok := obj["volumes"].([]any); ok {
+		for i, entry := range vols {
+			vm, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			container := firstString(vm, "container")
+			if container == "" || strings.ContainsAny(container, "\r\n\x00") {
+				continue
+			}
+			bind := firstString(vm, "bind")
+			if bind != "" && !strings.ContainsAny(bind, "\r\n\x00") {
+				volMounts = append(volMounts, fmt.Sprintf("%s:%s", bind, container))
+			} else {
+				vName := fmt.Sprintf("%s-data-%d", svcName, i+1)
+				if i == 0 {
+					vName = fmt.Sprintf("%s-data", svcName)
+				}
+				namedVolumes = append(namedVolumes, vName)
+				volMounts = append(volMounts, fmt.Sprintf("%s:%s", vName, container))
+			}
+		}
+	}
+	if len(volMounts) > 0 {
+		b.WriteString("    volumes:\n")
+		for _, m := range volMounts {
+			fmt.Fprintf(&b, "      - %s\n", yamlQuote(m))
+		}
+	}
+	if len(namedVolumes) > 0 {
+		b.WriteString("\nvolumes:\n")
+		for _, vName := range namedVolumes {
+			fmt.Fprintf(&b, "  %s:\n", vName)
+		}
+	}
+	return b.String(), true
+}
+
+func yamlQuote(s string) string {
+	escaped := strings.ReplaceAll(s, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
+	return `"` + escaped + `"`
 }
 
 func firstString(obj map[string]any, keys ...string) string {
@@ -245,8 +413,18 @@ func containsAny(hay string, words ...string) bool {
 // URL. Loopback, private, link-local, and multicast destinations are blocked
 // at dial time to prevent SSRF, including DNS rebinding.
 func FetchImportedURL(ctx context.Context, rawURL string) ([]Template, string, error) {
+	res, origin, err := FetchImportedURLWithStats(ctx, rawURL)
+	if err != nil {
+		return nil, "", err
+	}
+	return res.Templates, origin, nil
+}
+
+// FetchImportedURLWithStats downloads and parses a catalog URL returning
+// skipped and truncated entry counts alongside imported templates.
+func FetchImportedURLWithStats(ctx context.Context, rawURL string) (*ImportResult, string, error) {
 	client := &http.Client{
-		Timeout: 10 * time.Second,
+		Timeout: 15 * time.Second,
 		Transport: &http.Transport{
 			Proxy: nil,
 			DialContext: (&net.Dialer{
@@ -274,7 +452,7 @@ func FetchImportedURL(ctx context.Context, rawURL string) ([]Template, string, e
 	return fetchImportedURLWithClient(ctx, rawURL, client)
 }
 
-func fetchImportedURLWithClient(ctx context.Context, rawURL string, client *http.Client) ([]Template, string, error) {
+func fetchImportedURLWithClient(ctx context.Context, rawURL string, client *http.Client) (*ImportResult, string, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return nil, "", errors.New("invalid URL")
@@ -301,14 +479,14 @@ func fetchImportedURLWithClient(ctx context.Context, rawURL string, client *http
 		return nil, "", errors.New("failed to read template response")
 	}
 	if len(data) > maxImportBytes {
-		return nil, "", errors.New("template response is too large (max 1 MB)")
+		return nil, "", errors.New("template response is too large (max 4 MB)")
 	}
 	origin := u.Hostname()
-	items, err := ParseImportedJSON(data, origin)
+	res, err := ParseImportedJSONWithStats(data, origin)
 	if err != nil {
 		return nil, "", err
 	}
-	return items, origin, nil
+	return res, origin, nil
 }
 
 func validateImportURL(u *url.URL) error {

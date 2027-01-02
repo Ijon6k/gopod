@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { CaretLeft, CaretRight } from 'phosphor-svelte';
-	import Select from './Select.svelte';
+	import { Pagination } from 'kumo-svelte';
 
 	interface Props {
 		page?: number;
@@ -26,95 +25,57 @@
 		class: className = ''
 	}: Props = $props();
 
-	let totalPages = $derived(Math.max(1, Math.ceil(totalCount / (pageSize || 10))));
-
 	let resolvedOptions = $derived(
 		Array.from(new Set([pageSize, ...pageSizeOptions]))
 			.filter((s) => typeof s === 'number' && s > 0)
 			.sort((a, b) => a - b)
-			.map((size) => ({ label: String(size), value: size }))
 	);
 
-	let startItem = $derived(totalCount === 0 ? 0 : (page - 1) * pageSize + 1);
-	let endItem = $derived(Math.min(page * pageSize, totalCount));
-
-	function goToPage(newPage: number) {
-		const target = Math.max(1, Math.min(totalPages, newPage));
-		if (target !== page) {
-			page = target;
-			onPageChange?.(target);
+	function handlePageChange(nextPage: number) {
+		if (nextPage !== page) {
+			page = nextPage;
+			onPageChange?.(nextPage);
 		}
 	}
 
-	function handleSizeChange(val: unknown) {
-		if (typeof val === 'number') {
-			pageSize = val;
-			page = 1;
-			onPageSizeChange?.(val);
-			onPageChange?.(1);
-		}
+	function handleSizeChange(nextSize: number) {
+		pageSize = nextSize;
+		page = 1;
+		onPageSizeChange?.(nextSize);
+		onPageChange?.(1);
 	}
 </script>
 
-<!-- Table Footer with Full Pagination (Kumo Parity) -->
 <div
-	class="flex flex-col items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--bg-table-header)] px-4 py-3 text-xs text-[var(--text-secondary)] sm:flex-row {className}"
+	class="border-t border-[var(--border)] bg-[var(--bg-table-header)] px-4 py-2.5 text-[13px] text-[var(--text-secondary)] {className}"
 >
-	<!-- Left: Entry Counts -->
-	<div class="flex items-center gap-2">
-		{#if totalCount > 0}
-			<span>
-				Showing <strong>{startItem}</strong>–<strong>{endItem}</strong> of
-				<strong>{totalCount}</strong>
-				{itemName}
-			</span>
-		{:else}
-			<span>No {itemName} to display</span>
-		{/if}
-	</div>
-
-	<!-- Right: Page Controls & Size Selector -->
-	<div class="flex items-center gap-4">
-		{#if showRowsPerPage}
-			<!-- Rows per page selector -->
-			<div class="flex items-center gap-2">
-				<span class="text-[var(--text-tertiary)]">Rows:</span>
-				<div class="w-20">
-					<Select
+	{#if totalCount === 0}
+		<div class="text-[13px] text-[var(--text-tertiary)]">No {itemName} to display</div>
+	{:else}
+		<Pagination
+			{page}
+			setPage={handlePageChange}
+			perPage={pageSize}
+			{totalCount}
+			class="flex-wrap items-center justify-between gap-2 sm:flex-nowrap"
+		>
+			<div class="flex flex-wrap items-center gap-2">
+				<Pagination.Info
+					text={({ pageShowingRange, totalCount: total }) =>
+						`Showing ${pageShowingRange} of ${total ?? 0} ${itemName}`}
+					class="text-[13px] text-[var(--text-secondary)] tabular-nums"
+				/>
+				{#if showRowsPerPage}
+					<Pagination.Separator class="hidden h-5 border-l border-[var(--border)] sm:block" />
+					<Pagination.PageSize
 						value={pageSize}
-						onValueChange={handleSizeChange}
 						options={resolvedOptions}
-						size="sm"
+						label="Per page:"
+						onChange={handleSizeChange}
 					/>
-				</div>
+				{/if}
 			</div>
-		{/if}
-
-		<!-- Page Navigation Buttons -->
-		<div class="flex items-center gap-1.5">
-			<button
-				type="button"
-				disabled={page <= 1}
-				onclick={() => goToPage(page - 1)}
-				class="flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
-				aria-label="Previous page"
-			>
-				<CaretLeft size={13} />
-			</button>
-
-			<span class="px-2 text-xs font-medium text-[var(--text-primary)] tabular-nums">
-				{page} / {totalPages}
-			</span>
-
-			<button
-				type="button"
-				disabled={page >= totalPages}
-				onclick={() => goToPage(page + 1)}
-				class="flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-panel)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
-				aria-label="Next page"
-			>
-				<CaretRight size={13} />
-			</button>
-		</div>
-	</div>
+			<Pagination.Controls controls="full" class="grow-0" />
+		</Pagination>
+	{/if}
 </div>

@@ -13,6 +13,7 @@ type User struct {
 	Name         string          `json:"name"`
 	Role         string          `json:"role"`
 	Permissions  UserPermissions `json:"permissions"`
+	TOTPEnabled  bool            `json:"totpEnabled"`
 	CreatedAt    time.Time       `json:"createdAt"`
 }
 
@@ -49,6 +50,7 @@ type AdminUserSummary struct {
 	Permissions   UserPermissions `json:"permissions"`
 	ProjectIDs    []string        `json:"projectIds"`
 	ProjectScopes []ProjectScope  `json:"projectScopes"`
+	TOTPEnabled   bool            `json:"totpEnabled"`
 	CreatedAt     time.Time       `json:"createdAt"`
 }
 
@@ -114,8 +116,18 @@ type SetupRequest struct {
 	Name     string `json:"name"`
 }
 
-// AuthResponse returns sanitized user details.
+// AuthResponse returns sanitized user details, or an MFA challenge token when 2FA is enabled.
 type AuthResponse struct {
-	Token string `json:"token,omitempty"`
-	User  User   `json:"user"`
+	Token       string `json:"token,omitempty"`
+	User        *User  `json:"user,omitempty"`
+	MFARequired bool   `json:"mfaRequired,omitempty"`
+	MFAToken    string `json:"mfaToken,omitempty"`
+}
+
+// MFASetupResponse returns a newly generated TOTP secret and otpauth URI before activation.
+type MFASetupResponse struct {
+	Secret  string `json:"secret"`
+	URI     string `json:"uri"`
+	Account string `json:"account"`
+	Issuer  string `json:"issuer"`
 }

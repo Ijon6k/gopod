@@ -36,7 +36,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/auth/status", h.handleStatus)
 	mux.HandleFunc("POST /api/auth/setup", h.handleSetup)
 	mux.HandleFunc("POST /api/auth/login", h.handleLogin)
+	mux.HandleFunc("POST /api/auth/login/mfa", h.handleLoginMFA)
 	mux.HandleFunc("POST /api/auth/logout", h.handleLogout)
+	mux.HandleFunc("POST /api/auth/mfa/setup", h.handleMFASetup)
+	mux.HandleFunc("POST /api/auth/mfa/verify", h.handleMFAVerify)
+	mux.HandleFunc("POST /api/auth/mfa/disable", h.handleMFADisable)
 	mux.HandleFunc("GET /api/auth/me", h.handleMe)
 	mux.HandleFunc("GET /api/auth/whoami", h.handleWhoAmI)
 	mux.HandleFunc("GET /api/auth/tool-counts", h.handleToolCounts)
@@ -115,7 +119,7 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setSessionCookie(w, r, token, 30*86400)
-	httputil.WriteJSON(w, http.StatusCreated, AuthResponse{User: *user})
+	httputil.WriteJSON(w, http.StatusCreated, AuthResponse{User: user})
 }
 
 func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +157,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, token, err := h.service.LoginWithMeta(r.Context(), email, password, ClientIP(r), r.UserAgent())
+	user, token, mfaToken, err := h.service.LoginStepWithMeta(r.Context(), email, password, ClientIP(r), r.UserAgent())
 	if err != nil {
 		if h.limiter != nil {
 			h.limiter.RecordFailureWithAccount(r, email)
@@ -166,8 +170,106 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		h.limiter.ResetWithAccount(r, email)
 	}
 
+	if mfaToken != "" {
+		httputil.WriteJSON(w, http.StatusOK, AuthResponse{
+			MFARequired: true,
+			MFAToken:    mfaToken,
+		})
+		return
+	}
+
 	setSessionCookie(w, r, token, 30*86400)
-	httputil.WriteJSON(w, http.StatusOK, AuthResponse{User: *user})
+	httputil.WriteJSON(w, http.StatusOK, AuthResponse{User: user})
+}
+
+func (h *Handler) handleLoginMFA(w http.ResponseWriter, r *http.Request) {
+	if h.limiter != nil && !h.limiter.IsAllowed(r) {
+		httputil.WriteError(w, http.StatusTooManyRequests, "Too many failed attempts. Please wait a minute before retrying.")
+		return
+	}
+	var req struct {
+		MFAToken string `json:"mfaToken"`
+		Code     string `json:"code"`
+	}
+	if err := httputil.DecodeJSONBody(w, r, &req, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	user, token, usedRecovery, err := h.service.VerifyMFALogin(r.Context(), req.MFAToken, req.Code)
+	if err != nil {
+		if h.limiter != nil {
+			h.limiter.RecordFailureWithAccount(r, "mfa")
+		}
+		httputil.WriteError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if h.limiter != nil {
+		h.limiter.ResetWithAccount(r, "mfa")
+	}
+	setSessionCookie(w, r, token, 30*86400)
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{
+		"user":         user,
+		"usedRecovery": usedRecovery,
+	})
+}
+
+func (h *Handler) handleMFASetup(w http.ResponseWriter, r *http.Request) {
+	session, user, err := h.service.GetSessionUser(r)
+	if err != nil || session == nil || user == nil {
+		httputil.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	resp, err := h.service.SetupMFA(r.Context(), user.ID)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (h *Handler) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
+	session, user, err := h.service.GetSessionUser(r)
+	if err != nil || session == nil || user == nil {
+		httputil.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := httputil.DecodeJSONBody(w, r, &req, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	codes, err := h.service.VerifyAndEnableMFA(r.Context(), user.ID, req.Code, ClientIP(r))
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{
+		"enabled":       true,
+		"recoveryCodes": codes,
+	})
+}
+
+func (h *Handler) handleMFADisable(w http.ResponseWriter, r *http.Request) {
+	session, user, err := h.service.GetSessionUser(r)
+	if err != nil || session == nil || user == nil {
+		httputil.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	if err := httputil.DecodeJSONBody(w, r, &req, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	if err := h.service.DisableMFA(r.Context(), user.ID, req.Password, req.Code, ClientIP(r)); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"enabled": false})
 }
 
 func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {

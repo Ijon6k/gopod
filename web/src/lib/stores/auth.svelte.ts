@@ -69,10 +69,13 @@ class AuthStore {
 		this.error = null;
 		try {
 			const res = await authApi.setup(payload);
-			this.user = res.user;
-			this.isAuthenticated = true;
-			this.isInitialized = true;
-			return res.user;
+			if (res.user) {
+				this.user = res.user;
+				this.isAuthenticated = true;
+				this.isInitialized = true;
+				return res.user;
+			}
+			throw new Error('Unexpected setup response');
 		} catch (err: any) {
 			this.error = err.message || 'Failed to complete initial administrator setup';
 			throw err;
@@ -81,16 +84,46 @@ class AuthStore {
 		}
 	}
 
-	async login(payload: LoginPayload): Promise<User> {
+	async login(
+		payload: LoginPayload
+	): Promise<{ mfaRequired: boolean; mfaToken?: string; user?: User }> {
 		this.isLoading = true;
 		this.error = null;
 		try {
 			const res = await authApi.login(payload);
-			this.user = res.user;
-			this.isAuthenticated = true;
-			return res.user;
+			if (res.mfaRequired && res.mfaToken) {
+				return { mfaRequired: true, mfaToken: res.mfaToken };
+			}
+			if (res.user) {
+				this.user = res.user;
+				this.isAuthenticated = true;
+				return { mfaRequired: false, user: res.user };
+			}
+			throw new Error('Invalid login response');
 		} catch (err: any) {
 			this.error = err.message || 'Invalid email or password';
+			throw err;
+		} finally {
+			this.isLoading = false;
+		}
+	}
+
+	async verifyLoginMfa(
+		mfaToken: string,
+		code: string
+	): Promise<{ user: User; usedRecovery?: boolean }> {
+		this.isLoading = true;
+		this.error = null;
+		try {
+			const res = await authApi.verifyLoginMfa(mfaToken, code);
+			if (!res.user) {
+				throw new Error('Invalid two-factor response');
+			}
+			this.user = res.user;
+			this.isAuthenticated = true;
+			return { user: res.user, usedRecovery: res.usedRecovery };
+		} catch (err: any) {
+			this.error = err.message || 'Invalid verification code';
 			throw err;
 		} finally {
 			this.isLoading = false;

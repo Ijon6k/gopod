@@ -260,6 +260,31 @@ func runNotifications(e *env, args []string) error {
 	}
 }
 
+const usageMFA = `Usage: gopod mfa <status|reset> [userId]
+
+  status [userId]   Show whether TOTP MFA is enabled (defaults to current user)
+  reset <userId>    Administrator recovery: disable TOTP MFA for a user
+`
+
+func runMFA(e *env, args []string) error {
+	verb, rest := sub(args)
+	switch verb {
+	case "status", "":
+		payload := map[string]any{"action": "status"}
+		if len(rest) > 0 {
+			payload["userId"] = rest[0]
+		}
+		return e.action("auth_mfa_manage", payload)
+	case "reset", "disable":
+		if err := requireArgs(rest, 1, "gopod mfa reset <userId>"); err != nil {
+			return err
+		}
+		return e.action("auth_mfa_manage", map[string]any{"action": "admin_disable", "userId": rest[0]})
+	default:
+		return fmt.Errorf("unknown mfa subcommand %q", verb)
+	}
+}
+
 const usageRepo = `Usage: gopod repo <apps|repos|branches|compose|tree|file> [args] [flags]
 
   apps                                   List configured GitHub Apps

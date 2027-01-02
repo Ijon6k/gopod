@@ -3,12 +3,28 @@
 	import { api } from '$lib/api';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import type { KeyStatusResponse } from '$lib/api/system/types';
-	import type { SessionSummary } from '$lib/api/auth/types';
+	import type { MFASetupResponse, SessionSummary } from '$lib/api/auth/types';
 	import ActiveSessionsTab from '$lib/components/features/access/ActiveSessionsTab.svelte';
-	import { Badge, Button, CopyButton, LayerCard, PasswordInput } from '$lib/components/ui';
+	import {
+		Badge,
+		Button,
+		CopyButton,
+		Input,
+		LayerCard,
+		Modal,
+		PasswordInput
+	} from '$lib/components/ui';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
-	import { ArrowRight, CircleNotch, Key, LockKey, ShieldCheck, Warning } from 'phosphor-svelte';
+	import {
+		ArrowRight,
+		CircleNotch,
+		DownloadSimple,
+		Key,
+		LockKey,
+		ShieldCheck,
+		Warning
+	} from 'phosphor-svelte';
 
 	const toast = useKumoToastManager();
 
@@ -22,6 +38,105 @@
 	let confirmPassword = $state('');
 	let isChangingPassword = $state(false);
 	let passwordError = $state('');
+
+	// MFA / TOTP state
+	let mfaSetupOpen = $state(false);
+	let mfaSetup = $state<MFASetupResponse | null>(null);
+	let mfaVerifyCode = $state('');
+	let mfaRecoveryCodes = $state<string[]>([]);
+	let mfaBusy = $state(false);
+	let mfaDisableOpen = $state(false);
+	let mfaDisablePassword = $state('');
+	let mfaDisableCode = $state('');
+
+	const mfaEnabled = $derived(Boolean(authStore.user?.totpEnabled));
+
+	async function startMfaSetup() {
+		mfaBusy = true;
+		mfaRecoveryCodes = [];
+		mfaVerifyCode = '';
+		try {
+			mfaSetup = await api.auth.setupMfa();
+			mfaSetupOpen = true;
+		} catch (err: unknown) {
+			toast.add(
+				errorToastOptions(
+					'Failed to start 2FA setup',
+					err instanceof Error ? err.message : undefined
+				)
+			);
+		} finally {
+			mfaBusy = false;
+		}
+	}
+
+	async function confirmMfaSetup() {
+		if (!mfaVerifyCode.trim()) return;
+		mfaBusy = true;
+		try {
+			const res = await api.auth.verifyMfa(mfaVerifyCode.trim());
+			mfaRecoveryCodes = res.recoveryCodes || [];
+			if (authStore.user) {
+				authStore.user = { ...authStore.user, totpEnabled: true };
+			}
+			toast.add({
+				title: 'Two-factor authentication enabled',
+				description: 'Save your recovery codes in a secure offline location.',
+				variant: 'success'
+			});
+		} catch (err: unknown) {
+			toast.add(
+				errorToastOptions(
+					'Verification failed',
+					err instanceof Error ? err.message : 'Invalid 6-digit code'
+				)
+			);
+		} finally {
+			mfaBusy = false;
+		}
+	}
+
+	function downloadRecoveryCodes() {
+		if (mfaRecoveryCodes.length === 0) return;
+		const content = [
+			'GoPod Two-Factor Recovery Codes',
+			'Keep these single-use codes in a safe place.',
+			'',
+			...mfaRecoveryCodes
+		].join('\n');
+		const blob = new Blob([content], { type: 'text/plain' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = 'gopod-mfa-recovery-codes.txt';
+		a.click();
+		URL.revokeObjectURL(url);
+	}
+
+	async function confirmMfaDisable() {
+		if (!mfaDisablePassword || !mfaDisableCode.trim()) return;
+		mfaBusy = true;
+		try {
+			await api.auth.disableMfa(mfaDisablePassword, mfaDisableCode.trim());
+			if (authStore.user) {
+				authStore.user = { ...authStore.user, totpEnabled: false };
+			}
+			mfaDisableOpen = false;
+			mfaDisablePassword = '';
+			mfaDisableCode = '';
+			toast.add({
+				title: 'Two-factor authentication disabled',
+				description: 'Account reverted to password-only sign-in.',
+				variant: 'default'
+			});
+		} catch (err: unknown) {
+			toast.add(
+				errorToastOptions('Failed to disable 2FA', err instanceof Error ? err.message : undefined)
+			);
+		} finally {
+			mfaBusy = false;
+		}
+	}
 
 	const currentSession = $derived(sessions.find((s) => s.isCurrent) ?? null);
 
@@ -126,9 +241,15 @@
 		<LayerCard class="flex flex-col gap-1.5 p-4">
 			<span class="text-[11px] font-medium text-[var(--text-tertiary)]">Two-factor auth</span>
 			<div class="flex items-center gap-2">
-				<Badge variant="neutral">Not enabled</Badge>
+				{#if mfaEnabled}
+					<Badge variant="success">Enabled</Badge>
+				{:else}
+					<Badge variant="neutral">Not enabled</Badge>
+				{/if}
 			</div>
-			<span class="truncate text-[11px] text-[var(--text-tertiary)]">TOTP 2FA coming soon</span>
+			<span class="truncate text-[11px] text-[var(--text-tertiary)]">
+				{mfaEnabled ? 'TOTP authenticator active' : 'Recommended for admins'}
+			</span>
 		</LayerCard>
 
 		<LayerCard class="flex flex-col gap-1.5 p-4">
@@ -304,6 +425,165 @@
 		{/if}
 	</div>
 
+	<!-- Two-Factor Authentication Card -->
+	<LayerCard class="flex flex-wrap items-center justify-between gap-4 p-5">
+		<div class="flex min-w-0 flex-1 flex-col gap-1">
+			<div class="flex items-center gap-2">
+				<ShieldCheck size={16} class="text-[var(--accent)]" />
+				<h3 class="m-0 text-[13px] font-semibold text-[var(--text-primary)]">
+					Two-factor authentication (TOTP)
+				</h3>
+				<Badge variant={mfaEnabled ? 'success' : 'neutral'}>
+					{mfaEnabled ? 'Active' : 'Optional'}
+				</Badge>
+			</div>
+			<p class="m-0 text-xs text-[var(--text-secondary)]">
+				Protect your account with a 6-digit RFC 6238 authenticator app (Bitwarden, 1Password, Google
+				Authenticator) and 8 single-use recovery codes.
+			</p>
+		</div>
+		{#if mfaEnabled}
+			<Button variant="secondary" size="sm" onclick={() => (mfaDisableOpen = true)}>
+				Disable 2FA
+			</Button>
+		{:else}
+			<Button variant="primary" size="sm" disabled={mfaBusy} onclick={startMfaSetup}>
+				{mfaBusy ? 'Preparing…' : 'Enable 2FA'}
+			</Button>
+		{/if}
+	</LayerCard>
+
 	<!-- Tier 3: Full-Width Active Login Sessions Table -->
 	<ActiveSessionsTab scope="self" onSessionsLoaded={(list) => (sessions = list)} />
 </div>
+
+<Modal
+	open={mfaSetupOpen}
+	title={mfaRecoveryCodes.length > 0
+		? 'Save your recovery codes'
+		: 'Set up two-factor authentication'}
+	onclose={() => {
+		mfaSetupOpen = false;
+		mfaSetup = null;
+		mfaRecoveryCodes = [];
+		mfaVerifyCode = '';
+	}}
+>
+	{#if mfaRecoveryCodes.length > 0}
+		<div class="flex flex-col gap-4">
+			<p class="m-0 text-xs text-[var(--text-secondary)]">
+				These single-use codes are shown <strong>only once</strong>. Store them safely in case you
+				lose access to your authenticator app.
+			</p>
+			<div
+				class="grid grid-cols-2 gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 font-mono text-xs text-[var(--text-primary)]"
+			>
+				{#each mfaRecoveryCodes as code (code)}
+					<span class="rounded bg-[var(--bg-panel)] px-2 py-1 text-center">{code}</span>
+				{/each}
+			</div>
+			<div class="flex flex-wrap justify-end gap-2">
+				<Button variant="secondary" size="sm" onclick={downloadRecoveryCodes}>
+					<DownloadSimple size={14} /> Download .txt
+				</Button>
+				<CopyButton text={mfaRecoveryCodes.join('\n')} />
+				<Button
+					variant="primary"
+					size="sm"
+					onclick={() => {
+						mfaSetupOpen = false;
+						mfaSetup = null;
+						mfaRecoveryCodes = [];
+					}}
+				>
+					Done
+				</Button>
+			</div>
+		</div>
+	{:else if mfaSetup}
+		<div class="flex flex-col gap-4">
+			<p class="m-0 text-xs text-[var(--text-secondary)]">
+				Add this account to your authenticator app using the secret key or otpauth URI below (never
+				transmitted to external services), then enter the generated 6-digit code.
+			</p>
+			<div class="flex flex-col gap-1.5">
+				<span class="text-[11px] font-medium text-[var(--text-tertiary)]">Manual secret key</span>
+				<div
+					class="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
+				>
+					<span class="truncate">{mfaSetup.secret}</span>
+					<CopyButton text={mfaSetup.secret} />
+				</div>
+			</div>
+			<div class="flex flex-col gap-1.5">
+				<span class="text-[11px] font-medium text-[var(--text-tertiary)]">otpauth URI</span>
+				<div
+					class="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]"
+				>
+					<span class="truncate">{mfaSetup.uri}</span>
+					<CopyButton text={mfaSetup.uri} />
+				</div>
+			</div>
+			<Input
+				id="mfa-verify-code"
+				label="6-digit verification code"
+				bind:value={mfaVerifyCode}
+				placeholder="123456"
+				autocomplete="one-time-code"
+				class="font-mono text-xs tracking-wider"
+			/>
+			<div class="flex justify-end gap-2">
+				<Button variant="secondary" size="sm" onclick={() => (mfaSetupOpen = false)}>Cancel</Button>
+				<Button
+					variant="primary"
+					size="sm"
+					disabled={mfaBusy || mfaVerifyCode.trim().length < 6}
+					onclick={confirmMfaSetup}
+				>
+					{mfaBusy ? 'Verifying…' : 'Verify & enable'}
+				</Button>
+			</div>
+		</div>
+	{/if}
+</Modal>
+
+<Modal
+	open={mfaDisableOpen}
+	title="Disable two-factor authentication"
+	onclose={() => {
+		mfaDisableOpen = false;
+		mfaDisablePassword = '';
+		mfaDisableCode = '';
+	}}
+>
+	<div class="flex flex-col gap-4">
+		<p class="m-0 text-xs text-[var(--text-secondary)]">
+			Confirm your current password and a valid authenticator or recovery code to disable 2FA.
+		</p>
+		<PasswordInput
+			id="mfa-disable-password"
+			label="Current password"
+			bind:value={mfaDisablePassword}
+			autocomplete="current-password"
+			class="font-mono text-xs"
+		/>
+		<Input
+			id="mfa-disable-code"
+			label="Verification or recovery code"
+			bind:value={mfaDisableCode}
+			placeholder="123456 or XXXX-XXXX"
+			class="font-mono text-xs"
+		/>
+		<div class="flex justify-end gap-2">
+			<Button variant="secondary" size="sm" onclick={() => (mfaDisableOpen = false)}>Cancel</Button>
+			<Button
+				variant="destructive"
+				size="sm"
+				disabled={mfaBusy || !mfaDisablePassword || !mfaDisableCode.trim()}
+				onclick={confirmMfaDisable}
+			>
+				{mfaBusy ? 'Disabling…' : 'Disable 2FA'}
+			</Button>
+		</div>
+	</div>
+</Modal>

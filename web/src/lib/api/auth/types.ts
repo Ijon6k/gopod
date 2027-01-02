@@ -27,6 +27,7 @@ export interface User {
 	name: string;
 	role: string;
 	permissions?: UserPermissions;
+	totpEnabled?: boolean;
 	createdAt: string;
 }
 
@@ -52,8 +53,18 @@ export interface AuthStatus {
 }
 
 export interface AuthResponse {
-	user: User;
+	user?: User;
 	token?: string;
+	mfaRequired?: boolean;
+	mfaToken?: string;
+	usedRecovery?: boolean;
+}
+
+export interface MFASetupResponse {
+	secret: string;
+	uri: string;
+	account: string;
+	issuer: string;
 }
 
 export interface SetupPayload {

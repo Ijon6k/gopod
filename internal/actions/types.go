@@ -18,6 +18,7 @@ import (
 	"github.com/ijon6k/gopod/internal/notifications"
 	"github.com/ijon6k/gopod/internal/projects"
 	"github.com/ijon6k/gopod/internal/runtime"
+	"github.com/ijon6k/gopod/internal/schedules"
 	"github.com/ijon6k/gopod/internal/services"
 	"github.com/ijon6k/gopod/internal/storage"
 	"github.com/ijon6k/gopod/internal/templates"
@@ -162,6 +163,7 @@ type Action struct {
 type Deps struct {
 	Projects         *projects.Service
 	Services         *services.WorkloadService
+	Schedules        *schedules.Service
 	Ingress          *ingress.Service
 	Runtime          *runtime.Service
 	Storage          *storage.Service
@@ -201,6 +203,9 @@ func NewRegistry(deps Deps) *Registry {
 		r.register(a)
 	}
 	for _, a := range buildBatchActions(deps) {
+		r.register(a)
+	}
+	for _, a := range buildScheduleActions(deps) {
 		r.register(a)
 	}
 	return r

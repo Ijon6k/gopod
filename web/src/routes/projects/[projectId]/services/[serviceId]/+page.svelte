@@ -17,6 +17,7 @@
 	import TerminalTab from '$lib/components/features/services/detail/tabs/TerminalTab.svelte';
 	import AdvancedTab from '$lib/components/features/services/detail/tabs/AdvancedTab.svelte';
 	import BackupsTab from '$lib/components/features/services/detail/tabs/BackupsTab.svelte';
+	import SchedulesTab from '$lib/components/features/services/detail/tabs/SchedulesTab.svelte';
 	import { SpinnerGap } from 'phosphor-svelte';
 	import { createPoller } from '$lib/utils/poller';
 
@@ -239,6 +240,7 @@
 		{ id: 'monitoring', label: 'Monitoring' },
 		{ id: 'logs', label: 'Logs' },
 		{ id: 'backups', label: 'Backups' },
+		{ id: 'schedules', label: 'Schedules' },
 		{ id: 'advanced', label: 'Advanced' }
 	];
 
@@ -324,6 +326,8 @@
 				<LogsTab {service} initialSource={preferredLogSource} />
 			{:else if activeTab === 'backups'}
 				<BackupsTab {service} />
+			{:else if activeTab === 'schedules'}
+				<SchedulesTab {service} />
 			{:else if activeTab === 'terminal'}
 				<TerminalTab {service} />
 			{:else if activeTab === 'advanced'}

@@ -421,4 +421,10 @@ func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
 	if code != cli.ExitOK || action != "git_providers_browse" || payload["action"] != "repos" || payload["credentialId"] != "git-1" || payload["query"] != "api" {
 		t.Fatalf("git-providers repos code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"services", "schedules", "create", "svc-1", "--name", "nightly", "--cron", "0 3 * * *", "--", "echo", "ok"}, &payload, &action)
+	if code != cli.ExitOK || action != "services_schedules" || payload["action"] != "create" || payload["serviceId"] != "svc-1" || payload["name"] != "nightly" || payload["cron"] != "0 3 * * *" {
+		t.Fatalf("services schedules create code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
 }

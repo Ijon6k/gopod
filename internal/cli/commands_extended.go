@@ -303,7 +303,11 @@ const usageTemplates = `Usage: gopod templates <subcommand> [args] [flags]
 
   list [--category c] [--source builtin|custom] [--q query]
   get <templateId>
+  deploy <templateId> --project <projectId> [--name n] [--env KEY=VALUE ...] [--no-deploy]
   delete <templateId>
+  delete-origin <origin>
+  clear-builtins
+  restore-builtins
   save --file template.json              Create a custom template from JSON
   update <templateId> --file template.json
   import-url <url> [--origin label]      Import templates from a JSON URL
@@ -312,7 +316,8 @@ const usageTemplates = `Usage: gopod templates <subcommand> [args] [flags]
 `
 
 func runTemplates(e *env, args []string) error {
-	var category, source, query, file, composeFile, origin string
+	var category, source, query, file, composeFile, origin, project, name string
+	var noDeploy bool
 	var envs stringList
 	pos, err := subFlags("templates", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&category, "category", "", "category filter")
@@ -321,6 +326,9 @@ func runTemplates(e *env, args []string) error {
 		fs.StringVar(&file, "file", "", "template JSON file or - for stdin")
 		fs.StringVar(&composeFile, "compose-file", "", "Compose file for preview, or - for stdin")
 		fs.StringVar(&origin, "origin", "", "origin label for URL import")
+		fs.StringVar(&project, "project", "", "target project ID (for deploy)")
+		fs.StringVar(&name, "name", "", "service name override (for deploy)")
+		fs.BoolVar(&noDeploy, "no-deploy", false, "create service without triggering initial deployment")
 		fs.Var(&envs, "env", "template env KEY=VALUE (repeatable)")
 	})
 	if err != nil {
@@ -443,7 +451,170 @@ func runTemplates(e *env, args []string) error {
 		}
 		e.emit(out)
 		return nil
+	case "deploy":
+		if err := requireArgs(rest, 1, "gopod templates deploy <templateId> --project <projectId>"); err != nil {
+			return err
+		}
+		if project == "" {
+			return errors.New("--project is required")
+		}
+		payload := map[string]any{
+			"action":     "deploy",
+			"templateId": rest[0],
+			"projectId":  project,
+			"deployNow":  !noDeploy,
+		}
+		if name != "" {
+			payload["name"] = name
+		}
+		if len(envs) > 0 {
+			env, err := parseAssignments(envs)
+			if err != nil {
+				return err
+			}
+			payload["env"] = env
+		}
+		return e.action("templates_manage", payload)
+	case "clear-builtins":
+		var out any
+		if err := e.client.Do(http.MethodDelete, "/api/templates?source=builtin", nil, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	case "delete-origin":
+		if err := requireArgs(rest, 1, "gopod templates delete-origin <origin>"); err != nil {
+			return err
+		}
+		var out any
+		if err := e.client.Do(http.MethodDelete, "/api/templates?origin="+url.QueryEscape(rest[0]), nil, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
+	case "restore-builtins":
+		var out any
+		if err := e.client.Do(http.MethodPost, "/api/templates/restore-builtins", nil, &out); err != nil {
+			return err
+		}
+		e.emit(out)
+		return nil
 	default:
 		return fmt.Errorf("unknown templates subcommand %q", verb)
+	}
+}
+
+const usageTraffic = `Usage: gopod traffic [flags]
+
+Query Caddy reverse proxy metrics and recent access logs.
+
+Flags:
+  --host <hostname>        Filter by hostname
+  --status <2xx|3xx|4xx|5xx>
+  --range <1h|24h|7d>
+  --search <text>          Filter by path, host, or IP
+  --limit <n>              Max log rows (default 25, max 100)
+  --include-dashboard      Include GOPOD dashboard polling requests
+`
+
+func runTraffic(e *env, args []string) error {
+	var host, status, timeRange, search string
+	var limit int
+	var includeDashboard bool
+	_, err := subFlags("traffic", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&host, "host", "", "hostname filter")
+		fs.StringVar(&status, "status", "", "status group: 2xx, 3xx, 4xx, or 5xx")
+		fs.StringVar(&timeRange, "range", "", "time range: 1h, 24h, or 7d")
+		fs.StringVar(&search, "search", "", "substring search")
+		fs.IntVar(&limit, "limit", 25, "max access logs")
+		fs.BoolVar(&includeDashboard, "include-dashboard", false, "include dashboard polling")
+	})
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"excludeDashboard": !includeDashboard,
+	}
+	if host != "" {
+		payload["host"] = host
+	}
+	if status != "" {
+		payload["statusGroup"] = status
+	}
+	if timeRange != "" {
+		payload["timeRange"] = timeRange
+	}
+	if search != "" {
+		payload["search"] = search
+	}
+	if limit > 0 {
+		payload["limit"] = limit
+	}
+	return e.action("traffic_summary", payload)
+}
+
+const usageOverview = `Usage: gopod overview
+
+Show a compact cluster overview with host vitals, counts, active incidents, and latest deployments.
+`
+
+func runOverview(e *env, _ []string) error {
+	return e.action("cluster_overview", map[string]any{})
+}
+
+const usageBatch = `Usage: gopod batch <inspect|lifecycle> [args] [flags]
+
+  inspect (--services id1,id2 | --project <id>) [--include status,deployments,domains,logs,env] [--tail 30]
+  lifecycle <start|stop|restart|deploy> (--services id1,id2 | --project <id>) [--dry-run]
+`
+
+func runBatch(e *env, args []string) error {
+	var servicesCSV, project, includeCSV string
+	var tail int
+	var dryRun bool
+	pos, err := subFlags("batch", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&servicesCSV, "services", "", "comma-separated service IDs")
+		fs.StringVar(&project, "project", "", "target project ID")
+		fs.StringVar(&includeCSV, "include", "", "comma-separated sections for inspect")
+		fs.IntVar(&tail, "tail", 30, "log tail lines when include contains logs")
+		fs.BoolVar(&dryRun, "dry-run", false, "preview targets without executing changes")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	switch verb {
+	case "inspect":
+		payload := map[string]any{}
+		if servicesCSV != "" {
+			payload["serviceIds"] = splitCSV(servicesCSV)
+		}
+		if project != "" {
+			payload["projectId"] = project
+		}
+		if includeCSV != "" {
+			payload["include"] = splitCSV(includeCSV)
+		}
+		if tail > 0 {
+			payload["tail"] = tail
+		}
+		return e.action("batch_service_inspect", payload)
+	case "lifecycle":
+		if err := requireArgs(rest, 1, "gopod batch lifecycle <start|stop|restart|deploy> (--services id1,id2 | --project <id>)"); err != nil {
+			return err
+		}
+		payload := map[string]any{
+			"action": rest[0],
+			"dryRun": dryRun,
+		}
+		if servicesCSV != "" {
+			payload["serviceIds"] = splitCSV(servicesCSV)
+		}
+		if project != "" {
+			payload["projectId"] = project
+		}
+		return e.action("batch_service_lifecycle", payload)
+	default:
+		return fmt.Errorf("unknown batch subcommand %q (use inspect or lifecycle)", verb)
 	}
 }

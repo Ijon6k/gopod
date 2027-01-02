@@ -89,9 +89,9 @@
 		loadError = null;
 		try {
 			const res = await api.templates.list();
-			templates = res.templates;
-			categories = res.categories;
-			origins = res.origins;
+			templates = res.templates ?? [];
+			categories = res.categories ?? ['All'];
+			origins = res.origins ?? [];
 		} catch (err: unknown) {
 			loadError = (err as { message?: string })?.message || 'Failed to load templates';
 		} finally {

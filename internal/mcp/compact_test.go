@@ -81,3 +81,43 @@ func TestCompactMCPResultPreservesEmptyListKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactMCPResultNormalizesANSIAndProgressLinesNested(t *testing.T) {
+	input := map[string]any{
+		"results": []any{
+			map[string]any{
+				"serviceId": "svc-1",
+				"stdout":    "\x1b[32mOK\x1b[0m   \r\nDownloading 10%\rDownloading 50%\rDownloading 100%\r\nstep\nstep\n",
+				"stderr":    "\x1b]0;title\x07warn line   \nwarn line\n",
+				"recentLogs": []any{
+					"\x1b[31merr\x1b[0m",
+					"\x1b[31merr\x1b[0m",
+					"done",
+				},
+			},
+		},
+		"templates": []any{},
+		"issues":    []any{},
+		"requests":  []any{},
+	}
+
+	out := compactMCPResult(input).(map[string]any)
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	s := string(b)
+
+	for _, want := range []string{
+		`"templates":[]`,
+		`"issues":[]`,
+		`"requests":[]`,
+		`"stdout":"OK\nDownloading 100%\nstep (x2)"`,
+		`"stderr":"warn line (x2)"`,
+		`"recentLogs":["err (x2)","done"]`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("expected %s in compacted output: %s", want, s)
+		}
+	}
+}

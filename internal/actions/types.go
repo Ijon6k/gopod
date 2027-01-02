@@ -19,6 +19,7 @@ import (
 	"github.com/ijon6k/gopod/internal/runtime"
 	"github.com/ijon6k/gopod/internal/services"
 	"github.com/ijon6k/gopod/internal/storage"
+	"github.com/ijon6k/gopod/internal/templates"
 )
 
 // RiskLevel classifies the side-effect profile of an action.
@@ -158,19 +159,21 @@ type Action struct {
 
 // Deps supplies domain services reused by the action registry.
 type Deps struct {
-	Projects      *projects.Service
-	Services      *services.WorkloadService
-	Ingress       *ingress.Service
-	Runtime       *runtime.Service
-	Storage       *storage.Service
-	Credentials   *credentials.Service
-	GitHubApps    *githubapp.Service
-	Notifications *notifications.Service
-	Audit         *audit.Service
-	Activity      *activity.Store
-	Auth          *auth.Service
-	Access        *auth.AccessChecker
-	Version       string
+	Projects         *projects.Service
+	Services         *services.WorkloadService
+	Ingress          *ingress.Service
+	Runtime          *runtime.Service
+	Storage          *storage.Service
+	Credentials      *credentials.Service
+	GitHubApps       *githubapp.Service
+	Notifications    *notifications.Service
+	Audit            *audit.Service
+	Activity         *activity.Store
+	Auth             *auth.Service
+	Access           *auth.AccessChecker
+	Templates        *templates.Store
+	PodmanSocketPath func() string
+	Version          string
 }
 
 // Registry owns the single catalog of GOPOD actions.
@@ -180,7 +183,7 @@ type Registry struct {
 	byName  map[string]Action
 }
 
-// NewRegistry builds and registers all 44 structured GOPOD actions.
+// NewRegistry builds and registers all 50 structured GOPOD actions.
 func NewRegistry(deps Deps) *Registry {
 	r := &Registry{
 		deps:   deps,
@@ -193,6 +196,9 @@ func NewRegistry(deps Deps) *Registry {
 		r.register(a)
 	}
 	for _, a := range buildOpsActions(deps) {
+		r.register(a)
+	}
+	for _, a := range buildBatchActions(deps) {
 		r.register(a)
 	}
 	return r

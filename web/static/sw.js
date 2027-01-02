@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gopod-shell-v1';
+const CACHE_NAME = 'gopod-shell-v2';
 
 const APP_SHELL = [
 	'/',
@@ -79,7 +79,8 @@ self.addEventListener('fetch', (event) => {
 		caches.match(request).then((cached) => {
 			const network = fetch(request)
 				.then((response) => {
-					if (response && response.ok && response.type === 'basic') {
+					const ct = (response?.headers?.get('content-type') || '').toLowerCase();
+					if (response && response.ok && response.type === 'basic' && !ct.includes('text/html')) {
 						const copy = response.clone();
 						caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
 					}

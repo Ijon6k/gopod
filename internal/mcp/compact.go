@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -44,7 +45,29 @@ var preservedTopKeys = map[string]bool{
 	"stoppedContainerNames": true,
 	"staleUnitFiles":        true,
 	"orphanVolumes":         true,
+	// Templates, traffic, and batch overview lists.
+	"templates":  true,
+	"origins":    true,
+	"categories": true,
+	"results":    true,
+	"issues":     true,
+	"requests":   true,
 }
+
+var logTextKeys = map[string]bool{
+	"logs":       true,
+	"stdout":     true,
+	"stderr":     true,
+	"output":     true,
+	"recentLogs": true,
+	"buildLog":   true,
+	"errorLog":   true,
+}
+
+var (
+	ansiCSIPattern = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+	ansiOSCPattern = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
+)
 
 // compactMCPResult applies strictly lossless compaction to tool output before
 // JSON serialization for AI/MCP consumers:
@@ -69,10 +92,16 @@ func compactNode(v any, isRoot bool) any {
 	case map[string]any:
 		out := make(map[string]any, len(val))
 		for k, item := range val {
-			if isRoot && k == "logs" {
+			if logTextKeys[k] {
 				if s, ok := item.(string); ok {
 					out[k] = compactLogText(s)
 					continue
+				}
+				if arr, ok := item.([]any); ok {
+					if compacted, ok := compactLogStringSlice(arr); ok {
+						out[k] = compacted
+						continue
+					}
 				}
 			}
 			keepEmpty := isRoot && preservedTopKeys[k]
@@ -120,13 +149,38 @@ func compactNode(v any, isRoot bool) any {
 	}
 }
 
-// compactLogText strips trailing spaces per line, collapses blank line runs,
-// and folds exact consecutive duplicate lines into "<line> (xN)".
-func compactLogText(text string) string {
-	if text == "" {
-		return ""
+func normalizeLogLine(raw string) string {
+	// Resolve terminal carriage-return overwrites (e.g. progress bars) by keeping
+	// the last non-empty frame on the line.
+	if strings.ContainsRune(raw, '\r') {
+		parts := strings.Split(raw, "\r")
+		picked := ""
+		for i := len(parts) - 1; i >= 0; i-- {
+			if strings.TrimRight(parts[i], " \t") != "" {
+				picked = parts[i]
+				break
+			}
+		}
+		raw = picked
 	}
-	rawLines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	raw = ansiOSCPattern.ReplaceAllString(raw, "")
+	raw = ansiCSIPattern.ReplaceAllString(raw, "")
+	return strings.TrimRight(raw, " \t")
+}
+
+func compactLogStringSlice(items []any) ([]string, bool) {
+	rawLines := make([]string, 0, len(items))
+	for _, it := range items {
+		s, ok := it.(string)
+		if !ok {
+			return nil, false
+		}
+		rawLines = append(rawLines, s)
+	}
+	return compactLogLines(rawLines), true
+}
+
+func compactLogLines(rawLines []string) []string {
 	lines := make([]string, 0, len(rawLines))
 	prev := ""
 	repeat := 0
@@ -142,7 +196,7 @@ func compactLogText(text string) string {
 	}
 
 	for _, rl := range rawLines {
-		line := strings.TrimRight(rl, " \t")
+		line := normalizeLogLine(rl)
 		if line == "" {
 			if blankSeen {
 				continue
@@ -163,5 +217,19 @@ func compactLogText(text string) string {
 		repeat = 1
 	}
 	flush()
-	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+// compactLogText strips ANSI escape codes, collapses carriage-return progress
+// overwrites, trims trailing spaces per line, collapses blank line runs, and
+// folds exact consecutive duplicate lines into "<line> (xN)".
+func compactLogText(text string) string {
+	if text == "" {
+		return ""
+	}
+	rawLines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	return strings.Join(compactLogLines(rawLines), "\n")
 }

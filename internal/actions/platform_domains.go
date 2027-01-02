@@ -234,5 +234,110 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 				}
 			},
 		},
+		{
+			Name:        "traffic_summary",
+			Category:    "domains",
+			Description: "Summarize Caddy reverse proxy traffic metrics and recent access logs with optional host, status, time range, and search filters.",
+			InputSchema: objSchema(map[string]any{
+				"host":             strProp("Optional hostname filter"),
+				"statusGroup":      enumProp("Optional HTTP status group", "2xx", "3xx", "4xx", "5xx"),
+				"timeRange":        enumProp("Optional time range", "1h", "24h", "7d"),
+				"search":           strProp("Optional path/host/IP substring filter"),
+				"limit":            intProp("Max log entries to return (default 25, max 100)"),
+				"excludeDashboard": boolProp("Exclude GOPOD dashboard polling requests (default true)"),
+			}),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if deps.Ingress == nil {
+					return nil, errors.New("ingress service unavailable")
+				}
+				var in struct {
+					Host             string `json:"host"`
+					StatusGroup      string `json:"statusGroup"`
+					TimeRange        string `json:"timeRange"`
+					Search           string `json:"search"`
+					Limit            int    `json:"limit"`
+					ExcludeDashboard *bool  `json:"excludeDashboard"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				limit := in.Limit
+				if limit <= 0 {
+					limit = 25
+				}
+				if limit > 100 {
+					limit = 100
+				}
+				excludeDash := true
+				if in.ExcludeDashboard != nil {
+					excludeDash = *in.ExcludeDashboard
+				}
+				hostFilter := strings.ToLower(strings.TrimSpace(in.Host))
+				filter := ingress.TrafficFilter{
+					StatusGroup:      strings.TrimSpace(in.StatusGroup),
+					TimeRange:        strings.TrimSpace(in.TimeRange),
+					Search:           strings.TrimSpace(in.Search),
+					Limit:            limit,
+					ExcludeDashboard: excludeDash,
+				}
+				restricted, allowed := caller.AllowedProjectSet(ctx, deps.Access)
+				if !restricted && hostFilter == "" {
+					requests := deps.Ingress.GetTrafficRequests(filter)
+					metrics := deps.Ingress.GetTrafficMetrics(filter)
+					return map[string]any{"metrics": metrics, "requests": requests}, nil
+				}
+				allowedHosts := map[string]bool{}
+				if restricted {
+					if doms, err := deps.Ingress.ListDomains(ctx, ""); err == nil {
+						for _, d := range doms {
+							if allowed[d.ProjectID] && d.Hostname != "" {
+								allowedHosts[strings.ToLower(strings.TrimSpace(d.Hostname))] = true
+							}
+						}
+					}
+				}
+				filter.Limit = 500
+				all := deps.Ingress.GetTrafficRequests(filter)
+				scoped := make([]ingress.AccessLogItem, 0, len(all))
+				var s23, s4, s5 int
+				var durSum float64
+				for _, item := range all {
+					h := strings.ToLower(strings.TrimSpace(item.Host))
+					if idx := strings.IndexByte(h, ':'); idx > 0 {
+						h = h[:idx]
+					}
+					if hostFilter != "" && h != hostFilter {
+						continue
+					}
+					if restricted && !allowedHosts[h] {
+						continue
+					}
+					if len(scoped) < limit {
+						scoped = append(scoped, item)
+					}
+					if item.Status >= 200 && item.Status < 400 {
+						s23++
+					} else if item.Status >= 400 && item.Status < 500 {
+						s4++
+					} else if item.Status >= 500 {
+						s5++
+					}
+					durSum += item.DurationMs
+				}
+				total := s23 + s4 + s5
+				metrics := ingress.TrafficMetrics{SuccessRate: 100.0}
+				if total > 0 {
+					metrics.TotalRequests = total
+					metrics.Error4xx = s4
+					metrics.Error5xx = s5
+					metrics.SuccessRate = float64(s23) / float64(total) * 100.0
+					metrics.AvgLatency = durSum / float64(total)
+				}
+				return map[string]any{"metrics": metrics, "requests": scoped}, nil
+			},
+		},
 	}
 }

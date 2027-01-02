@@ -24,6 +24,12 @@ export interface Container {
 	uptime?: string;
 	/** Machine health from the engine status phrase: 'healthy' | 'unhealthy' | 'starting' | 'restarting' | ''. */
 	health?: string;
+	rawState?: string;
+	exited?: boolean;
+	exitCode?: number;
+	exitedAt?: string;
+	oomKilled?: boolean;
+	restartPolicy?: string;
 	pod?: string;
 	podId?: string;
 	labels?: Record<string, string>;

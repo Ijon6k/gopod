@@ -283,3 +283,10 @@ export function extractContainerHealth(status: string, state = ''): Container['h
 	const m = /\((unhealthy|healthy|starting)\)/.exec(s);
 	return (m?.[1] as Container['health']) ?? '';
 }
+
+export function parseContainerExitCode(status: string): number | undefined {
+	const m = /\bexited\s*\((\d+)\)/i.exec(status || '');
+	if (!m) return undefined;
+	const n = Number.parseInt(m[1], 10);
+	return Number.isNaN(n) ? undefined : n;
+}

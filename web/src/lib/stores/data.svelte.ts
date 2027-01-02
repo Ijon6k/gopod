@@ -36,6 +36,7 @@ import { StorageDomainStore } from './domains/storage.svelte';
 import { TelemetryDomainStore } from './domains/telemetry.svelte';
 import {
 	extractContainerHealth,
+	parseContainerExitCode,
 	parseContainerPortMappings,
 	resolveContainerMetadata as resolveContainerMeta,
 	resolveVolumeMetadata as resolveVolumeMeta
@@ -557,6 +558,13 @@ export class DataStore {
 					const statusText = (rc.status || '').trim();
 					const health = extractContainerHealth(statusText, rc.state);
 
+					const rawState = (rc.state || '').toLowerCase();
+					const exited = Boolean(rc.exited) || rawState === 'exited';
+					const exitCode =
+						typeof rc.exitCode === 'number' && (exited || rc.exitCode !== 0 || rawState === 'dead')
+							? rc.exitCode
+							: parseContainerExitCode(statusText);
+
 					return {
 						id: rc.id,
 						name: name,
@@ -576,9 +584,15 @@ export class DataStore {
 						blockRead: '—',
 						blockWrite: '—',
 						pids: stat?.pids || (isRunning ? 1 : 0),
-						restarts: 0,
+						restarts: typeof rc.restarts === 'number' ? rc.restarts : 0,
 						uptime: statusText || (isRunning ? 'Up' : 'Stopped'),
 						health,
+						rawState,
+						exited,
+						exitCode,
+						exitedAt: rc.exitedAt || '',
+						oomKilled: Boolean(rc.oomKilled),
+						restartPolicy: (rc.restartPolicy || '').toLowerCase(),
 						labels: rc.labels || {}
 					};
 				});

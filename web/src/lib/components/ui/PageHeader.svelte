@@ -18,7 +18,7 @@
 	class={cn('flex flex-col justify-between gap-3 sm:flex-row sm:items-center sm:gap-4', className)}
 >
 	<div class="flex flex-col gap-1">
-		<div class="flex items-center gap-3">
+		<div class="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
 			<h1 class="m-0 text-xl font-semibold text-[var(--text-primary)]">
 				{title}
 			</h1>

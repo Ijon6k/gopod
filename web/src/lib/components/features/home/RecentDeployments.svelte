@@ -14,7 +14,9 @@
 
 	let { deployments, class: className = '' }: Props = $props();
 
-	let latest = $derived(recentDeploymentsList(deployments, 5));
+	let latest = $derived(recentDeploymentsList(deployments, 6));
+
+	const GENERIC_VERSIONS = new Set(['compose', 'quadlet', 'image', 'latest']);
 
 	function dotTone(status: string): string {
 		switch (status.toLowerCase()) {
@@ -40,9 +42,9 @@
 	}
 
 	function versionLabel(d: Deployment): string {
-		if (d.version) return d.version;
-		if (d.number) return `#${d.number}`;
+		if (typeof d.number === 'number' && d.number > 0) return `#${d.number}`;
 		if (d.commitHash) return d.commitHash.slice(0, 7);
+		if (d.version && !GENERIC_VERSIONS.has(d.version.trim().toLowerCase())) return d.version;
 		return '—';
 	}
 
@@ -102,13 +104,15 @@
 							{/if}
 						</div>
 					</div>
-					<div class="flex shrink-0 items-center gap-3 tabular-nums">
+					<div class="flex shrink-0 items-center gap-2.5 tabular-nums">
 						<span
 							class="rounded-[var(--radius-sm)] bg-[var(--bg-hover)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
 						>
 							{versionLabel(d)}
 						</span>
-						<span class="w-[62px] text-right text-xs text-[var(--text-tertiary)]">
+						<span
+							class="min-w-[54px] text-right text-xs whitespace-nowrap text-[var(--text-tertiary)]"
+						>
 							{whenFor(d)}
 						</span>
 					</div>

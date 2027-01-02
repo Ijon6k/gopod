@@ -7,6 +7,7 @@
 	import ConsoleView from '$lib/components/features/audit/ConsoleView.svelte';
 
 	let activeView = $state<'activity' | 'console'>('activity');
+	let traceRequestId = $state('');
 
 	// Filter option data, fetched once and shared by both views.
 	let projects = $state<Project[]>([]);
@@ -16,6 +17,11 @@
 		{ id: 'activity', label: 'Audit Trail' },
 		{ id: 'console', label: 'Console' }
 	];
+
+	function handleTraceRequest(requestId: string) {
+		traceRequestId = requestId;
+		activeView = 'console';
+	}
 
 	onMount(async () => {
 		try {
@@ -44,8 +50,8 @@
 	<Tabs tabs={mainTabs} bind:active={activeView} />
 
 	{#if activeView === 'activity'}
-		<ActivityView {projects} {services} />
+		<ActivityView {projects} {services} onTraceRequest={handleTraceRequest} />
 	{:else}
-		<ConsoleView {services} />
+		<ConsoleView {services} bind:requestIdFilter={traceRequestId} />
 	{/if}
 </div>

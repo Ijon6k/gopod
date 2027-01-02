@@ -9,6 +9,8 @@ type EngineEvent struct {
 	TS        time.Time `json:"ts"`
 	Level     string    `json:"level"`
 	Scope     string    `json:"scope"`
+	Subsystem string    `json:"subsystem"`
+	RequestID string    `json:"requestId,omitempty"`
 	ServiceID string    `json:"serviceId"`
 	ProjectID string    `json:"projectId"`
 	Actor     string    `json:"actor"`

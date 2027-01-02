@@ -76,26 +76,27 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/containers/{id}/terminal-ticket", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleContainerTerminalTicket))
 	mux.HandleFunc("GET /api/containers/{id}/exec", h.handleContainerExec) // auth & PermissionControlRuntime handled inside WebSocket upgrade
 
-	// Podman host resources
+	// Podman host resources (pods/volumes are project-filtered for non-admins;
+	// global images, networks, and host disk usage are strictly admin-only)
 	mux.HandleFunc("GET /api/pods", h.middleware.RequirePermission(auth.PermissionAccessRuntime, h.handleListPods))
 	mux.HandleFunc("POST /api/pods", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleCreatePod))
 	mux.HandleFunc("POST /api/pods/{id}/start", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePodStart))
 	mux.HandleFunc("POST /api/pods/{id}/stop", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePodStop))
 	mux.HandleFunc("POST /api/pods/{id}/restart", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePodRestart))
 	mux.HandleFunc("DELETE /api/pods/{id}", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePodDelete))
-	mux.HandleFunc("GET /api/images", h.middleware.RequirePermission(auth.PermissionAccessRuntime, h.handleListImages))
+	mux.HandleFunc("GET /api/images", h.middleware.RequireAdmin(h.handleListImages))
 	mux.HandleFunc("POST /api/images/prune", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePruneImages))
 	mux.HandleFunc("DELETE /api/images/{id}", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleImageRemove))
 	mux.HandleFunc("GET /api/volumes", h.middleware.RequirePermission(auth.PermissionAccessRuntime, h.handleListVolumes))
 	mux.HandleFunc("POST /api/volumes/prune", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePruneVolumes))
 	mux.HandleFunc("DELETE /api/volumes/{name}", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleVolumeDelete))
-	mux.HandleFunc("GET /api/networks", h.middleware.RequirePermission(auth.PermissionAccessRuntime, h.handleListNetworks))
+	mux.HandleFunc("GET /api/networks", h.middleware.RequireAdmin(h.handleListNetworks))
 	mux.HandleFunc("POST /api/networks", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleNetworkCreate))
 	mux.HandleFunc("POST /api/networks/{name}/connect", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleNetworkConnect))
 	mux.HandleFunc("POST /api/networks/{name}/disconnect", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleNetworkDisconnect))
 	mux.HandleFunc("DELETE /api/networks/{name}", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handleNetworkRemove))
 	mux.HandleFunc("POST /api/system/prune", h.middleware.RequirePermission(auth.PermissionControlRuntime, h.handlePruneSystem))
-	mux.HandleFunc("GET /api/system/df", h.middleware.RequirePermission(auth.PermissionAccessRuntime, h.handleGetDiskUsage))
+	mux.HandleFunc("GET /api/system/df", h.middleware.RequireAdmin(h.handleGetDiskUsage))
 
 	// Protected Quadlet systemd resources (host systemd unit access admin-only)
 	mux.HandleFunc("GET /api/quadlets", h.middleware.RequireAdmin(h.handleListQuadlets))
@@ -145,16 +146,6 @@ func isControlPlaneName(name string) bool {
 	}
 }
 
-func (h *Handler) canAccessContainerLabels(r *http.Request, labels map[string]string) bool {
-	if h.middleware == nil {
-		return true
-	}
-	if h.middleware.HasPermission(r, auth.PermissionAccessRuntime) {
-		return true
-	}
-	return h.canAccessContainerLabelsScoped(r, labels)
-}
-
 func (h *Handler) canAccessContainerLabelsScoped(r *http.Request, labels map[string]string) bool {
 	if h.middleware == nil || h.middleware.IsAdmin(r) {
 		return true
@@ -164,10 +155,30 @@ func (h *Handler) canAccessContainerLabelsScoped(r *http.Request, labels map[str
 	}
 	projID := strings.TrimSpace(labels["io.gopod.project"])
 	svcID := strings.TrimSpace(labels["io.gopod.service"])
+	if svcID == "" {
+		svcID = strings.TrimSpace(labels["com.docker.compose.project"])
+	}
+	if svcID == "" {
+		svcID = strings.TrimSpace(labels["io.podman.compose.project"])
+	}
+	if projID == "" && svcID != "" && h.service != nil {
+		if resolvedProj, ok := h.service.ResolveServiceProject(r.Context(), svcID); ok {
+			projID = resolvedProj
+		}
+	}
 	if projID == "" || projID == "system" {
 		return false
 	}
 	return h.middleware.CanAccessService(r, projID, svcID)
+}
+
+func isControlPlaneContainer(names []string) bool {
+	for _, n := range names {
+		if isControlPlaneName(n) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) ensureContainerMutationAccess(w http.ResponseWriter, r *http.Request, id string, allowServiceID bool) bool {
@@ -255,7 +266,7 @@ func (h *Handler) ensurePodMutationAccess(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) filterStatsForCaller(r *http.Request, stats []podman.ContainerStat) []podman.ContainerStat {
-	if h.middleware == nil || h.middleware.HasPermission(r, auth.PermissionAccessRuntime) {
+	if h.middleware == nil || h.middleware.IsAdmin(r) {
 		return stats
 	}
 	containers, err := h.service.GetContainers(r.Context())
@@ -264,7 +275,10 @@ func (h *Handler) filterStatsForCaller(r *http.Request, stats []podman.Container
 	}
 	allowedIDs := make(map[string]bool)
 	for _, c := range containers {
-		if h.canAccessContainerLabels(r, c.Labels) {
+		if isControlPlaneContainer(c.Names) {
+			continue
+		}
+		if h.canAccessContainerLabelsScoped(r, c.Labels) {
 			allowedIDs[c.ID] = true
 			for _, name := range c.Names {
 				allowedIDs[name] = true
@@ -297,10 +311,13 @@ func (h *Handler) handleContainers(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if h.middleware != nil && !h.middleware.HasPermission(r, auth.PermissionAccessRuntime) {
+	if h.middleware != nil && !h.middleware.IsAdmin(r) {
 		filtered := make([]podman.ContainerItem, 0, len(containers))
 		for _, c := range containers {
-			if h.canAccessContainerLabels(r, c.Labels) {
+			if isControlPlaneContainer(c.Names) {
+				continue
+			}
+			if h.canAccessContainerLabelsScoped(r, c.Labels) {
 				filtered = append(filtered, c)
 			}
 		}
@@ -366,7 +383,7 @@ func (h *Handler) handleContainerLogs(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusForbidden, "Access to control-plane container logs denied")
 		return
 	}
-	if h.middleware != nil && !h.middleware.HasPermission(r, auth.PermissionAccessRuntime) {
+	if h.middleware != nil && !h.middleware.IsAdmin(r) {
 		st, inspectErr := h.service.InspectContainerState(r.Context(), id)
 		if inspectErr != nil {
 			if errors.Is(inspectErr, podman.ErrNotFound) {
@@ -376,7 +393,7 @@ func (h *Handler) handleContainerLogs(w http.ResponseWriter, r *http.Request) {
 			httputil.WriteError(w, http.StatusForbidden, "Access to container logs denied")
 			return
 		}
-		if st == nil || !h.canAccessContainerLabels(r, st.Labels) {
+		if st == nil || !h.canAccessContainerLabelsScoped(r, st.Labels) {
 			httputil.WriteError(w, http.StatusForbidden, "Access to container logs denied")
 			return
 		}
@@ -411,6 +428,16 @@ func (h *Handler) handleListPods(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if h.middleware != nil && !h.middleware.IsAdmin(r) {
+		filtered := make([]podman.PodItem, 0, len(pods))
+		for _, p := range pods {
+			if isControlPlaneName(p.Name) || !h.canAccessContainerLabelsScoped(r, p.Labels) {
+				continue
+			}
+			filtered = append(filtered, p)
+		}
+		pods = filtered
 	}
 	httputil.WriteJSON(w, http.StatusOK, pods)
 }
@@ -500,6 +527,16 @@ func (h *Handler) handleListVolumes(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if h.middleware != nil && !h.middleware.IsAdmin(r) {
+		filtered := make([]podman.VolumeItem, 0, len(volumes))
+		for _, v := range volumes {
+			if !h.canAccessContainerLabelsScoped(r, v.Labels) {
+				continue
+			}
+			filtered = append(filtered, v)
+		}
+		volumes = filtered
 	}
 	httputil.WriteJSON(w, http.StatusOK, volumes)
 }

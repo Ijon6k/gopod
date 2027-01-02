@@ -211,8 +211,10 @@
 		</Badge>
 	</div>
 
-	<!-- Floating HUD Zoom Controls (Top-Right) -->
-	<div class="pointer-events-auto absolute top-3.5 right-3.5 z-20 flex items-center gap-2">
+	<!-- Floating HUD Zoom Controls (Bottom-Right on mobile, Top-Right on desktop) -->
+	<div
+		class="pointer-events-auto absolute right-3.5 bottom-3.5 z-20 flex items-center gap-2 pb-[env(safe-area-inset-bottom)] sm:top-3.5 sm:bottom-auto sm:pb-0"
+	>
 		<div
 			class="flex items-center gap-1 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)]/95 p-1 shadow-lg backdrop-blur-md"
 		>

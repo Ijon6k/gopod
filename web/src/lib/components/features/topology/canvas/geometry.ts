@@ -21,6 +21,30 @@ export function clampZoom(z: number): number {
 	return Math.min(2.2, Math.max(0.25, z));
 }
 
+/**
+ * Computes the next viewport during a two-finger pinch gesture so the world point
+ * under the initial pinch midpoint tracks the current midpoint while scaling.
+ */
+export function computePinchViewport(
+	startViewport: Viewport,
+	startMid: Point,
+	startDist: number,
+	curMid: Point,
+	curDist: number
+): Viewport {
+	if (startDist < 1 || curDist < 1) {
+		return startViewport;
+	}
+	const zoom = clampZoom(startViewport.zoom * (curDist / startDist));
+	const worldX = (startMid.x - startViewport.panX) / startViewport.zoom;
+	const worldY = (startMid.y - startViewport.panY) / startViewport.zoom;
+	return {
+		zoom,
+		panX: curMid.x - worldX * zoom,
+		panY: curMid.y - worldY * zoom
+	};
+}
+
 export function screenToWorld(
 	clientX: number,
 	clientY: number,

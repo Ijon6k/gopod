@@ -5,6 +5,7 @@
 		buildAbsPositions,
 		clampZoom,
 		computeFitView,
+		computePinchViewport,
 		hitTestCanvas,
 		readCanvasTheme,
 		renderTopologyCanvas,
@@ -33,17 +34,22 @@
 	// Per-node drag delta overrides (preserved across telemetry ticks, cleared on view change / resetZoom)
 	const positionOverrides = new Map<string, Point>();
 
-	// Selection / hover / drag state
+	// Selection / hover / drag / pinch state
 	let selectedEdgeId = $state<string | null>(null);
 	let hoveredNodeId: string | null = null;
 	let hoveredEdgeId: string | null = null;
-	let dragMode: 'none' | 'pan' | 'node' = 'none';
+	const activePointers = new Map<number, Point>();
+	let dragMode: 'none' | 'pan' | 'node' | 'pinch' = 'none';
+	let dragPointerId: number | null = null;
 	let dragNodeId: string | null = null;
 	let dragMoved = false;
 	let dragStartClient: Point = { x: 0, y: 0 };
 	let dragStartPan: Point = { x: 0, y: 0 };
 	let dragStartWorld: Point = { x: 0, y: 0 };
 	let dragStartOverride: Point = { x: 0, y: 0 };
+	let pinchStartViewport: Viewport = { panX: 40, panY: 40, zoom: 1 };
+	let pinchStartMid: Point = { x: 0, y: 0 };
+	let pinchStartDist = 0;
 
 	// Animation loop (active ONLY while a node or cable is focused)
 	let rafId: number | null = null;
@@ -137,14 +143,57 @@
 		draw();
 	}
 
+	function getPinchMetrics(rect: DOMRect): { mid: Point; dist: number } | null {
+		if (activePointers.size < 2) return null;
+		const iter = activePointers.values();
+		const p1 = iter.next().value as Point;
+		const p2 = iter.next().value as Point;
+		return {
+			mid: {
+				x: (p1.x + p2.x) / 2 - rect.left,
+				y: (p1.y + p2.y) / 2 - rect.top
+			},
+			dist: Math.hypot(p2.x - p1.x, p2.y - p1.y)
+		};
+	}
+
+	function startPinch(rect: DOMRect) {
+		const metrics = getPinchMetrics(rect);
+		if (!metrics) return;
+		dragMode = 'pinch';
+		dragPointerId = null;
+		dragNodeId = null;
+		dragMoved = true;
+		pinchStartViewport = { ...viewport };
+		pinchStartMid = metrics.mid;
+		pinchStartDist = metrics.dist;
+	}
+
 	function onPointerDown(ev: PointerEvent) {
 		if (!canvasEl) return;
 		const rect = canvasEl.getBoundingClientRect();
+		activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+		try {
+			canvasEl.setPointerCapture(ev.pointerId);
+		} catch {
+			// Ignore capture failures for synthetic or transient touch pointers
+		}
+
+		if (activePointers.size === 2) {
+			startPinch(rect);
+			return;
+		}
+		if (activePointers.size > 2) {
+			return;
+		}
+
 		const world = screenToWorld(ev.clientX, ev.clientY, rect, viewport);
 		const abs = buildAbsPositions(graph.nodes, positionOverrides);
 		const hit = hitTestCanvas(world.x, world.y, graph, abs, viewport.zoom);
 
 		dragMoved = false;
+		dragPointerId = ev.pointerId;
 		dragStartClient = { x: ev.clientX, y: ev.clientY };
 
 		if (hit.node) {
@@ -160,14 +209,31 @@
 			dragStartPan = { x: viewport.panX, y: viewport.panY };
 			canvasEl.style.cursor = 'grabbing';
 		}
-		canvasEl.setPointerCapture(ev.pointerId);
 	}
 
 	function onPointerMove(ev: PointerEvent) {
 		if (!canvasEl) return;
+		if (activePointers.has(ev.pointerId)) {
+			activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+		}
 		const rect = canvasEl.getBoundingClientRect();
 
-		if (dragMode === 'node' && dragNodeId) {
+		if (dragMode === 'pinch') {
+			const metrics = getPinchMetrics(rect);
+			if (!metrics) return;
+			viewport = computePinchViewport(
+				pinchStartViewport,
+				pinchStartMid,
+				pinchStartDist,
+				metrics.mid,
+				metrics.dist
+			);
+			emitZoom();
+			draw();
+			return;
+		}
+
+		if (dragMode === 'node' && dragNodeId && ev.pointerId === dragPointerId) {
 			const dxPx = ev.clientX - dragStartClient.x;
 			const dyPx = ev.clientY - dragStartClient.y;
 			if (Math.hypot(dxPx, dyPx) > 3) dragMoved = true;
@@ -180,7 +246,7 @@
 			return;
 		}
 
-		if (dragMode === 'pan') {
+		if (dragMode === 'pan' && ev.pointerId === dragPointerId) {
 			const dx = ev.clientX - dragStartClient.x;
 			const dy = ev.clientY - dragStartClient.y;
 			if (Math.hypot(dx, dy) > 4) dragMoved = true;
@@ -192,6 +258,8 @@
 			draw();
 			return;
 		}
+
+		if (ev.pointerType !== 'mouse' || dragMode !== 'none') return;
 
 		const world = screenToWorld(ev.clientX, ev.clientY, rect, viewport);
 		const abs = buildAbsPositions(graph.nodes, positionOverrides);
@@ -206,17 +274,48 @@
 		}
 	}
 
-	function onPointerUp(ev: PointerEvent) {
+	function releasePointer(ev: PointerEvent, cancelled: boolean) {
 		if (!canvasEl) return;
+		activePointers.delete(ev.pointerId);
 		if (canvasEl.hasPointerCapture(ev.pointerId)) {
 			canvasEl.releasePointerCapture(ev.pointerId);
 		}
+
+		if (dragMode === 'pinch') {
+			if (activePointers.size === 1) {
+				const [remainingId, remainingPt] = activePointers.entries().next().value as [number, Point];
+				dragMode = 'pan';
+				dragPointerId = remainingId;
+				dragNodeId = null;
+				dragMoved = true;
+				dragStartClient = { ...remainingPt };
+				dragStartPan = { x: viewport.panX, y: viewport.panY };
+			} else if (activePointers.size === 0) {
+				dragMode = 'none';
+				dragPointerId = null;
+				dragNodeId = null;
+				canvasEl.style.cursor = 'grab';
+			}
+			return;
+		}
+
+		if (ev.pointerId !== dragPointerId) {
+			if (activePointers.size === 0) {
+				dragMode = 'none';
+				dragPointerId = null;
+				dragNodeId = null;
+				canvasEl.style.cursor = 'grab';
+			}
+			return;
+		}
+
 		const wasMoved = dragMoved;
 		dragMode = 'none';
+		dragPointerId = null;
 		dragNodeId = null;
 		canvasEl.style.cursor = hoveredNodeId || hoveredEdgeId ? 'pointer' : 'grab';
 
-		if (wasMoved) {
+		if (cancelled || wasMoved) {
 			draw();
 			return;
 		}
@@ -236,6 +335,14 @@
 			onselect(null);
 		}
 		syncAnimation();
+	}
+
+	function onPointerUp(ev: PointerEvent) {
+		releasePointer(ev, false);
+	}
+
+	function onPointerCancel(ev: PointerEvent) {
+		releasePointer(ev, true);
 	}
 
 	function onWheel(ev: WheelEvent) {
@@ -307,6 +414,7 @@
 		onpointerdown={onPointerDown}
 		onpointermove={onPointerMove}
 		onpointerup={onPointerUp}
+		onpointercancel={onPointerCancel}
 		onpointerleave={() => {
 			if (dragMode === 'none') {
 				hoveredNodeId = null;

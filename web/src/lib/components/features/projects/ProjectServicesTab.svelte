@@ -422,8 +422,10 @@
 				</div>
 			</div>
 
-			<!-- Floating Controls in Project Canvas (Top-Right) -->
-			<div class="pointer-events-auto absolute top-3 right-3 z-10 flex items-center gap-2">
+			<!-- Floating Controls in Project Canvas (Bottom-Right on mobile, Top-Right on desktop) -->
+			<div
+				class="pointer-events-auto absolute right-3 bottom-3 z-10 flex items-center gap-2 sm:top-3 sm:bottom-auto"
+			>
 				<a
 					href="/topology?project={project.id}"
 					class="flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)]/90 px-2.5 py-1.5 text-xs text-[var(--text-secondary)] no-underline shadow-xs backdrop-blur-md transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"

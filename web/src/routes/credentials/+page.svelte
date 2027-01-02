@@ -41,10 +41,11 @@
 	import AddCredentialModal, {
 		type CredentialModalMode
 	} from '$lib/components/features/services/detail/modals/AddCredentialModal.svelte';
+	import DnsProvidersTab from '$lib/components/features/credentials/DnsProvidersTab.svelte';
 
 	const toast = useKumoToastManager();
 
-	let activeTab = $state<'ssh' | 'registries' | 'git' | 'github' | 'secrets'>('ssh');
+	let activeTab = $state<'ssh' | 'registries' | 'git' | 'github' | 'dns' | 'secrets'>('ssh');
 	let isModalOpen = $state(false);
 	let modalMode = $state<CredentialModalMode>('ssh');
 	let isGithubModalOpen = $state(false);
@@ -81,6 +82,7 @@
 		{ id: 'registries', label: 'Container Registries' },
 		{ id: 'git', label: 'Git Access Tokens' },
 		{ id: 'github', label: 'GitHub Apps' },
+		{ id: 'dns', label: 'DNS Providers' },
 		{ id: 'secrets', label: 'Podman Secrets' }
 	];
 
@@ -691,6 +693,8 @@
 		</div>
 
 		<!-- 4. Podman Secrets Tab -->
+	{:else if activeTab === 'dns'}
+		<DnsProvidersTab />
 	{:else if activeTab === 'secrets'}
 		<div class="flex flex-col gap-4">
 			<div

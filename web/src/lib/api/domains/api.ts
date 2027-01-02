@@ -17,8 +17,10 @@ export const domainsApi = {
 		return res.data;
 	},
 
-	async delete(id: string): Promise<{ message: string }> {
-		const res = await apiClient.delete<{ message: string }>(`/domains/${id}`);
+	async delete(id: string, deleteDnsRecord = false): Promise<{ message: string }> {
+		const res = await apiClient.delete<{ message: string }>(
+			`/domains/${id}${deleteDnsRecord ? '?deleteDnsRecord=true' : ''}`
+		);
 		return res.data;
 	},
 

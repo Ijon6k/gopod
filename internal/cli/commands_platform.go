@@ -24,10 +24,99 @@ Examples:
   gopod domains add app.example.com --project shop --service shop-web-1a2b3c --port 80
 `
 
+const usageDNS = `Usage: gopod dns <list|create|delete|test|zones> [args] [flags]
+
+  list                                    List configured DNS providers
+  create --name n --type cloudflare|hetzner|digitalocean|porkbun|route53|webhook
+         [--token tok] [--api-key k --secret-key s] [--region r] [--url webhookUrl]
+  delete <providerId>                     Delete a DNS provider
+  test <providerId>                       Test provider credentials
+  zones <providerId>                      List DNS zones managed by provider
+`
+
+func runDNS(e *env, args []string) error {
+	var name, ptype, token, apiKey, secretKey, region, hookURL, authHeader, signingSecret string
+	pos, err := subFlags("dns", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&name, "name", "", "provider display name")
+		fs.StringVar(&ptype, "type", "", "provider type: cloudflare, hetzner, digitalocean, porkbun, route53, webhook")
+		fs.StringVar(&token, "token", "", "API token or bearer secret")
+		fs.StringVar(&apiKey, "api-key", "", "API key / AWS access key ID")
+		fs.StringVar(&secretKey, "secret-key", "", "Secret API key / AWS secret access key")
+		fs.StringVar(&region, "region", "", "AWS region (route53)")
+		fs.StringVar(&hookURL, "url", "", "Custom webhook URL")
+		fs.StringVar(&authHeader, "auth-header", "", "Custom webhook auth header name")
+		fs.StringVar(&signingSecret, "signing-secret", "", "Webhook HMAC signing secret")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	switch verb {
+	case "list", "ls", "":
+		return e.action("dns_providers_manage", map[string]any{"action": "list"})
+	case "create", "add":
+		if name == "" || ptype == "" {
+			return errors.New("--name and --type are required")
+		}
+		creds := map[string]string{}
+		cfg := map[string]string{}
+		switch strings.ToLower(ptype) {
+		case "cloudflare", "hetzner", "digitalocean":
+			if token != "" {
+				creds["apiToken"] = token
+			}
+		case "porkbun":
+			if apiKey != "" {
+				creds["apiKey"] = apiKey
+			}
+			if secretKey != "" {
+				creds["secretApiKey"] = secretKey
+			}
+		case "route53":
+			if apiKey != "" {
+				creds["accessKeyId"] = apiKey
+			}
+			if secretKey != "" {
+				creds["secretAccessKey"] = secretKey
+			}
+			if region != "" {
+				cfg["region"] = region
+			}
+		case "webhook":
+			if hookURL != "" {
+				cfg["url"] = hookURL
+			}
+			if authHeader != "" {
+				cfg["authHeader"] = authHeader
+			}
+			if token != "" {
+				creds["authToken"] = token
+			}
+			if signingSecret != "" {
+				creds["signingSecret"] = signingSecret
+			}
+		}
+		return e.action("dns_providers_manage", map[string]any{
+			"action": "create", "name": name, "providerType": ptype, "credentials": creds, "config": cfg,
+		})
+	case "delete", "rm", "test", "zones":
+		if err := requireArgs(rest, 1, "gopod dns "+verb+" <providerId>"); err != nil {
+			return err
+		}
+		act := verb
+		if act == "rm" {
+			act = "delete"
+		}
+		return e.action("dns_providers_manage", map[string]any{"action": act, "id": rest[0]})
+	default:
+		return fmt.Errorf("unknown dns subcommand %q", verb)
+	}
+}
+
 func runDomains(e *env, args []string) error {
 	var project, service, hostname, path, container string
 	var port int
-	var noTLS, websocket, reload bool
+	var noTLS, websocket, reload, deleteDNS bool
 	var fs *flag.FlagSet
 	pos, err := subFlags("domains", args, func(f *flag.FlagSet) {
 		fs = f
@@ -40,6 +129,7 @@ func runDomains(e *env, args []string) error {
 		f.BoolVar(&noTLS, "no-tls", false, "disable automatic HTTPS")
 		f.BoolVar(&websocket, "websocket", false, "enable websocket forwarding")
 		f.BoolVar(&reload, "reload", false, "reload Caddy")
+		f.BoolVar(&deleteDNS, "delete-dns", false, "also delete synced DNS record at provider")
 	})
 	if err != nil {
 		return err
@@ -105,10 +195,10 @@ func runDomains(e *env, args []string) error {
 		}
 		return e.action("domains_upsert", payload)
 	case "delete", "rm":
-		if err := requireArgs(rest, 1, "gopod domains delete <domainId>"); err != nil {
+		if err := requireArgs(rest, 1, "gopod domains delete <domainId> [--delete-dns]"); err != nil {
 			return err
 		}
-		return e.action("domains_delete", map[string]any{"domainId": rest[0]})
+		return e.action("domains_delete", map[string]any{"domainId": rest[0], "deleteDnsRecord": deleteDNS})
 	case "revalidate":
 		a := map[string]any{"caddyReload": reload}
 		if len(rest) > 0 {

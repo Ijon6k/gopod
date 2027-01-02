@@ -364,4 +364,22 @@ func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
 	if code != cli.ExitOK || action != "services_clone" || payload["serviceId"] != "svc-1" || payload["name"] != "svc-staging" || payload["targetProjectId"] != "proj-2" || payload["copyEnv"] != false {
 		t.Fatalf("services clone code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"dns", "list"}, &payload, &action)
+	if code != cli.ExitOK || action != "dns_providers_manage" || payload["action"] != "list" {
+		t.Fatalf("dns list code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"dns", "test", "dns-1"}, &payload, &action)
+	if code != cli.ExitOK || action != "dns_providers_manage" || payload["action"] != "test" || payload["id"] != "dns-1" {
+		t.Fatalf("dns test code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"domains", "delete", "dom-1", "--delete-dns"}, &payload, &action)
+	if code != cli.ExitOK || action != "domains_delete" || payload["domainId"] != "dom-1" || payload["deleteDnsRecord"] != true {
+		t.Fatalf("domains delete --delete-dns code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
 }

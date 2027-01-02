@@ -132,7 +132,7 @@
 </script>
 
 <svelte:head>
-	<title>Topology — GOPOD</title>
+	<title>Canvas — GOPOD</title>
 </svelte:head>
 
 <div class="relative flex h-full w-full flex-1 overflow-hidden bg-[var(--bg-canvas)] select-none">
@@ -153,7 +153,7 @@
 		>
 			<div class="flex shrink-0 items-center gap-2">
 				<ShareNetwork size={16} class="shrink-0 text-[var(--accent)]" />
-				<span class="text-xs font-semibold text-[var(--text-primary)]">Topology</span>
+				<span class="text-xs font-semibold text-[var(--text-primary)]">Canvas</span>
 			</div>
 
 			<div class="h-4 w-px shrink-0 bg-[var(--border)]"></div>

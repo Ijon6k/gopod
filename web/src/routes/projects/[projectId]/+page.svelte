@@ -193,8 +193,8 @@
 								'topology'
 									? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]'
 									: 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]'}"
-								title="Topology view"
-								aria-label="Topology view"
+								title="Canvas view"
+								aria-label="Canvas view"
 							>
 								<ShareNetwork size={14} />
 							</button>

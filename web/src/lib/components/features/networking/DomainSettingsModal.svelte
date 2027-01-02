@@ -46,6 +46,8 @@
 	let dnsProviderId = $state('');
 	let dnsTargetIp = $state('');
 	let dnsProxied = $state(false);
+	let maintenanceEnabled = $state(false);
+	let maintenanceHtml = $state('');
 
 	const dnsProviderOptions = $derived([
 		{ label: '— Select DNS provider —', value: '' },
@@ -129,6 +131,8 @@
 			dnsProxied = !!domain.dnsProxied;
 			autoSyncDns = false;
 			dnsTargetIp = '';
+			maintenanceEnabled = !!domain.maintenanceEnabled;
+			maintenanceHtml = domain.maintenanceHtml || '';
 		} else {
 			hostname = '';
 			selectedServiceId = services[0]?.id || '';
@@ -147,6 +151,8 @@
 			dnsProxied = false;
 			autoSyncDns = false;
 			dnsTargetIp = '';
+			maintenanceEnabled = false;
+			maintenanceHtml = '';
 		}
 		if (open) {
 			api.dns
@@ -229,7 +235,9 @@
 			dnsRecordId: domain?.dnsRecordId,
 			dnsProxied: selectedDnsProvider?.providerType === 'cloudflare' ? dnsProxied : false,
 			autoSyncDns: autoSyncDns && !!dnsProviderId,
-			dnsTargetIp: autoSyncDns && dnsTargetIp.trim() ? dnsTargetIp.trim() : undefined
+			dnsTargetIp: autoSyncDns && dnsTargetIp.trim() ? dnsTargetIp.trim() : undefined,
+			maintenanceEnabled,
+			maintenanceHtml: maintenanceHtml.trim() ? maintenanceHtml : ''
 		};
 
 		onsave(updated);
@@ -440,6 +448,47 @@
 			{/if}
 		</div>
 	{/if}
+
+	<!-- 6. Maintenance Mode (HTTP 503) -->
+	<div
+		class="flex flex-col gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-3"
+	>
+		<div class="flex items-center justify-between">
+			<div class="flex flex-col">
+				<span class="text-xs font-medium text-[var(--text-primary)]">Maintenance mode</span>
+				<span class="text-[11px] text-[var(--text-tertiary)]">
+					Return HTTP 503 Service Unavailable with a maintenance page instead of routing traffic
+				</span>
+			</div>
+			<Switch bind:checked={maintenanceEnabled} size="sm" aria-label="Maintenance mode" />
+		</div>
+
+		{#if maintenanceEnabled}
+			<div class="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+				<div class="flex items-center justify-between">
+					<span class="text-[11px] font-medium text-[var(--text-secondary)]">
+						Custom static HTML (optional)
+					</span>
+					{#if maintenanceHtml}
+						<button
+							type="button"
+							class="cursor-pointer text-[11px] text-[var(--accent)] hover:underline"
+							onclick={() => (maintenanceHtml = '')}
+						>
+							Reset to default
+						</button>
+					{/if}
+				</div>
+				<textarea
+					bind:value={maintenanceHtml}
+					rows={4}
+					placeholder="Leave blank to serve GoPod's built-in maintenance page"
+					aria-label="Custom maintenance HTML"
+					class="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+				></textarea>
+			</div>
+		{/if}
+	</div>
 
 	{#snippet footer()}
 		<Button variant="secondary" size="sm" disabled={saving} onclick={onclose}>Cancel</Button>

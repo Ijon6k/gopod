@@ -76,6 +76,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/domains/{id}", h.middleware.RequireAuth(h.handleUpdateDomain))
 	mux.HandleFunc("DELETE /api/domains/{id}", h.middleware.RequireAuth(h.handleDeleteDomain))
 	mux.HandleFunc("POST /api/domains/{id}/revalidate", h.middleware.RequireAuth(h.handleRevalidateDomain))
+	mux.HandleFunc("POST /api/domains/{id}/maintenance", h.middleware.RequireAuth(h.handleSetMaintenance))
 	mux.HandleFunc("GET /api/traffic/requests", h.middleware.RequireAuth(h.handleTrafficRequests))
 	mux.HandleFunc("GET /api/traffic/metrics", h.middleware.RequireAuth(h.handleTrafficMetrics))
 	mux.HandleFunc("GET /api/ingress/caddyfile", h.middleware.RequireAdmin(h.handleGetCaddyfile))
@@ -262,6 +263,31 @@ func (h *Handler) handleDeleteDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Domain rule deleted"})
+}
+
+func (h *Handler) handleSetMaintenance(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := h.ensureDomainAccess(w, r, id, true); !ok {
+		return
+	}
+	var req struct {
+		Enabled bool    `json:"enabled"`
+		HTML    *string `json:"html"`
+	}
+	if err := httputil.DecodeJSONBody(w, r, &req, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	updated, err := h.service.SetDomainMaintenance(r.Context(), id, req.Enabled, req.HTML)
+	if err != nil {
+		if errors.Is(err, ErrValidation) {
+			httputil.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, updated)
 }
 
 func (h *Handler) authorizeTrafficFilter(w http.ResponseWriter, r *http.Request, filter *TrafficFilter) (bool, map[string]bool, bool) {

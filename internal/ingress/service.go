@@ -407,6 +407,52 @@ func (s *Service) DeleteDomainWithOptions(ctx context.Context, id string, delete
 	return nil
 }
 
+const maxMaintenanceHTMLBytes = 64 * 1024
+
+func validateMaintenanceHTML(html string) error {
+	if len(html) > maxMaintenanceHTMLBytes {
+		return fmt.Errorf("%w: maintenance HTML exceeds 64 KiB limit", ErrValidation)
+	}
+	if strings.ContainsRune(html, '\x00') {
+		return fmt.Errorf("%w: maintenance HTML must not contain NUL bytes", ErrValidation)
+	}
+	return nil
+}
+
+// SetDomainMaintenance toggles per-domain maintenance mode (HTTP 503) and
+// optionally replaces custom static HTML when html is non-nil.
+func (s *Service) SetDomainMaintenance(ctx context.Context, id string, enabled bool, html *string) (*Domain, error) {
+	if s.repo == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	existing, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, errors.New("domain not found")
+	}
+	existing.MaintenanceEnabled = enabled
+	if html != nil {
+		if err := validateMaintenanceHTML(*html); err != nil {
+			return nil, err
+		}
+		existing.MaintenanceHTML = *html
+	}
+	if err := s.repo.Update(ctx, *existing); err != nil {
+		return nil, err
+	}
+	state := "disabled"
+	if enabled {
+		state = "enabled"
+	}
+	activity.RecordActivity(ctx, "operator", "domain.maintenance", "domain", id, existing.ProjectID, existing.ServiceID, "success",
+		fmt.Sprintf("Maintenance mode %s for '%s'", state, existing.Hostname), "")
+	s.asyncReconcile(ctx)
+	existing.computeBasicAuthState()
+	return existing, nil
+}
+
 // TrafficFilter specifies query criteria for Caddy access logs.
 type TrafficFilter struct {
 	Limit            int

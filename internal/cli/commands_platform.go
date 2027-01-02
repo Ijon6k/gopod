@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -114,9 +115,9 @@ func runDNS(e *env, args []string) error {
 }
 
 func runDomains(e *env, args []string) error {
-	var project, service, hostname, path, container string
+	var project, service, hostname, path, container, htmlFile string
 	var port int
-	var noTLS, websocket, reload, deleteDNS bool
+	var noTLS, websocket, reload, deleteDNS, enableMaint, disableMaint bool
 	var fs *flag.FlagSet
 	pos, err := subFlags("domains", args, func(f *flag.FlagSet) {
 		fs = f
@@ -125,11 +126,14 @@ func runDomains(e *env, args []string) error {
 		f.StringVar(&hostname, "hostname", "", "hostname")
 		f.StringVar(&path, "path", "/", "path prefix")
 		f.StringVar(&container, "container", "", "target container")
+		f.StringVar(&htmlFile, "html-file", "", "path to custom maintenance HTML file")
 		f.IntVar(&port, "port", 80, "container port")
 		f.BoolVar(&noTLS, "no-tls", false, "disable automatic HTTPS")
 		f.BoolVar(&websocket, "websocket", false, "enable websocket forwarding")
 		f.BoolVar(&reload, "reload", false, "reload Caddy")
 		f.BoolVar(&deleteDNS, "delete-dns", false, "also delete synced DNS record at provider")
+		f.BoolVar(&enableMaint, "enable", false, "enable maintenance mode")
+		f.BoolVar(&disableMaint, "disable", false, "disable maintenance mode")
 	})
 	if err != nil {
 		return err
@@ -205,6 +209,22 @@ func runDomains(e *env, args []string) error {
 			a["domainId"] = rest[0]
 		}
 		return e.action("domains_revalidate_dns", a)
+	case "maintenance":
+		if err := requireArgs(rest, 1, "gopod domains maintenance <domainId> --enable|--disable [--html-file page.html]"); err != nil {
+			return err
+		}
+		if enableMaint == disableMaint {
+			return errors.New("specify exactly one of --enable or --disable")
+		}
+		a := map[string]any{"domainId": rest[0], "enabled": enableMaint}
+		if htmlFile != "" {
+			raw, err := os.ReadFile(htmlFile)
+			if err != nil {
+				return fmt.Errorf("read maintenance html file: %w", err)
+			}
+			a["html"] = string(raw)
+		}
+		return e.action("domains_maintenance", a)
 	default:
 		return fmt.Errorf("unknown domains subcommand %q", verb)
 	}

@@ -13,8 +13,7 @@
 	let { children }: Props = $props();
 
 	let isFullBleed = $derived(page.url.pathname === '/topology');
-	let isLoginPage = $derived(page.url.pathname === '/login');
-	let isSetupPage = $derived(page.url.pathname === '/setup');
+	let isAuthPage = $derived(page.url.pathname === '/login' || page.url.pathname === '/setup');
 
 	onMount(() => {
 		ui.init();
@@ -25,16 +24,9 @@
      toast's 80px fallback box; relaxed so long messages stay fully readable
      (the measured height then reflects real content). -->
 <Toasty class="[&>*]:h-auto!">
-	{#if isLoginPage}
-		<!-- Standalone Full-Bleed Split-Screen View for Login -->
+	{#if isAuthPage}
+		<!-- Standalone Full-Bleed Split-Screen View for Login & Setup -->
 		<div class="min-h-dvh w-full bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-			{@render children()}
-		</div>
-	{:else if isSetupPage}
-		<!-- Standalone Fullscreen View for Setup -->
-		<div
-			class="box-border flex h-screen max-h-screen w-screen max-w-full flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] p-4 md:p-6"
-		>
 			{@render children()}
 		</div>
 	{:else}

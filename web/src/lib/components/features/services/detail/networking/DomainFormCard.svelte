@@ -32,7 +32,7 @@
 	let isCustomTarget = $state(false);
 	let customTargetName = $state('');
 	let targetPort = $state('3000');
-	let autoHttps = $state(true);
+	let autoHttps = $state(false);
 	let pathPrefix = $state('/');
 	let stripPath = $state(false);
 	let cors = $state(false);
@@ -272,7 +272,7 @@
 				stripPath = false;
 				cors = false;
 				hsts = true;
-				autoHttps = true;
+				autoHttps = false;
 				basicAuthEnabled = false;
 				basicAuthUser = '';
 				basicAuthPass = '';

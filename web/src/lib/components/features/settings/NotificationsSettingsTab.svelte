@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import type { NotificationChannel } from '$lib/api/system/types';
+	import { projects, services } from '$lib/data';
+	import { formatTimeAgo } from '$lib/utils/format';
 	import {
 		Button,
 		Field,
@@ -30,8 +32,20 @@
 	const availableEvents = [
 		{ id: 'deploy.succeeded', label: 'Deployment succeeded' },
 		{ id: 'deploy.failed', label: 'Deployment failed' },
+		{ id: 'backup.succeeded', label: 'Backup completed' },
 		{ id: 'backup.failed', label: 'Backup / S3 mirror failed' },
-		{ id: 'container.alert', label: 'Container health alert' }
+		{ id: 'container.alert', label: 'Container health alert' },
+		{ id: 'service.lifecycle', label: 'Service lifecycle changes' },
+		{ id: 'domain.changed', label: 'Domain & ingress changes' },
+		{ id: 'security.alert', label: 'Security & access alerts' }
+	];
+
+	const eventPresets: { label: string; events: string[] }[] = [
+		{ label: 'Critical Only', events: ['deploy.failed', 'backup.failed', 'security.alert'] },
+		{ label: 'Deployments', events: ['deploy.succeeded', 'deploy.failed', 'service.lifecycle'] },
+		{ label: 'Backups & Storage', events: ['backup.succeeded', 'backup.failed'] },
+		{ label: 'Security & Audit', events: ['security.alert', 'domain.changed'] },
+		{ label: 'Full Operations', events: availableEvents.map((e) => e.id) }
 	];
 
 	let channels = $state<NotificationChannel[]>([]);
@@ -47,7 +61,34 @@
 	let formWebhookUrl = $state('');
 	let formBotToken = $state('');
 	let formChatId = $state('');
+	let formProjectId = $state('');
+	let formServiceId = $state('');
 	let formEvents = $state<string[]>(['deploy.failed', 'backup.failed']);
+
+	let projectOptions = $derived([
+		{ label: 'All projects', value: '' },
+		...projects.map((p) => ({ label: p.name, value: p.id }))
+	]);
+
+	let serviceOptions = $derived([
+		{ label: 'All services', value: '' },
+		...services
+			.filter((s) => !formProjectId || s.projectId === formProjectId)
+			.map((s) => ({ label: s.name, value: s.id }))
+	]);
+
+	function scopeLabel(ch: NotificationChannel): string {
+		const proj = ch.projectId
+			? projects.find((p) => p.id === ch.projectId)?.name || ch.projectId
+			: '';
+		const svc = ch.serviceId
+			? services.find((s) => s.id === ch.serviceId)?.name || ch.serviceId
+			: '';
+		if (proj && svc) return `${proj} / ${svc}`;
+		if (svc) return `Service: ${svc}`;
+		if (proj) return `Project: ${proj}`;
+		return 'All projects';
+	}
 
 	async function loadChannels() {
 		isLoading = true;
@@ -79,6 +120,8 @@
 		formWebhookUrl = '';
 		formBotToken = '';
 		formChatId = '';
+		formProjectId = '';
+		formServiceId = '';
 		formEvents = ['deploy.failed', 'backup.failed'];
 		showForm = true;
 	}
@@ -90,6 +133,8 @@
 		formWebhookUrl = '';
 		formBotToken = '';
 		formChatId = ch.chatId || '';
+		formProjectId = ch.projectId || '';
+		formServiceId = ch.serviceId || '';
 		formEvents = [...(ch.events || ['deploy.failed', 'backup.failed'])];
 		showForm = true;
 	}
@@ -113,7 +158,9 @@
 					botToken:
 						formProvider === 'telegram' && formBotToken.trim() ? formBotToken.trim() : undefined,
 					chatId: formProvider === 'telegram' ? formChatId.trim() : undefined,
-					events: formEvents
+					events: formEvents,
+					projectId: formProjectId,
+					serviceId: formServiceId
 				});
 				channels = channels.map((item) => (item.id === updated.id ? updated : item));
 				closeForm();
@@ -130,6 +177,8 @@
 					botToken: formProvider === 'telegram' ? formBotToken.trim() : undefined,
 					chatId: formProvider === 'telegram' ? formChatId.trim() : undefined,
 					events: formEvents,
+					projectId: formProjectId || undefined,
+					serviceId: formServiceId || undefined,
 					enabled: true
 				});
 				channels = [created, ...channels];
@@ -294,8 +343,45 @@
 					</Banner>
 				{/if}
 
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<Field label="Project scope">
+						<Select
+							bind:value={formProjectId}
+							options={projectOptions}
+							onValueChange={() => {
+								if (
+									formServiceId &&
+									!services.some(
+										(s) =>
+											s.id === formServiceId && (!formProjectId || s.projectId === formProjectId)
+									)
+								) {
+									formServiceId = '';
+								}
+							}}
+							size="sm"
+						/>
+					</Field>
+					<Field label="Service scope">
+						<Select bind:value={formServiceId} options={serviceOptions} size="sm" />
+					</Field>
+				</div>
+
 				<div class="flex flex-col gap-2">
-					<span class="text-xs font-medium text-[var(--text-secondary)]">Subscribed events</span>
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<span class="text-xs font-medium text-[var(--text-secondary)]">Subscribed events</span>
+						<div class="flex flex-wrap items-center gap-1.5">
+							{#each eventPresets as preset (preset.label)}
+								<button
+									type="button"
+									onclick={() => (formEvents = [...preset.events])}
+									class="cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+								>
+									{preset.label}
+								</button>
+							{/each}
+						</div>
+					</div>
 					<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 						{#each availableEvents as ev (ev.id)}
 							<label
@@ -333,7 +419,13 @@
 							Provider
 						</TableHead>
 						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]">
+							Scope
+						</TableHead>
+						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]">
 							Events
+						</TableHead>
+						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]">
+							Delivery
 						</TableHead>
 						<TableHead class="px-3 py-2.5 text-xs font-semibold text-[var(--text-tertiary)]">
 							Enabled
@@ -348,13 +440,13 @@
 				<TableBody class="divide-y divide-[var(--border-subtle)]">
 					{#if isLoading}
 						<TableRow>
-							<TableCell colspan={5} class="py-6 text-center text-xs text-[var(--text-tertiary)]">
+							<TableCell colspan={7} class="py-6 text-center text-xs text-[var(--text-tertiary)]">
 								Loading notification channels…
 							</TableCell>
 						</TableRow>
 					{:else if channels.length === 0}
 						<TableRow>
-							<TableCell colspan={5} class="py-6 text-center text-xs text-[var(--text-tertiary)]">
+							<TableCell colspan={7} class="py-6 text-center text-xs text-[var(--text-tertiary)]">
 								No alert channels configured yet. Add Discord or Telegram above to receive deploy
 								and backup notifications.
 							</TableCell>
@@ -375,8 +467,33 @@
 								<TableCell class="px-3 py-2.5">
 									<Badge variant="neutral">{ch.provider}</Badge>
 								</TableCell>
+								<TableCell class="px-3 py-2.5">
+									<Badge
+										variant={ch.projectId || ch.serviceId ? 'info' : 'neutral'}
+										class="text-[11px]"
+									>
+										{scopeLabel(ch)}
+									</Badge>
+								</TableCell>
 								<TableCell class="px-3 py-2.5 text-xs text-[var(--text-secondary)]">
 									{(ch.events || []).join(', ')}
+								</TableCell>
+								<TableCell class="px-3 py-2.5">
+									{#if ch.lastError}
+										<Badge
+											variant="error"
+											class="max-w-[160px] truncate text-[11px]"
+											title={ch.lastError}
+										>
+											Error
+										</Badge>
+									{:else if ch.lastSentAt}
+										<span class="text-[11px] text-[var(--text-tertiary)] tabular-nums">
+											{formatTimeAgo(ch.lastSentAt)}
+										</span>
+									{:else}
+										<span class="text-[11px] text-[var(--text-muted)]">Never</span>
+									{/if}
 								</TableCell>
 								<TableCell class="px-3 py-2.5">
 									<Switch checked={ch.enabled} onCheckedChange={() => handleToggleEnabled(ch)} />

@@ -102,7 +102,7 @@
 			{server}
 			{runningServices}
 			{totalServices}
-			{degradedServices}
+			degradedServices={incidents.length}
 			{cpuHistory}
 			{memoryHistory}
 			{storageHistory}

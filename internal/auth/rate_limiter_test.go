@@ -178,3 +178,33 @@ func TestRateLimiterPruneIsAmortized(t *testing.T) {
 		t.Fatalf("explicit prune must sweep everything elapsed, %d left", afterPrune)
 	}
 }
+
+func TestClientIPHandlesCFConnectingIP(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8")
+
+	// Untrusted peer spoofing CF-Connecting-IP must be ignored.
+	untrusted := httptest.NewRequest("GET", "/api/auth/me", nil)
+	untrusted.RemoteAddr = "203.0.113.50:1234"
+	untrusted.Header.Set("CF-Connecting-IP", "198.51.100.99")
+	if got := ClientIP(untrusted); got != "203.0.113.50" {
+		t.Fatalf("expected untrusted peer IP, got %q", got)
+	}
+
+	// Trusted proxy supplying CF-Connecting-IP must be honored.
+	trusted := httptest.NewRequest("GET", "/api/auth/me", nil)
+	trusted.RemoteAddr = "10.90.4.2:443"
+	trusted.Header.Set("CF-Connecting-IP", "198.51.100.42")
+	trusted.Header.Set("X-Forwarded-For", "10.90.4.1, 10.90.4.2")
+	if got := ClientIP(trusted); got != "198.51.100.42" {
+		t.Fatalf("expected CF-Connecting-IP from trusted proxy, got %q", got)
+	}
+
+	// Trusted proxy with CF-Connecting-IP set to another trusted IP falls back to XFF.
+	fallback := httptest.NewRequest("GET", "/api/auth/me", nil)
+	fallback.RemoteAddr = "10.90.4.2:443"
+	fallback.Header.Set("CF-Connecting-IP", "10.0.0.5")
+	fallback.Header.Set("X-Forwarded-For", "198.51.100.77, 10.90.4.2")
+	if got := ClientIP(fallback); got != "198.51.100.77" {
+		t.Fatalf("expected XFF fallback IP, got %q", got)
+	}
+}

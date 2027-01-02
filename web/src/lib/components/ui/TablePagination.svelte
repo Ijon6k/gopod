@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Pagination } from 'kumo-svelte';
+	import Select from './Select.svelte';
 
 	interface Props {
 		page?: number;
@@ -67,12 +68,21 @@
 				/>
 				{#if showRowsPerPage}
 					<Pagination.Separator class="hidden h-5 border-l border-[var(--border)] sm:block" />
-					<Pagination.PageSize
-						value={pageSize}
-						options={resolvedOptions}
-						label="Per page:"
-						onChange={handleSizeChange}
-					/>
+					<div class="flex items-center gap-2">
+						<span class="text-xs text-[var(--text-tertiary)]">Per page:</span>
+						<Select
+							value={String(pageSize)}
+							options={resolvedOptions.map((n) => ({ label: String(n), value: String(n) }))}
+							onValueChange={(v) => {
+								const n = Number(v);
+								if (n > 0) handleSizeChange(n);
+							}}
+							required={true}
+							size="sm"
+							class="w-[72px]"
+							aria-label="Rows per page"
+						/>
+					</div>
 				{/if}
 			</div>
 			<Pagination.Controls controls="full" class="grow-0" />

@@ -62,7 +62,6 @@
 			<InputGroupButton
 				icon={visible ? EyeSlash : Eye}
 				{disabled}
-				tabindex={-1}
 				aria-label={visible ? 'Hide password' : 'Show password'}
 				onclick={() => (visible = !visible)}
 			/>

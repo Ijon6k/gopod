@@ -156,13 +156,13 @@
 							>
 								{#if ev.secret}
 									<PasswordInput
-										bind:value={envValues[ev.key]}
+										bind:value={() => envValues[ev.key] ?? '', (v) => (envValues[ev.key] = v)}
 										placeholder={ev.placeholder || ev.default}
 									/>
 								{:else}
 									<Input
 										type="text"
-										bind:value={envValues[ev.key]}
+										bind:value={() => envValues[ev.key] ?? '', (v) => (envValues[ev.key] = v)}
 										placeholder={ev.placeholder || ev.default}
 									/>
 								{/if}
@@ -228,9 +228,8 @@
 				<Field label="Target project">
 					<Select
 						label=""
-						value={targetProject}
+						bind:value={targetProject}
 						options={projects.map((p) => ({ label: p.name, value: p.id }))}
-						onValueChange={(v) => typeof v === 'string' && (targetProject = v)}
 						size="sm"
 					/>
 				</Field>

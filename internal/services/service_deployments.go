@@ -541,10 +541,12 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 
 	if s.notifier != nil && status != "cancelled" {
 		fields := map[string]string{
-			"Service":  svc.Name,
-			"Project":  svc.ProjectID,
-			"Trigger":  depRecord.Trigger,
-			"Duration": duration,
+			"Service":   svc.Name,
+			"Project":   svc.ProjectID,
+			"projectId": svc.ProjectID,
+			"serviceId": svc.ID,
+			"Trigger":   depRecord.Trigger,
+			"Duration":  duration,
 		}
 		if status == "success" {
 			s.notifier.NotifyAsync("deploy.succeeded", "Deployment Succeeded: "+svc.Name,

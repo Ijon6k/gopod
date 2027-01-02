@@ -34,6 +34,14 @@ export const domainsApi = {
 		return res.data;
 	},
 
+	async setMaintenance(id: string, enabled: boolean, html?: string): Promise<Domain> {
+		const res = await apiClient.post<Domain>(
+			`/domains/${encodeURIComponent(id)}/maintenance`,
+			html === undefined ? { enabled } : { enabled, html }
+		);
+		return res.data;
+	},
+
 	async getCaddyfile(): Promise<{
 		caddyfile: string;
 		customCaddyfile?: string;

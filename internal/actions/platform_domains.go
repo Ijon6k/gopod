@@ -175,6 +175,43 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 			},
 		},
 		{
+			Name:        "domains_maintenance",
+			Category:    "domains",
+			Description: "Enable or disable HTTP 503 maintenance mode for a domain with optional custom static HTML.",
+			InputSchema: objSchema(map[string]any{
+				"domainId": strProp("Domain ID"),
+				"enabled":  boolProp("Enable (true) or disable (false) maintenance mode"),
+				"html":     strProp("Optional custom static HTML page (empty string resets to default)"),
+			}, "domainId", "enabled"),
+			Permission:    auth.PermissionManageDomains,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					DomainID string  `json:"domainId"`
+					Enabled  bool    `json:"enabled"`
+					HTML     *string `json:"html"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				existing, err := deps.Ingress.GetDomain(ctx, strings.TrimSpace(in.DomainID))
+				if err != nil || existing == nil {
+					return nil, errors.New("domain not found")
+				}
+				if err := ensureProjectAccess(ctx, caller, deps.Access, existing.ProjectID); err != nil {
+					return nil, err
+				}
+				if deps.Access != nil && caller.User != nil && !caller.User.IsAdmin() {
+					allowed, err := deps.Access.CanAccessService(ctx, caller.User.ID, existing.ProjectID, existing.ServiceID)
+					if err != nil || !allowed {
+						return nil, fmt.Errorf("%w: access to domain service denied", ErrForbidden)
+					}
+				}
+				return deps.Ingress.SetDomainMaintenance(ctx, existing.ID, in.Enabled, in.HTML)
+			},
+		},
+		{
 			Name:        "domains_revalidate_dns",
 			Category:    "domains",
 			Description: "Revalidate DNS A-record status for a domain and optionally reload Caddy ingress.",

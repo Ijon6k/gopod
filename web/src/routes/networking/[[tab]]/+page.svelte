@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { PageHeader, Tabs, Button, ConfirmDialog } from '$lib/components/ui';
+	import { PageHeader, Tabs, Button, ConfirmDialog, Checkbox } from '$lib/components/ui';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import { cleanHostname } from '$lib/utils/domain';
@@ -90,17 +90,24 @@
 	}
 
 	let deletingDomainId = $state<string | null>(null);
+	let deleteDnsAtProvider = $state(false);
+	let deletingDomain = $derived(
+		deletingDomainId ? (dataStore.domains.find((d) => d.id === deletingDomainId) ?? null) : null
+	);
 
 	function handleDeleteDomain(id: string) {
+		deleteDnsAtProvider = false;
 		deletingDomainId = id;
 	}
 
 	async function confirmDeleteDomain() {
 		if (!deletingDomainId) return;
 		const id = deletingDomainId;
+		const removeDns = deleteDnsAtProvider;
 		deletingDomainId = null;
+		deleteDnsAtProvider = false;
 		try {
-			await dataStore.deleteDomain(id);
+			await dataStore.deleteDomain(id, removeDns);
 			toast.add({
 				title: 'Domain Removed',
 				description: 'Domain routing rule deleted.',
@@ -249,5 +256,25 @@
 	variant="danger"
 	confirmText="Remove"
 	onconfirm={confirmDeleteDomain}
-	oncancel={() => (deletingDomainId = null)}
-/>
+	oncancel={() => {
+		deletingDomainId = null;
+		deleteDnsAtProvider = false;
+	}}
+>
+	{#if deletingDomain?.dnsProviderId && deletingDomain?.dnsRecordId}
+		<div
+			class="flex cursor-pointer items-start gap-2.5 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-3 select-none"
+		>
+			<Checkbox bind:checked={deleteDnsAtProvider} id="delete-dns-record" class="mt-0.5" />
+			<label for="delete-dns-record" class="flex cursor-pointer flex-col gap-0.5">
+				<span class="text-xs font-medium text-[var(--text-primary)]">
+					Also delete DNS record at provider
+				</span>
+				<span class="text-[11px] text-[var(--text-tertiary)]">
+					Removes the synced DNS record for {deletingDomain.hostname}. Leave unchecked to keep DNS
+					pointing to this host.
+				</span>
+			</label>
+		</div>
+	{/if}
+</ConfirmDialog>

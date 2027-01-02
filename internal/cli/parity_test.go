@@ -382,4 +382,10 @@ func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
 	if code != cli.ExitOK || action != "domains_delete" || payload["domainId"] != "dom-1" || payload["deleteDnsRecord"] != true {
 		t.Fatalf("domains delete --delete-dns code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"domains", "maintenance", "dom-1", "--enable"}, &payload, &action)
+	if code != cli.ExitOK || action != "domains_maintenance" || payload["domainId"] != "dom-1" || payload["enabled"] != true {
+		t.Fatalf("domains maintenance --enable code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
 }

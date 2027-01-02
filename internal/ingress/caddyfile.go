@@ -12,6 +12,41 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+const defaultMaintenanceHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Service under maintenance</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0d12;color:#f4f4f5;font-family:system-ui,-apple-system,sans-serif;padding:24px}
+.card{max-width:440px;text-align:center;border:1px solid #27272a;background:#11131a;border-radius:12px;padding:36px 28px}
+h1{margin:0 0 10px;font-size:20px;font-weight:600}
+p{margin:0;color:#a1a1aa;font-size:14px;line-height:1.5}
+</style>
+</head>
+<body><div class="card"><h1>Service under maintenance</h1><p>We are performing scheduled maintenance. Please check back shortly.</p></div></body>
+</html>`
+
+func writeMaintenanceBlock(b *strings.Builder, indent, customHTML string) {
+	body := strings.TrimSpace(customHTML)
+	if body == "" {
+		body = defaultMaintenanceHTML
+	}
+	delim := "GOPOD_MAINT_EOF"
+	for i := 1; strings.Contains(body, delim); i++ {
+		delim = fmt.Sprintf("GOPOD_MAINT_EOF_%d", i)
+	}
+	fmt.Fprintf(b, "%sheader Content-Type \"text/html; charset=utf-8\"\n", indent)
+	fmt.Fprintf(b, "%sheader Retry-After \"300\"\n", indent)
+	fmt.Fprintf(b, "%srespond <<%s 503\n", indent, delim)
+	b.WriteString(body)
+	if !strings.HasSuffix(body, "\n") {
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(b, "%s%s\n", indent, delim)
+}
+
 func formatCaddySiteHost(host string) string {
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
 		return "[" + host + "]"
@@ -245,10 +280,18 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 					stripOrHandle = "handle_path"
 				}
 				fmt.Fprintf(&b, "    %s %s* {\n", stripOrHandle, path)
-				fmt.Fprintf(&b, "        reverse_proxy %s\n", targetUpstream)
+				if item.domain.MaintenanceEnabled {
+					writeMaintenanceBlock(&b, "        ", item.domain.MaintenanceHTML)
+				} else {
+					fmt.Fprintf(&b, "        reverse_proxy %s\n", targetUpstream)
+				}
 				b.WriteString("    }\n")
 			} else {
-				fmt.Fprintf(&b, "    reverse_proxy %s\n", targetUpstream)
+				if item.domain.MaintenanceEnabled {
+					writeMaintenanceBlock(&b, "    ", item.domain.MaintenanceHTML)
+				} else {
+					fmt.Fprintf(&b, "    reverse_proxy %s\n", targetUpstream)
+				}
 			}
 		} else {
 			// Order specific path prefixes before catch-all "/" so Caddy evaluates
@@ -272,7 +315,11 @@ func (r *Reconciler) GenerateCaddyfile(domains []Domain) string {
 					b.WriteString("    handle {\n")
 				}
 				writeBasicAuth("        ", item.basicAuthUser, item.basicAuthHash)
-				fmt.Fprintf(&b, "        reverse_proxy %s\n", targetUpstream)
+				if item.domain.MaintenanceEnabled {
+					writeMaintenanceBlock(&b, "        ", item.domain.MaintenanceHTML)
+				} else {
+					fmt.Fprintf(&b, "        reverse_proxy %s\n", targetUpstream)
+				}
 				b.WriteString("    }\n")
 			}
 		}

@@ -205,6 +205,9 @@
 												{domain.pathPrefix}
 											</span>
 										{/if}
+										{#if domain.maintenanceEnabled}
+											<Badge variant="warning" class="text-[10px]">Maintenance</Badge>
+										{/if}
 										<a
 											href={getDomainUrl(domain)}
 											target="_blank"

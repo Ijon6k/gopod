@@ -54,6 +54,8 @@ export interface Domain {
 	basicAuthPass?: string;
 	/** Computed by the backend: a password hash is stored for this domain. */
 	hasBasicAuth?: boolean;
+	maintenanceEnabled?: boolean;
+	maintenanceHtml?: string;
 	basicAuthUsers?: { username: string; hash: string }[];
 	customHeaders?: Record<string, string>;
 	rateLimitRps?: number;

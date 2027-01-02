@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,7 +97,7 @@ func (r *Reconciler) ReadAccessLogs(limit int) []AccessLogItem {
 
 		host, _ := req["host"].(string)
 		method, _ := req["method"].(string)
-		remoteIP, _ := req["remote_ip"].(string)
+		clientIP := extractAccessLogClientIP(req)
 		status, _ := raw["status"].(float64)
 		duration, _ := raw["duration"].(float64)
 		ts, _ := raw["ts"].(float64)
@@ -153,7 +154,7 @@ func (r *Reconciler) ReadAccessLogs(limit int) []AccessLogItem {
 			ID:          fmt.Sprintf("log-%d", len(logs)+1),
 			Timestamp:   logTime.Format(time.RFC3339),
 			TimeAgo:     timeAgo(logTime),
-			ClientIP:    remoteIP,
+			ClientIP:    clientIP,
 			Method:      method,
 			Host:        host,
 			URI:         uri,
@@ -168,6 +169,76 @@ func (r *Reconciler) ReadAccessLogs(limit int) []AccessLogItem {
 	}
 
 	return logs
+}
+
+func isPrivateOrLoopbackIP(raw string) bool {
+	ip := net.ParseIP(strings.Trim(strings.TrimSpace(raw), "[]"))
+	if ip == nil {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()
+}
+
+func headerValueCaseInsensitive(headers map[string]interface{}, target string) string {
+	for k, v := range headers {
+		if !strings.EqualFold(k, target) {
+			continue
+		}
+		switch val := v.(type) {
+		case []interface{}:
+			if len(val) > 0 {
+				if s, ok := val[0].(string); ok {
+					return strings.TrimSpace(s)
+				}
+			}
+		case string:
+			return strings.TrimSpace(val)
+		}
+	}
+	return ""
+}
+
+// extractAccessLogClientIP resolves the visitor IP from a Caddy JSON access log
+// request object, preferring Cloudflare/Caddy forwarded headers over the
+// container bridge remote_ip when behind a proxy or tunnel.
+func extractAccessLogClientIP(req map[string]interface{}) string {
+	headers, _ := req["headers"].(map[string]interface{})
+	remoteIP, _ := req["remote_ip"].(string)
+	clientIP, _ := req["client_ip"].(string)
+	remoteIP = strings.TrimSpace(remoteIP)
+	clientIP = strings.TrimSpace(clientIP)
+
+	if headers != nil {
+		if cf := headerValueCaseInsensitive(headers, "Cf-Connecting-Ip"); cf != "" {
+			if ip := net.ParseIP(strings.Trim(cf, "[]")); ip != nil && !isPrivateOrLoopbackIP(ip.String()) {
+				return ip.String()
+			}
+		}
+	}
+
+	if clientIP != "" && !isPrivateOrLoopbackIP(clientIP) {
+		return clientIP
+	}
+
+	if headers != nil {
+		if xff := headerValueCaseInsensitive(headers, "X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				candidate := strings.Trim(strings.TrimSpace(parts[i]), "[]")
+				if ip := net.ParseIP(candidate); ip != nil && !isPrivateOrLoopbackIP(ip.String()) {
+					return ip.String()
+				}
+			}
+		}
+	}
+
+	if clientIP != "" {
+		return clientIP
+	}
+	return remoteIP
 }
 
 func timeAgo(t time.Time) string {

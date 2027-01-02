@@ -234,7 +234,7 @@
 		{ id: 'containers', label: 'Containers' },
 		{ id: 'environment', label: 'Environment' },
 		{ id: 'quadlet', label: 'Quadlet' },
-		{ id: 'domains', label: 'Domains' },
+		{ id: 'domains', label: 'Networking' },
 		{ id: 'deployments', label: 'Deployments' },
 		{ id: 'monitoring', label: 'Monitoring' },
 		{ id: 'logs', label: 'Logs' },
@@ -244,7 +244,9 @@
 
 	$effect(() => {
 		const requested = page.url.searchParams.get('tab');
-		if (requested && tabs.some((t) => t.id === requested)) {
+		if (requested === 'networking') {
+			activeTab = 'domains';
+		} else if (requested && tabs.some((t) => t.id === requested)) {
 			activeTab = requested;
 		}
 	});

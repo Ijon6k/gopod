@@ -29,7 +29,9 @@
 		CloudCheck,
 		Warning,
 		HardDrive,
-		ArrowsClockwise
+		ArrowsClockwise,
+		ArrowRight,
+		ShareNetwork
 	} from 'phosphor-svelte';
 	import { DomainFormCard } from '../networking';
 
@@ -56,6 +58,56 @@
 	});
 
 	let serviceDomains = $derived(dataStore.domains.filter((d) => d.serviceId === service.id));
+	let serviceContainers = $derived(
+		dataStore.containers.filter(
+			(c) => c.serviceId === service.id || c.labels?.['gopod.service'] === service.id
+		)
+	);
+	let attachedNetworks = $derived.by(() => {
+		const containerNames = new Set(serviceContainers.flatMap((c) => [c.name, c.id]));
+		const matches = dataStore.networks.filter((n) => {
+			if (Array.isArray(n.containers) && n.containers.some((id) => containerNames.has(id))) {
+				return true;
+			}
+			return n.name === 'gopod-net';
+		});
+		if (matches.length > 0) return matches;
+		return [
+			{
+				id: 'gopod-net',
+				name: 'gopod-net',
+				driver: 'bridge',
+				projects: [],
+				subnet: '',
+				gateway: '',
+				internal: false,
+				dnsEnabled: true
+			}
+		];
+	});
+	let internalEndpoints = $derived.by(() => {
+		const hostnames =
+			serviceContainers.length > 0
+				? [...new Set(serviceContainers.map((c) => c.name).filter(Boolean))]
+				: [service.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')];
+		const ports = [
+			...new Set(
+				[...serviceDomains.map((d) => d.containerPort), service.port].filter(
+					(p): p is number => typeof p === 'number' && p > 0
+				)
+			)
+		];
+		if (ports.length === 0) {
+			return hostnames.map((host) => ({ host, port: 0, address: host }));
+		}
+		const out: { host: string; port: number; address: string }[] = [];
+		for (const host of hostnames.slice(0, 4)) {
+			for (const port of ports.slice(0, 3)) {
+				out.push({ host, port, address: `${host}:${port}` });
+			}
+		}
+		return out.slice(0, 6);
+	});
 
 	let isAdding = $state(false);
 	let isSaving = $state(false);
@@ -431,6 +483,59 @@
 					{/if}
 				</TableBody>
 			</Table>
+		</div>
+	</LayerCard>
+
+	<!-- Internal Network & DNS Card -->
+	<LayerCard class="flex flex-col overflow-hidden p-0">
+		<div
+			class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-table-header)] px-4 py-3"
+		>
+			<div class="flex items-center gap-2">
+				<ShareNetwork size={15} class="text-[var(--accent)]" />
+				<h3 class="m-0 text-sm font-semibold text-[var(--text-primary)]">Internal Network & DNS</h3>
+			</div>
+			<div class="flex flex-wrap items-center gap-1.5">
+				{#each attachedNetworks as net (net.id || net.name)}
+					<Badge variant="neutral" class="font-mono text-[11px]">
+						{net.name} ({net.driver || 'bridge'})
+					</Badge>
+				{/each}
+			</div>
+		</div>
+		<div class="flex flex-col gap-3 p-4 text-xs">
+			<p class="m-0 text-[var(--text-secondary)]">
+				Reachable by other services on the same network without exposing public ports.
+			</p>
+			<div class="flex flex-col divide-y divide-[var(--border-subtle)]">
+				{#each internalEndpoints as ep (ep.address)}
+					<div class="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+						<div class="flex min-w-0 items-center gap-2">
+							<span class="text-[var(--text-tertiary)]">Internal hostname</span>
+							<code
+								class="truncate rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-table-row)] px-2 py-0.5 text-xs font-[var(--font-mono)] font-medium text-[var(--text-primary)]"
+							>
+								{ep.address}
+							</code>
+						</div>
+						<CopyButton text={ep.address} label="Copy" variant="button" />
+					</div>
+				{/each}
+			</div>
+			<div
+				class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3"
+			>
+				<span class="text-[var(--text-tertiary)]">
+					Create or inspect custom bridge networks in Podman runtime settings.
+				</span>
+				<a
+					href="/runtime/networks"
+					class="inline-flex min-h-[28px] items-center gap-1 text-xs font-medium text-[var(--accent)] no-underline hover:underline"
+				>
+					Manage networks
+					<ArrowRight size={13} />
+				</a>
+			</div>
 		</div>
 	</LayerCard>
 </div>

@@ -277,7 +277,7 @@
 				</div>
 				<p class="m-0 text-xs text-[var(--text-tertiary)]">
 					Environment values are stored encrypted in the Environment tab; Compose keeps
-					<code class="font-mono">${'{'}VAR{'}'}</code> references.
+					<code class="font-mono">$&#123;VAR&#125;</code> references.
 				</p>
 
 				{#if previewError}

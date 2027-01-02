@@ -20,7 +20,7 @@
 	import ProjectList from '$lib/components/features/home/ProjectList.svelte';
 	import ActiveDomainsCard from '$lib/components/features/home/ActiveDomainsCard.svelte';
 	import RecentDeployments from '$lib/components/features/home/RecentDeployments.svelte';
-	import QuickActionsCard from '$lib/components/features/home/QuickActionsCard.svelte';
+	import QuickActionsBar from '$lib/components/features/home/QuickActionsBar.svelte';
 	import OnboardingCard from '$lib/components/features/home/OnboardingCard.svelte';
 	import { detectHomeIncidents } from '$lib/components/features/home/home-helpers';
 
@@ -111,6 +111,9 @@
 		<!-- Row 2: Dynamic Needs Attention Strip -->
 		<NeedsAttention {incidents} inFlightDeployments={inFlight} />
 
+		<!-- Row 2b: Compact Quick Actions Strip -->
+		<QuickActionsBar {server} {containers} />
+
 		<!-- Row 3: Split Bento Grid (7 : 5) -->
 		{#if freshInstall}
 			<OnboardingCard />
@@ -122,12 +125,6 @@
 				</div>
 				<div class="col-span-12 flex flex-col gap-4 lg:col-span-5">
 					<RecentDeployments {deployments} />
-					<QuickActionsCard
-						{server}
-						{containers}
-						projectsCount={projects.length}
-						domainsCount={domains.length}
-					/>
 				</div>
 			</div>
 		{/if}

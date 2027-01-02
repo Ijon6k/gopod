@@ -1,54 +1,34 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Badge, Button, LayerCard } from '$lib/components/ui';
 	import { cn } from '$lib/utils/cn';
 	import { pluralize } from '$lib/utils/format';
 	import { ArrowRight, X } from 'phosphor-svelte';
-	import {
-		loadDismissedIncidents,
-		saveDismissedIncidents,
-		type HomeIncident
-	} from './home-helpers';
+	import type { HomeIncident } from './home-helpers';
 
 	interface Props {
 		incidents: HomeIncident[];
+		dismissedActiveCount?: number;
 		inFlightDeployments?: number;
+		ondismiss?: (fingerprint: string) => void;
+		onresetdismissed?: () => void;
 		class?: string;
 	}
 
-	let { incidents, inFlightDeployments = 0, class: className = '' }: Props = $props();
+	let {
+		incidents,
+		dismissedActiveCount = 0,
+		inFlightDeployments = 0,
+		ondismiss,
+		onresetdismissed,
+		class: className = ''
+	}: Props = $props();
 
-	let dismissed = $state<Set<string>>(new Set());
-
-	onMount(() => {
-		dismissed = loadDismissedIncidents();
-	});
-
-	let visibleIncidents = $derived(incidents.filter((item) => !dismissed.has(item.fingerprint)));
-	let dismissedActiveCount = $derived(incidents.length - visibleIncidents.length);
-	let displayed = $derived(visibleIncidents.slice(0, 5));
-	let hasCritical = $derived(visibleIncidents.some((item) => item.severity === 'critical'));
-
-	function dismiss(fingerprint: string) {
-		const next = new Set(dismissed);
-		next.add(fingerprint);
-		dismissed = next;
-		saveDismissedIncidents(next);
-	}
-
-	function resetDismissed() {
-		const activeKeys = new Set(incidents.map((item) => item.fingerprint));
-		const next = new Set<string>();
-		for (const key of dismissed) {
-			if (!activeKeys.has(key)) next.add(key);
-		}
-		dismissed = next;
-		saveDismissedIncidents(next);
-	}
+	let displayed = $derived(incidents.slice(0, 5));
+	let hasCritical = $derived(incidents.some((item) => item.severity === 'critical'));
 </script>
 
-{#if visibleIncidents.length === 0}
+{#if incidents.length === 0}
 	<LayerCard class={cn('flex flex-wrap items-center justify-between gap-3 px-4 py-2.5', className)}>
 		<div class="flex min-w-0 items-center gap-2.5">
 			<span class="size-2 shrink-0 rounded-full bg-[var(--status-green)]" aria-hidden="true"></span>
@@ -62,8 +42,8 @@
 				</span>
 			{/if}
 		</div>
-		{#if dismissedActiveCount > 0}
-			<Button variant="ghost" size="sm" class="min-h-[28px] text-xs" onclick={resetDismissed}>
+		{#if dismissedActiveCount > 0 && onresetdismissed}
+			<Button variant="ghost" size="sm" class="min-h-[28px] text-xs" onclick={onresetdismissed}>
 				Reset dismissed ({dismissedActiveCount})
 			</Button>
 		{/if}
@@ -83,22 +63,22 @@
 				></span>
 				<h2 class="m-0 text-[13px] font-semibold text-[var(--text-primary)]">Needs attention</h2>
 				<Badge variant={hasCritical ? 'error' : 'warning'} class="text-[11px] tabular-nums">
-					{visibleIncidents.length}
+					{incidents.length}
 				</Badge>
 			</div>
 			<div class="flex items-center gap-2">
-				{#if dismissedActiveCount > 0}
-					<Button variant="ghost" size="sm" class="min-h-[28px] text-xs" onclick={resetDismissed}>
+				{#if dismissedActiveCount > 0 && onresetdismissed}
+					<Button variant="ghost" size="sm" class="min-h-[28px] text-xs" onclick={onresetdismissed}>
 						Reset dismissed ({dismissedActiveCount})
 					</Button>
 				{/if}
-				{#if visibleIncidents.length > 5}
+				{#if incidents.length > 5}
 					<button
 						type="button"
 						onclick={() => goto('/deployments')}
 						class="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
 					>
-						+{visibleIncidents.length - 5} more
+						+{incidents.length - 5} more
 						<ArrowRight size={12} />
 					</button>
 				{/if}
@@ -144,16 +124,18 @@
 						>
 							{item.actionLabel}
 						</Button>
-						<Button
-							variant="ghost"
-							size="sm"
-							class="min-h-[28px] min-w-[28px] p-1.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-							onclick={() => dismiss(item.fingerprint)}
-							aria-label={`Dismiss ${item.title}`}
-							title="Dismiss incident"
-						>
-							<X size={14} />
-						</Button>
+						{#if ondismiss}
+							<Button
+								variant="ghost"
+								size="sm"
+								class="min-h-[28px] min-w-[28px] p-1.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+								onclick={() => ondismiss(item.fingerprint)}
+								aria-label={`Dismiss ${item.title}`}
+								title="Dismiss incident"
+							>
+								<X size={14} />
+							</Button>
+						{/if}
 					</div>
 				</div>
 			{/each}

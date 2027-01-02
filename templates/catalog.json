@@ -34,7 +34,7 @@
     "name": "AdGuard Home",
     "category": "Networking",
     "icon": "shield",
-    "iconUrl": "/template-icons/adguard-home.svg",
+    "iconUrl": "",
     "tags": [
       "dns",
       "adblock",
@@ -1051,7 +1051,7 @@
     "name": "Jellyfin",
     "category": "Media",
     "icon": "play",
-    "iconUrl": "/template-icons/jellyfin.svg",
+    "iconUrl": "",
     "tags": [
       "media",
       "streaming",

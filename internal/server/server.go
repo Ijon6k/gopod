@@ -463,6 +463,8 @@ func NewServer(cfg Config) (*Server, error) {
 						w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 					} else if strings.HasPrefix(cleanPath, "_app/immutable/") {
 						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					} else if hasLongCacheExtension(cleanPath) {
+						w.Header().Set("Cache-Control", "public, max-age=604800, stale-while-revalidate=86400")
 					}
 					fileServer.ServeHTTP(w, r)
 					return
@@ -698,6 +700,19 @@ func isStaticAssetPath(cleanPath string) bool {
 	switch strings.ToLower(path.Ext(cleanPath)) {
 	case ".js", ".mjs", ".css", ".map", ".wasm", ".json", ".webmanifest",
 		".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp",
+		".woff", ".woff2", ".ttf":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasLongCacheExtension(cleanPath string) bool {
+	if strings.HasPrefix(cleanPath, "template-icons/") {
+		return true
+	}
+	switch strings.ToLower(path.Ext(cleanPath)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp",
 		".woff", ".woff2", ".ttf":
 		return true
 	default:

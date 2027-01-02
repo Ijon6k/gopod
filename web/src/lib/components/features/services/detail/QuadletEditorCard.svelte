@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { Service } from '$lib/types';
 	import { dataStore } from '$lib/data';
-	import { CodeEditor, CopyButton, Select } from '$lib/components/ui';
+	import { CopyButton, Select } from '$lib/components/ui';
+	import CodeEditor from '$lib/components/ui/CodeEditor.svelte';
 	import { Badge, LayerCard, Banner, useKumoToastManager } from 'kumo-svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { errorToastOptions } from '$lib/utils/toast';

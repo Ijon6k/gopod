@@ -12,7 +12,7 @@
 	} from 'phosphor-svelte';
 	import { Badge } from 'kumo-svelte';
 	import Button from '$lib/components/ui/Button.svelte';
-	import { CodeEditor } from '$lib/components/ui';
+	import CodeEditor from '$lib/components/ui/CodeEditor.svelte';
 	import type { ManifestParseResult } from '$lib/parsers/manifest-engine';
 
 	interface Props {

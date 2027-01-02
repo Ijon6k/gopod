@@ -48,6 +48,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/services/{id}/restart", h.middleware.RequireAuth(h.handleRestart))
 	mux.HandleFunc("GET /api/services/{id}/deployments", h.middleware.RequireAuth(h.handleListDeployments))
 	mux.HandleFunc("DELETE /api/services/{id}/deployments", h.middleware.RequireAuth(h.handleClearDeployments))
+	mux.HandleFunc("GET /api/deployments", h.middleware.RequireAuth(h.handleListAllDeployments))
 	mux.HandleFunc("GET /api/deployments/{id}", h.middleware.RequireAuth(h.handleGetDeployment))
 	mux.HandleFunc("DELETE /api/deployments/{id}", h.middleware.RequireAuth(h.handleDeleteDeployment))
 	mux.HandleFunc("GET /api/deployments/{id}/logs", h.middleware.RequireAuth(h.handleGetDeploymentLogs))

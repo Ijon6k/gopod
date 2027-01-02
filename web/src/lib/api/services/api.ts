@@ -80,6 +80,13 @@ export const servicesApi = {
 		return res.data;
 	},
 
+	async listAllDeployments(limit = 100): Promise<Deployment[]> {
+		const res = await apiClient.get<Deployment[]>('/deployments', {
+			params: { limit }
+		});
+		return res.data;
+	},
+
 	async getDeployment(id: string): Promise<Deployment> {
 		const res = await apiClient.get<Deployment>(`/deployments/${id}`);
 		return res.data;

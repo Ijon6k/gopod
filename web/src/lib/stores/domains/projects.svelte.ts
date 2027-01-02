@@ -614,10 +614,11 @@ export class ProjectsDomainStore {
 
 	async fetchProjectsData() {
 		try {
-			const [projectsData, servicesData, domainsData] = await Promise.all([
+			const [projectsData, servicesData, domainsData, allDeploymentsData] = await Promise.all([
 				api.projects.list().catch(() => null),
 				api.services.list().catch(() => null),
-				api.domains.list().catch(() => null)
+				api.domains.list().catch(() => null),
+				api.services.listAllDeployments(100).catch(() => null)
 			]);
 
 			const pList = projectsData as any[] | null | undefined;
@@ -640,32 +641,24 @@ export class ProjectsDomainStore {
 			// previous lists.
 			if (Array.isArray(servicesData)) {
 				this.services = servicesData;
-				const depResults = await Promise.all(
-					servicesData.map((s: any) => api.services.deployments(s.id).catch(() => []))
-				);
-				const allDeps: Deployment[] = [];
-				for (let i = 0; i < servicesData.length; i++) {
-					const svc: any = servicesData[i];
-					const deps = depResults[i];
-					if (Array.isArray(deps)) {
-						for (const dep of deps) {
-							const targetProjId = dep.projectId || svc?.projectId || '';
-							const proj = this.projects.find((p: any) => p.id === targetProjId);
-							allDeps.push({
-								...dep,
-								commit: dep.commit || dep.commitHash || '',
-								branch: dep.branch || svc?.branch || 'main',
-								// Derived from the real backend timestamp; the old
-								// code stamped a constant 'Recently' on every row.
-								timeAgo: dep.startedAt ? formatTimeAgo(dep.startedAt) : '',
-								projectName:
-									proj?.name || dep.projectName || svc?.projectName || targetProjId || 'Default',
-								serviceName: svc?.name || dep.serviceName || dep.serviceId || 'Service'
-							});
-						}
-					}
-				}
-				this.deployments = allDeps;
+			}
+			if (Array.isArray(allDeploymentsData)) {
+				const svcById = new Map(this.services.map((s: any) => [s.id, s]));
+				const projById = new Map(this.projects.map((p: any) => [p.id, p]));
+				this.deployments = allDeploymentsData.map((dep: any) => {
+					const svc = svcById.get(dep.serviceId);
+					const targetProjId = dep.projectId || svc?.projectId || '';
+					const proj = projById.get(targetProjId);
+					return {
+						...dep,
+						commit: dep.commit || dep.commitHash || '',
+						branch: dep.branch || svc?.branch || 'main',
+						timeAgo: dep.startedAt ? formatTimeAgo(dep.startedAt) : '',
+						projectName:
+							proj?.name || dep.projectName || svc?.projectName || targetProjId || 'Default',
+						serviceName: svc?.name || dep.serviceName || dep.serviceId || 'Service'
+					};
+				});
 			}
 			if (Array.isArray(domainsData)) {
 				this.domains = domainsData;

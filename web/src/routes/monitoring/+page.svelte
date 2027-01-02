@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { PageHeader, AreaChart } from '$lib/components/ui';
+	import { PageHeader } from '$lib/components/ui';
+	import AreaChart from '$lib/components/ui/AreaChart.svelte';
 	import { LayerCard } from 'kumo-svelte';
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';

@@ -63,9 +63,6 @@ export { default as MetricCard } from './MetricCard.svelte';
 export { default as ResourceBar } from './ResourceBar.svelte';
 export { default as StatusBadge } from './StatusBadge.svelte';
 export { default as PageHeader } from './PageHeader.svelte';
-export { default as AreaChart } from './AreaChart.svelte';
-export { default as CodeEditor } from './CodeEditor.svelte';
-export { default as TerminalView } from './TerminalView.svelte';
 
 // Helper layout & utilities
 export { default as SectionCard } from './SectionCard.svelte';

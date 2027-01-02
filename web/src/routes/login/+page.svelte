@@ -39,12 +39,14 @@
 	<title>Sign In — GOPOD</title>
 </svelte:head>
 
-<div class="mx-auto flex w-full max-w-[400px] flex-col items-center py-20">
+<main class="mx-auto flex w-full max-w-[400px] flex-col items-center py-20">
 	<!-- Brand -->
 	<div class="mb-8 flex items-center gap-3">
 		<img
-			src="/logo.png"
+			src="/logo-96.webp"
 			alt="GOPOD logo"
+			width="36"
+			height="36"
 			draggable="false"
 			class="h-9 w-9 rounded-lg select-none"
 		/>
@@ -107,4 +109,4 @@
 			</a>
 		</p>
 	{/if}
-</div>
+</main>

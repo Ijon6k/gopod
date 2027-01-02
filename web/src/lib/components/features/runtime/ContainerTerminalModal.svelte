@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Terminal } from 'phosphor-svelte';
-	import { Button, Modal, TerminalView } from '$lib/components/ui';
+	import { Button, Modal } from '$lib/components/ui';
+	import TerminalView from '$lib/components/ui/TerminalView.svelte';
 	import type { Container } from '$lib/types';
 
 	interface Props {

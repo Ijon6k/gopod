@@ -42,6 +42,14 @@ export const servicesApi = {
 		return res.data;
 	},
 
+	async clone(
+		id: string,
+		data: { name?: string; targetProjectId?: string; copyEnv?: boolean }
+	): Promise<Service> {
+		const res = await apiClient.post<Service>(`/services/${encodeURIComponent(id)}/clone`, data);
+		return res.data;
+	},
+
 	async deploy(
 		id: string,
 		trigger = 'manual',

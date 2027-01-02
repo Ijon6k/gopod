@@ -75,6 +75,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/services/validate-manifest", h.middleware.RequireAuth(h.handleValidateManifest))
 	mux.HandleFunc("POST /api/services/{id}/validate-manifest", h.middleware.RequireAuth(h.handleValidateManifest))
 	mux.HandleFunc("POST /api/services/{id}/compose/sync", h.middleware.RequireAuth(h.handleSyncCompose))
+	mux.HandleFunc("POST /api/services/{id}/clone", h.middleware.RequireAuth(h.handleClone))
 	mux.HandleFunc("GET /api/system/linger", h.middleware.RequireAdmin(h.handleGetLinger))
 
 	// On-demand secret access. List/get responses never carry secret env
@@ -555,4 +556,49 @@ func redactDeploymentSnapshot(d Deployment) Deployment {
 		d.ConfigSnapshot = ""
 	}
 	return d
+}
+
+func (h *Handler) handleClone(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	src, err := h.service.GetService(r.Context(), id)
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if src == nil {
+		httputil.WriteError(w, http.StatusNotFound, "Service not found")
+		return
+	}
+
+	var input CloneServiceInput
+	if err := httputil.DecodeJSONBody(w, r, &input, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	targetProjectID := strings.TrimSpace(input.TargetProjectID)
+	if targetProjectID == "" {
+		targetProjectID = src.ProjectID
+	}
+
+	if h.middleware != nil {
+		if !h.middleware.HasPermission(r, auth.PermissionCreateServices) {
+			httputil.WriteError(w, http.StatusForbidden, "Permission 'canCreateServices' required")
+			return
+		}
+		if !h.middleware.CanAccessService(r, src.ProjectID, src.ID) {
+			httputil.WriteError(w, http.StatusForbidden, "Access to source service denied")
+			return
+		}
+		if !h.middleware.CanAccessProject(r, targetProjectID) {
+			httputil.WriteError(w, http.StatusForbidden, "Access to target project denied")
+			return
+		}
+	}
+
+	cloned, err := h.service.CloneService(r.Context(), id, input)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusCreated, RedactService(*cloned))
 }

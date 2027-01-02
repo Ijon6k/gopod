@@ -4,7 +4,8 @@
 	import { findPodMembers } from './pod/pod-membership';
 	import type { Service, Project } from '$lib/types';
 	import { dataStore } from '$lib/data';
-	import { Trash, Package } from 'phosphor-svelte';
+	import { Trash, Package, Copy } from 'phosphor-svelte';
+	import CloneServiceModal from './CloneServiceModal.svelte';
 
 	interface Props {
 		service: Service;
@@ -18,6 +19,7 @@
 	let deleteConfirmOpen = $state(false);
 	let deleteVolumes = $state(false);
 	let isDeleting = $state(false);
+	let cloneModalOpen = $state(false);
 
 	let podMemberCount = $derived.by(() => {
 		if (service.type !== 'pod' && service.runtimeTarget !== 'pod') return 0;
@@ -101,6 +103,17 @@
 			</div>
 		{/if}
 
+		<!-- Duplicate Service Button -->
+		<button
+			type="button"
+			onclick={() => (cloneModalOpen = true)}
+			class="cursor-pointer rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-2 text-[var(--text-tertiary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+			title="Duplicate service"
+			aria-label="Duplicate service"
+		>
+			<Copy size={15} />
+		</button>
+
 		<!-- Delete Service Button -->
 		<button
 			type="button"
@@ -143,3 +156,5 @@
 		</label>
 	</div>
 </ConfirmDialog>
+
+<CloneServiceModal open={cloneModalOpen} {service} onclose={() => (cloneModalOpen = false)} />

@@ -156,7 +156,7 @@ func runServices(e *env, args []string) error {
 	var installCmd, buildCmd, startCmd, command, entrypoint string
 	var validateFile, container string
 	var port, hostPort, timeout int
-	var volumes, spaOutput, autoDeploy bool
+	var volumes, spaOutput, autoDeploy, noEnv bool
 	var fs *flag.FlagSet
 	pos, err := subFlags("services", head, func(f *flag.FlagSet) {
 		fs = f
@@ -200,6 +200,7 @@ func runServices(e *env, args []string) error {
 		f.BoolVar(&volumes, "volumes", false, "also delete volumes")
 		f.BoolVar(&spaOutput, "spa-output", false, "treat static output as SPA")
 		f.BoolVar(&autoDeploy, "auto-deploy", false, "enable auto deploy on webhook")
+		f.BoolVar(&noEnv, "no-env", false, "do not copy environment variables when cloning")
 	})
 	if err != nil {
 		return err
@@ -315,6 +316,18 @@ func runServices(e *env, args []string) error {
 			return err
 		}
 		return e.action("services_delete", map[string]any{"serviceId": rest[0], "deleteVolumes": volumes})
+	case "clone", "duplicate":
+		if err := need(); err != nil {
+			return err
+		}
+		a := map[string]any{"serviceId": rest[0], "copyEnv": !noEnv}
+		if name != "" {
+			a["name"] = name
+		}
+		if project != "" {
+			a["targetProjectId"] = project
+		}
+		return e.action("services_clone", a)
 	case "deploy", "start", "stop", "restart", "cancel", "rollback":
 		if err := need(); err != nil {
 			return err

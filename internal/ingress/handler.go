@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -286,7 +287,7 @@ func (h *Handler) handleTrafficRequests(w http.ResponseWriter, r *http.Request) 
 		TimeRange:        r.URL.Query().Get("timeRange"),
 		Search:           r.URL.Query().Get("search"),
 		ExcludeDashboard: excludeDashboard,
-		DashboardHosts:   []string{r.Host},
+		DashboardHosts:   collectDashboardHosts(r),
 	}
 	if filter.ProjectID == "" {
 		filter.ProjectID = r.URL.Query().Get("project_id")
@@ -326,7 +327,7 @@ func (h *Handler) handleTrafficMetrics(w http.ResponseWriter, r *http.Request) {
 		TimeRange:        r.URL.Query().Get("timeRange"),
 		Search:           r.URL.Query().Get("search"),
 		ExcludeDashboard: excludeDashboard,
-		DashboardHosts:   []string{r.Host},
+		DashboardHosts:   collectDashboardHosts(r),
 	}
 	if filter.ProjectID == "" {
 		filter.ProjectID = r.URL.Query().Get("project_id")
@@ -472,4 +473,25 @@ func (h *Handler) handleReloadCaddy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Caddy ingress reloaded successfully"})
+}
+
+// collectDashboardHosts gathers the hostnames representing the GoPod control
+// plane from the incoming request (direct Host, X-Forwarded-Host, and Origin).
+func collectDashboardHosts(r *http.Request) []string {
+	var hosts []string
+	if h := strings.TrimSpace(r.Host); h != "" {
+		hosts = append(hosts, h)
+	}
+	if xfh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfh != "" {
+		first := strings.TrimSpace(strings.Split(xfh, ",")[0])
+		if first != "" {
+			hosts = append(hosts, first)
+		}
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		if u, err := url.Parse(origin); err == nil && u.Host != "" {
+			hosts = append(hosts, u.Host)
+		}
+	}
+	return hosts
 }

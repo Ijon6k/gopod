@@ -10,9 +10,10 @@
 
 	interface Props {
 		scope?: 'admin' | 'self';
+		onSessionsLoaded?: (sessions: SessionSummary[]) => void;
 	}
 
-	let { scope = 'self' }: Props = $props();
+	let { scope = 'self', onSessionsLoaded }: Props = $props();
 	const toast = useKumoToastManager();
 
 	let sessions = $state<SessionSummary[]>([]);
@@ -25,6 +26,7 @@
 		try {
 			sessions =
 				scope === 'admin' ? await api.system.listAllSessions() : await api.auth.listMySessions();
+			onSessionsLoaded?.(sessions);
 		} catch (err: unknown) {
 			toast.add(
 				errorToastOptions('Failed to load sessions', err instanceof Error ? err.message : undefined)
@@ -52,6 +54,7 @@
 				return;
 			}
 			sessions = sessions.filter((s) => s.id !== target.id);
+			onSessionsLoaded?.(sessions);
 			toast.add({
 				title: 'Session revoked',
 				description: `Terminated session for ${target.device || target.ipAddress || 'client'}.`,
@@ -94,7 +97,11 @@
 		if (!iso) return '—';
 		const d = new Date(iso);
 		if (Number.isNaN(d.getTime())) return iso;
-		return d.toLocaleString();
+		return d.toLocaleString(undefined, {
+			dateStyle: 'medium',
+			timeStyle: 'short',
+			timeZoneName: 'short'
+		});
 	}
 
 	const columns = $derived([

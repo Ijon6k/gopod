@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api';
 	import { dataStore } from '$lib/data';
-	import { formatTimeAgo, pluralize } from '$lib/utils/format';
+	import { formatBytes, formatTimeAgo, pluralize } from '$lib/utils/format';
+	import { describeCron } from '$lib/utils/cron';
 	import type { VolumeSnapshot } from '$lib/api/storage/types';
 	import {
 		Banner,
@@ -27,13 +28,14 @@
 		ConfirmDialog,
 		Modal
 	} from '$lib/components/ui';
-	import type { SystemBackupVerification } from '$lib/api/system/types';
+	import type { KeyStatusResponse, SystemBackupVerification } from '$lib/api/system/types';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import BackupDestinationsCard from '$lib/components/features/storage/BackupDestinationsCard.svelte';
 	import {
 		Archive,
 		ArrowClockwise,
+		ArrowRight,
 		CalendarCheck,
 		DownloadSimple,
 		Trash,
@@ -49,12 +51,15 @@
 		Plus,
 		Database,
 		Key,
+		ShieldCheck,
 		Sliders
 	} from 'phosphor-svelte';
 
 	const toast = useKumoToastManager();
 
 	let backups = $state<VolumeSnapshot[]>([]);
+	let keyStatus = $state<KeyStatusResponse | null>(null);
+	let isLoadingKey = $state(true);
 	let isLoading = $state(true);
 	let loadFailed = $state(false);
 	let isBackingUp = $state(false);
@@ -84,6 +89,10 @@
 		)
 	);
 
+	const totalArchiveBytes = $derived(backups.reduce((sum, snap) => sum + (snap.sizeBytes ?? 0), 0));
+	const latestBackup = $derived(backups.length > 0 ? backups[0] : null);
+	const cronSummary = $derived(describeCron(schedCron));
+
 	// Single source for both destination selects on this tab.
 	const destinationItems = $derived([
 		{ label: '— Local only —', value: '' },
@@ -98,13 +107,17 @@
 
 	async function loadBackupData() {
 		try {
-			const [historyList, schedRes] = await Promise.all([
+			const [historyList, schedRes, keyRes] = await Promise.all([
 				api.system.listBackups(),
 				api.system.getBackupSchedule().catch(() => null),
+				api.system.getKeyStatus().catch(() => null),
 				dataStore.fetchBackupDestinations().catch(() => null)
 			]);
 			backups = historyList;
 			loadFailed = false;
+			if (keyRes) {
+				keyStatus = keyRes;
+			}
 			if (schedRes) {
 				// Form fields are the single source of truth for the UI; schedule
 				// metadata only feeds them (no duplicated read/write state).
@@ -122,6 +135,7 @@
 			);
 		} finally {
 			isLoading = false;
+			isLoadingKey = false;
 		}
 	}
 
@@ -260,7 +274,7 @@
 	}
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-5">
 	{#if httpDestinations.length > 0}
 		<Banner variant="alert" size="sm">
 			<div class="text-xs leading-relaxed">
@@ -273,57 +287,123 @@
 		</Banner>
 	{/if}
 
-	<!-- Top Section: 2-Column Responsive Layout -->
-	<div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+	<!-- Tier 1: Status Summary Strip -->
+	<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+		<LayerCard class="flex flex-col gap-1.5 p-4">
+			<span class="text-[11px] font-medium text-[var(--text-tertiary)]">Backup schedule</span>
+			<div class="flex items-center gap-2">
+				<span
+					class="h-2 w-2 shrink-0 rounded-full {schedEnabled
+						? 'bg-[var(--status-green)]'
+						: 'bg-[var(--text-tertiary)]'}"
+				></span>
+				<span class="text-sm font-semibold text-[var(--text-primary)]">
+					{schedEnabled ? 'Active' : 'Paused'}
+				</span>
+			</div>
+			<span class="truncate text-[11px] text-[var(--text-tertiary)]">
+				{cronSummary.valid ? cronSummary.description : schedCron} · keep {schedRetention}
+			</span>
+		</LayerCard>
+
+		<LayerCard class="flex flex-col gap-1.5 p-4">
+			<span class="text-[11px] font-medium text-[var(--text-tertiary)]">Last backup</span>
+			<span class="text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+				{latestBackup ? formatTimeAgo(latestBackup.createdAt) : 'Never'}
+			</span>
+			<span class="truncate text-[11px] text-[var(--text-tertiary)]">
+				{latestBackup ? latestBackup.size : 'No snapshots yet'}
+			</span>
+		</LayerCard>
+
+		<LayerCard class="flex flex-col gap-1.5 p-4">
+			<span class="text-[11px] font-medium text-[var(--text-tertiary)]">Stored archives</span>
+			<span class="text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+				{backups.length}
+				{pluralize(backups.length, 'snapshot')}
+			</span>
+			<span class="truncate text-[11px] text-[var(--text-tertiary)]">
+				{formatBytes(totalArchiveBytes)} · {dataStore.backupDestinations.length}
+				{pluralize(dataStore.backupDestinations.length, 'remote')}
+			</span>
+		</LayerCard>
+
+		<LayerCard class="flex flex-col gap-1.5 p-4">
+			<span class="text-[11px] font-medium text-[var(--text-tertiary)]">Key protection</span>
+			<div class="flex items-center gap-1.5">
+				<ShieldCheck
+					size={14}
+					class={keyStatus?.keyExists
+						? 'text-[var(--status-green)]'
+						: 'text-[var(--text-tertiary)]'}
+				/>
+				<span class="truncate text-sm font-semibold text-[var(--text-primary)]">
+					{#if isLoadingKey}
+						Checking...
+					{:else if keyStatus?.keyFromEnv}
+						Env key
+					{:else if keyStatus?.keyExists}
+						Master key active
+					{:else}
+						Key missing
+					{/if}
+				</span>
+			</div>
+			<a
+				href="/settings?tab=security"
+				class="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+			>
+				Manage in Security <ArrowRight size={11} />
+			</a>
+		</LayerCard>
+	</div>
+
+	<!-- Tier 2: Balanced 2-Column Primary Grid -->
+	<div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
 		<!-- Manual Backup Trigger Card -->
 		<LayerCard class="flex flex-col justify-between gap-5 p-5">
 			<div class="flex flex-col gap-4">
 				<div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
 					<div class="flex items-center gap-2">
 						<Archive size={16} class="text-[var(--accent)]" />
-						<h3 class="m-0 text-xs font-semibold text-[var(--text-primary)]">
-							Instance disaster recovery
+						<h3 class="m-0 text-[13px] font-semibold text-[var(--text-primary)]">
+							Create snapshot
 						</h3>
 					</div>
 					<Badge variant="success">Full state</Badge>
 				</div>
 
 				<p class="m-0 text-xs leading-relaxed text-[var(--text-secondary)]">
-					Creates an atomic, consistent archive of GoPod's SQLite database, encryption master key,
-					and system configurations.
+					Package an atomic snapshot of the SQLite database, master encryption key, and reverse
+					proxy configs into a single archive.
 				</p>
 
-				<!-- Archive Manifest Breakdown -->
-				<div
-					class="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs"
-				>
-					<span class="text-[11px] font-medium text-[var(--text-tertiary)]">
-						Bundled archive assets
+				<!-- Compact inline asset pills -->
+				<div class="flex flex-wrap items-center gap-1.5">
+					<span
+						class="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]"
+					>
+						<Database size={12} class="text-[var(--accent)]" />
+						<code class="font-mono text-[var(--text-primary)]">gopod.db</code>
 					</span>
-					<div class="grid grid-cols-2 gap-2 text-[11px] text-[var(--text-secondary)]">
-						<div class="flex items-center gap-1.5">
-							<Database size={13} class="text-[var(--accent)]" />
-							<span>
-								SQLite database (<code class="font-mono text-[var(--text-primary)]">gopod.db</code>)
-							</span>
-						</div>
-						<div class="flex items-center gap-1.5">
-							<Key size={13} class="text-[var(--accent)]" />
-							<span>
-								Master key (<code class="font-mono text-[var(--text-primary)]">master.key</code>)
-							</span>
-						</div>
-						<div class="flex items-center gap-1.5">
-							<Sliders size={13} class="text-[var(--accent)]" />
-							<span>Caddy & Quadlet configs</span>
-						</div>
-						<div class="flex items-center gap-1.5">
-							<CheckCircle size={13} class="text-[var(--status-green)]" />
-							<span>
-								Disaster manifest (<code class="font-mono text-[var(--text-primary)]">json</code>)
-							</span>
-						</div>
-					</div>
+					<span
+						class="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]"
+					>
+						<Key size={12} class="text-[var(--accent)]" />
+						<code class="font-mono text-[var(--text-primary)]">master.key</code>
+					</span>
+					<span
+						class="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]"
+					>
+						<Sliders size={12} class="text-[var(--accent)]" />
+						Caddy &amp; Quadlets
+					</span>
+					<span
+						class="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]"
+					>
+						<CheckCircle size={12} class="text-[var(--status-green)]" />
+						<code class="font-mono text-[var(--text-primary)]">manifest.json</code>
+					</span>
 				</div>
 
 				<Field
@@ -339,21 +419,19 @@
 				</Field>
 			</div>
 
-			<div class="pt-2">
-				<Button
-					variant="primary"
-					size="base"
-					class="w-full"
-					disabled={isBackingUp}
-					onclick={handleTriggerBackup}
-				>
-					{#if isBackingUp}
-						<CircleNotch size={14} class="animate-spin" /> Packaging instance backup...
-					{:else}
-						<Archive size={14} /> Backup instance now
-					{/if}
-				</Button>
-			</div>
+			<Button
+				variant="primary"
+				size="base"
+				class="w-full"
+				disabled={isBackingUp}
+				onclick={handleTriggerBackup}
+			>
+				{#if isBackingUp}
+					<CircleNotch size={14} class="animate-spin" /> Packaging instance backup...
+				{:else}
+					<Archive size={14} /> Backup instance now
+				{/if}
+			</Button>
 		</LayerCard>
 
 		<!-- Automated Backup Schedule Card -->
@@ -362,8 +440,8 @@
 				<div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
 					<div class="flex items-center gap-2">
 						<CalendarCheck size={16} class="text-[var(--accent)]" />
-						<h3 class="m-0 text-xs font-semibold text-[var(--text-primary)]">
-							Automated backup schedule
+						<h3 class="m-0 text-[13px] font-semibold text-[var(--text-primary)]">
+							Automated schedule
 						</h3>
 					</div>
 					<div class="flex items-center gap-2">
@@ -378,12 +456,7 @@
 					</div>
 				</div>
 
-				<p class="m-0 text-xs leading-relaxed text-[var(--text-secondary)]">
-					Configure cron-based periodic backups with retention limits to prevent uncontrolled disk
-					growth.
-				</p>
-
-				<div class="flex flex-col gap-3">
+				<div class="flex flex-col gap-3.5">
 					<CronScheduleInput
 						id="instance-backup-cron"
 						label="Backup schedule"
@@ -392,7 +465,6 @@
 					/>
 
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-						<!-- Native Kumo UI Primitive Increment -->
 						<Field label="Retention copies" description="Max archives retained">
 							<InputGroup class="w-full">
 								<InputGroupAddon>
@@ -434,30 +506,28 @@
 				</div>
 			</div>
 
-			<div class="pt-2">
-				<Button
-					variant="secondary"
-					size="base"
-					class="w-full"
-					disabled={isSavingSchedule}
-					onclick={handleSaveSchedule}
-				>
-					{#if isSavingSchedule}
-						<CircleNotch size={14} class="animate-spin" /> Saving policy...
-					{:else}
-						Save schedule policy
-					{/if}
-				</Button>
-			</div>
+			<Button
+				variant="secondary"
+				size="base"
+				class="w-full"
+				disabled={isSavingSchedule}
+				onclick={handleSaveSchedule}
+			>
+				{#if isSavingSchedule}
+					<CircleNotch size={14} class="animate-spin" /> Saving policy...
+				{:else}
+					Save schedule policy
+				{/if}
+			</Button>
 		</LayerCard>
 	</div>
 
-	<!-- Bottom Section: Backup History Table -->
+	<!-- Tier 3: Full-Width Data Tables -->
 	<LayerCard class="flex flex-col gap-0 overflow-hidden p-0">
 		<div class="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
 			<div class="flex items-center gap-2">
 				<ClockCounterClockwise size={16} class="text-[var(--accent)]" />
-				<h3 class="m-0 text-xs font-semibold text-[var(--text-primary)]">
+				<h3 class="m-0 text-[13px] font-semibold text-[var(--text-primary)]">
 					Disaster recovery archives
 				</h3>
 			</div>
@@ -506,7 +576,7 @@
 			</div>
 		{:else}
 			<div class="w-full overflow-x-auto md:overflow-x-visible">
-				<Table class="w-full border-collapse text-left text-xs">
+				<Table class="w-full border-collapse text-left text-[13px]">
 					<TableHeader
 						class="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg-table-header)]"
 					>
@@ -539,7 +609,7 @@
 										<span class="truncate">{snap.filename}</span>
 									</div>
 								</TableCell>
-								<TableCell class="px-4 py-3 font-mono text-[var(--text-secondary)]">
+								<TableCell class="px-4 py-3 font-mono text-[var(--text-secondary)] tabular-nums">
 									{snap.size}
 								</TableCell>
 								<TableCell class="px-4 py-3">
@@ -572,7 +642,7 @@
 											disabled={isVerifying}
 											class="flex h-7 w-7 cursor-pointer items-center justify-center rounded p-1.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-50"
 											title="Verify archive integrity"
-											aria-label="Verify archive integrity"
+											aria-label="Verify archive integrity for {snap.filename}"
 										>
 											{#if isVerifying && verifyTarget?.id === snap.id}
 												<CircleNotch size={14} class="animate-spin" />
@@ -585,7 +655,7 @@
 											onclick={() => handleDownload(snap)}
 											class="flex h-7 w-7 cursor-pointer items-center justify-center rounded p-1.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
 											title="Download archive"
-											aria-label="Download archive"
+											aria-label="Download archive {snap.filename}"
 										>
 											<DownloadSimple size={14} />
 										</button>
@@ -594,7 +664,7 @@
 											onclick={() => (snapToDelete = snap.id)}
 											class="flex h-7 w-7 cursor-pointer items-center justify-center rounded p-1.5 text-[var(--status-red)] hover:text-[var(--status-red)]"
 											title="Delete archive"
-											aria-label="Delete archive"
+											aria-label="Delete archive {snap.filename}"
 										>
 											<Trash size={14} />
 										</button>
@@ -607,10 +677,8 @@
 			</div>
 		{/if}
 	</LayerCard>
-</div>
 
-<!-- Remote destination pool (shared with projects; managed at the settings level) -->
-<div class="mt-5">
+	<!-- Remote destination pool (shared with projects; managed at the settings level) -->
 	<BackupDestinationsCard />
 </div>
 

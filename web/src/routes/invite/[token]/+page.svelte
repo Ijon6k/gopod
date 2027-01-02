@@ -4,8 +4,9 @@
 	import { authApi } from '$lib/api/auth/api';
 	import type { InvitationPreview } from '$lib/api/auth/types';
 	import { authStore } from '$lib/stores/auth.svelte';
-	import { Badge, Banner, Button, Field, Input, PasswordInput } from '$lib/components/ui';
-	import { SpinnerGap, UserPlus } from 'phosphor-svelte';
+	import { Banner, Button, Field, Input, PasswordInput } from '$lib/components/ui';
+	import AuthSplitLayout from '$lib/components/features/auth/AuthSplitLayout.svelte';
+	import { CaretRight, CircleNotch, WarningCircle } from 'phosphor-svelte';
 
 	let token = $derived(page.params.token ?? '');
 	let loading = $state(true);
@@ -80,73 +81,116 @@
 	<title>Accept Invitation — GOPOD</title>
 </svelte:head>
 
-<div class="flex min-h-screen w-full items-center justify-center bg-[var(--bg-canvas)] p-4">
-	<div
-		class="w-full max-w-md rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-panel)] p-6"
-	>
-		<div class="mb-5 flex items-center gap-3">
-			<div
-				class="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--accent)]"
-			>
-				<UserPlus size={20} />
-			</div>
-			<div>
-				<h1 class="m-0 text-base font-semibold text-[var(--text-primary)]">Join GOPOD</h1>
-				<p class="m-0 text-xs text-[var(--text-tertiary)]">
-					Set up your display name and password to activate your account.
-				</p>
-			</div>
+<AuthSplitLayout
+	title="Join GOPOD"
+	subtitle="Set up your display name and password to activate your account."
+>
+	{#if loading}
+		<div
+			class="flex items-center justify-center gap-2 py-10 text-[13px] text-[var(--text-tertiary)]"
+		>
+			<CircleNotch size={16} class="animate-spin text-[var(--accent-text)]" />
+			<span>Validating invitation…</span>
 		</div>
-
-		{#if loading}
-			<div class="flex items-center justify-center gap-2 py-10 text-xs text-[var(--text-tertiary)]">
-				<SpinnerGap size={16} class="animate-spin text-[var(--accent)]" />
-				Validating invitation…
-			</div>
-		{:else if loadError || !preview}
-			<div class="flex flex-col gap-4">
-				<Banner variant="error" size="sm">
-					{loadError || 'This invitation link is invalid or has been revoked.'}
-				</Banner>
-				<Button variant="secondary" size="sm" onclick={() => goto('/login')}>Go to sign in</Button>
-			</div>
-		{:else if !preview.valid}
-			<div class="flex flex-col gap-4">
-				<Banner variant="alert" size="sm">
+	{:else if loadError || !preview}
+		<div class="flex flex-col gap-4">
+			<Banner variant="error" size="sm">
+				{#snippet icon()}
+					<WarningCircle size={16} weight="fill" class="shrink-0" />
+				{/snippet}
+				<span>{loadError || 'This invitation link is invalid or has been revoked.'}</span>
+			</Banner>
+			<Button
+				variant="secondary"
+				size="sm"
+				class="w-full justify-center"
+				onclick={() => goto('/login')}
+			>
+				Go to sign in
+			</Button>
+		</div>
+	{:else if !preview.valid}
+		<div class="flex flex-col gap-4">
+			<Banner variant="alert" size="sm">
+				<span>
 					This invitation for <strong>{preview.email}</strong> has
 					{preview.status === 'accepted' ? 'already been accepted.' : 'expired.'}
-				</Banner>
-				<Button variant="secondary" size="sm" onclick={() => goto('/login')}>Go to sign in</Button>
+				</span>
+			</Banner>
+			<Button
+				variant="secondary"
+				size="sm"
+				class="w-full justify-center"
+				onclick={() => goto('/login')}
+			>
+				Go to sign in
+			</Button>
+		</div>
+	{:else}
+		<form class="flex flex-col gap-4" onsubmit={handleAccept}>
+			<div
+				class="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[13px]"
+			>
+				<span class="min-w-0 truncate font-medium text-[var(--text-primary)]">{preview.email}</span>
+				<span class="shrink-0 text-[12px] font-medium text-[var(--accent-text)] capitalize">
+					{preview.role}
+				</span>
 			</div>
-		{:else}
-			<form class="flex flex-col gap-4" onsubmit={handleAccept}>
-				<div
-					class="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs"
-				>
-					<span class="font-medium text-[var(--text-primary)]">{preview.email}</span>
-					<Badge variant={preview.role === 'admin' ? 'info' : 'neutral'}>{preview.role}</Badge>
-				</div>
 
-				<Field label="Display name" required={true}>
-					<Input bind:value={name} placeholder="Alex" />
-				</Field>
+			<Field label="Display name" required={true}>
+				<Input bind:value={name} placeholder="Alex" autocomplete="name" class="w-full text-sm" />
+			</Field>
 
-				<Field label="Password (min 8 characters)" required={true} error={passwordError}>
-					<PasswordInput bind:value={password} size="sm" placeholder="Choose a password" />
-				</Field>
+			<Field label="Password (min 8 characters)" required={true} error={passwordError}>
+				<PasswordInput
+					bind:value={password}
+					placeholder="Choose a password"
+					autocomplete="new-password"
+					class="w-full text-sm"
+				/>
+			</Field>
 
-				<Field label="Confirm password" required={true} error={confirmError}>
-					<PasswordInput bind:value={confirmPassword} size="sm" placeholder="Repeat password" />
-				</Field>
+			<Field label="Confirm password" required={true} error={confirmError}>
+				<PasswordInput
+					bind:value={confirmPassword}
+					placeholder="Repeat password"
+					autocomplete="new-password"
+					class="w-full text-sm"
+				/>
+			</Field>
 
-				{#if submitError}
-					<Banner variant="error" size="sm">{submitError}</Banner>
+			{#if submitError}
+				<Banner variant="error" size="sm">
+					{#snippet icon()}
+						<WarningCircle size={16} weight="fill" class="shrink-0" />
+					{/snippet}
+					<span>{submitError}</span>
+				</Banner>
+			{/if}
+
+			<Button
+				type="submit"
+				variant="primary"
+				disabled={!canSubmit}
+				class="mt-1.5 w-full justify-center text-sm"
+			>
+				{#if submitting}
+					<CircleNotch size={16} class="animate-spin" />
+					<span>Creating account…</span>
+				{:else}
+					<span>Accept & sign in</span>
+					<CaretRight size={14} weight="bold" />
 				{/if}
+			</Button>
+		</form>
+	{/if}
 
-				<Button type="submit" variant="primary" size="sm" disabled={!canSubmit}>
-					{submitting ? 'Creating account…' : 'Accept & Sign In'}
-				</Button>
-			</form>
-		{/if}
-	</div>
-</div>
+	{#snippet belowCard()}
+		<p class="m-0">
+			Already have an account?
+			<a href="/login" class="ml-1 font-medium text-[var(--accent-text)] hover:underline">
+				Sign in
+			</a>
+		</p>
+	{/snippet}
+</AuthSplitLayout>

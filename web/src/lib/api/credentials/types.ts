@@ -27,8 +27,22 @@ export interface PodmanSecret {
 export interface GitToken {
 	id: string;
 	name: string;
-	provider: 'github' | 'gitlab' | 'gitea' | 'custom';
+	provider: 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'custom';
+	baseUrl?: string;
 	username: string;
 	token?: string;
 	createdAt: string;
+}
+
+export interface GitRepoSummary {
+	fullName: string;
+	cloneUrl: string;
+	defaultBranch?: string;
+	private: boolean;
+	htmlUrl?: string;
+}
+
+export interface GitBranchSummary {
+	name: string;
+	commitSha?: string;
 }

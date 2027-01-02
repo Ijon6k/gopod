@@ -54,6 +54,7 @@ func setupTestDB(t *testing.T) (*sql.DB, func()) {
 		id TEXT PRIMARY KEY,
 		name TEXT NOT NULL,
 		provider TEXT NOT NULL,
+		base_url TEXT DEFAULT '',
 		username TEXT DEFAULT '',
 		token TEXT DEFAULT '',
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP

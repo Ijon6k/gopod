@@ -25,6 +25,7 @@
 	import { dataStore } from '$lib/data';
 	import { api } from '$lib/api';
 	import type { GitHubApp } from '$lib/api/githubapp';
+	import type { GitRepoSummary, GitToken } from '$lib/api/credentials/types';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import {
 		Key,
@@ -76,11 +77,60 @@
 	let loadingGithubApps = $state(false);
 	let syncingAppId = $state<string | null>(null);
 	let deletingGithubApp = $state<GitHubApp | null>(null);
+	let testingGitId = $state<string | null>(null);
+	let browsingGitToken = $state<GitToken | null>(null);
+	let browsedRepos = $state<GitRepoSummary[]>([]);
+	let browseQuery = $state('');
+	let isBrowsingRepos = $state(false);
+
+	async function handleTestGitToken(tok: GitToken) {
+		if (testingGitId) return;
+		testingGitId = tok.id;
+		try {
+			const res = await api.credentials.gitTokens.test(tok.id);
+			if (res.ok) {
+				toast.add({
+					title: 'Git provider connected',
+					description: res.username ? `Authenticated as ${res.username}.` : `${tok.name} verified.`,
+					variant: 'success'
+				});
+			} else {
+				toast.add(errorToastOptions('Connection failed', res.error || 'Token rejected'));
+			}
+		} catch (err: unknown) {
+			toast.add(errorToastOptions('Test failed', err instanceof Error ? err.message : undefined));
+		} finally {
+			testingGitId = null;
+		}
+	}
+
+	async function loadBrowsedRepos(tok: GitToken, query = '') {
+		isBrowsingRepos = true;
+		try {
+			browsedRepos = await api.credentials.gitTokens.listRepos(tok.id, query);
+		} catch (err: unknown) {
+			browsedRepos = [];
+			toast.add(
+				errorToastOptions(
+					'Failed to list repositories',
+					err instanceof Error ? err.message : undefined
+				)
+			);
+		} finally {
+			isBrowsingRepos = false;
+		}
+	}
+
+	function openRepoBrowser(tok: GitToken) {
+		browsingGitToken = tok;
+		browseQuery = '';
+		void loadBrowsedRepos(tok, '');
+	}
 
 	const tabs = [
 		{ id: 'ssh', label: 'SSH Deploy Keys' },
 		{ id: 'registries', label: 'Container Registries' },
-		{ id: 'git', label: 'Git Access Tokens' },
+		{ id: 'git', label: 'Git Providers' },
 		{ id: 'github', label: 'GitHub Apps' },
 		{ id: 'dns', label: 'DNS Providers' },
 		{ id: 'secrets', label: 'Podman Secrets' }
@@ -537,9 +587,16 @@
 											<span>{token.name}</span>
 										</TableCell>
 										<TableCell class="px-4 py-3.5">
-											<Badge variant="neutral" size="sm" class="font-mono uppercase">
-												{token.provider}
-											</Badge>
+											<div class="flex flex-col gap-0.5">
+												<Badge variant="neutral" size="sm" class="w-fit font-mono uppercase">
+													{token.provider}
+												</Badge>
+												{#if token.baseUrl}
+													<span class="font-mono text-[11px] text-kumo-subtle">
+														{token.baseUrl}
+													</span>
+												{/if}
+											</div>
 										</TableCell>
 										<TableCell class="px-4 py-3.5 font-mono text-[11px] text-kumo-subtle">
 											{token.username}
@@ -548,15 +605,38 @@
 											{new Date(token.createdAt).toLocaleDateString()}
 										</TableCell>
 										<TableCell class="px-4 py-3.5 text-right">
-											<Button
-												variant="ghost"
-												size="xs"
-												onclick={() => dataStore.deleteGitToken(token.id)}
-												title="Delete Git token"
-												aria-label="Delete Git token"
-											>
-												<Trash size={14} class="text-kumo-danger" />
-											</Button>
+											<div class="inline-flex items-center gap-1">
+												{#if token.provider !== 'custom'}
+													<Button
+														variant="ghost"
+														size="xs"
+														disabled={testingGitId === token.id}
+														onclick={() => handleTestGitToken(token)}
+														title="Test connection"
+														aria-label="Test connection for {token.name}"
+													>
+														<ShieldCheck size={14} class="text-[var(--status-green)]" />
+													</Button>
+													<Button
+														variant="ghost"
+														size="xs"
+														onclick={() => openRepoBrowser(token)}
+														title="Browse repositories"
+														aria-label="Browse repositories for {token.name}"
+													>
+														<GitBranch size={14} />
+													</Button>
+												{/if}
+												<Button
+													variant="ghost"
+													size="xs"
+													onclick={() => dataStore.deleteGitToken(token.id)}
+													title="Delete Git token"
+													aria-label="Delete Git token"
+												>
+													<Trash size={14} class="text-kumo-danger" />
+												</Button>
+											</div>
 										</TableCell>
 									</TableRow>
 								{/each}
@@ -855,3 +935,62 @@
 	oncancel={() => (deletingGithubApp = null)}
 	onconfirm={confirmDeleteGithubApp}
 />
+
+<Modal
+	open={browsingGitToken !== null}
+	onclose={() => (browsingGitToken = null)}
+	size="md"
+	icon={GitBranch}
+	title={browsingGitToken ? `Repositories — ${browsingGitToken.name}` : 'Repositories'}
+	subtitle={browsingGitToken?.baseUrl || browsingGitToken?.provider.toUpperCase() || ''}
+>
+	<div class="flex flex-col gap-3">
+		<div class="flex items-center gap-2">
+			<Input bind:value={browseQuery} placeholder="Filter repositories..." class="flex-1 text-xs" />
+			<Button
+				variant="secondary"
+				size="sm"
+				disabled={isBrowsingRepos}
+				onclick={() => browsingGitToken && loadBrowsedRepos(browsingGitToken, browseQuery)}
+			>
+				Search
+			</Button>
+		</div>
+
+		{#if isBrowsingRepos}
+			<div class="py-6 text-center text-xs text-[var(--text-tertiary)]">
+				Loading repositories...
+			</div>
+		{:else if browsedRepos.length === 0}
+			<div class="py-6 text-center text-xs text-[var(--text-tertiary)]">
+				No repositories matched your filter.
+			</div>
+		{:else}
+			<div
+				class="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-sm)] border border-[var(--border)]"
+			>
+				{#each browsedRepos as r (r.fullName)}
+					<div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+						<div class="flex min-w-0 flex-col gap-0.5">
+							<div class="flex items-center gap-1.5">
+								<span class="truncate font-mono font-medium text-[var(--text-primary)]">
+									{r.fullName}
+								</span>
+								{#if r.private}
+									<Badge variant="neutral">Private</Badge>
+								{/if}
+							</div>
+							<span class="truncate font-mono text-[11px] text-[var(--text-tertiary)]">
+								{r.cloneUrl}
+							</span>
+						</div>
+						<CopyButton text={r.cloneUrl} />
+					</div>
+				{/each}
+			</div>
+		{/if}
+	</div>
+	{#snippet footer()}
+		<Button variant="secondary" size="sm" onclick={() => (browsingGitToken = null)}>Close</Button>
+	{/snippet}
+</Modal>

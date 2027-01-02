@@ -388,4 +388,10 @@ func TestCLITemplatesTrafficOverviewAndBatch(t *testing.T) {
 	if code != cli.ExitOK || action != "domains_maintenance" || payload["domainId"] != "dom-1" || payload["enabled"] != true {
 		t.Fatalf("domains maintenance --enable code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
 	}
+
+	payload = map[string]any{}
+	code, _, errOut = runCLIWithRecorder(t, []string{"git-providers", "repos", "git-1", "--query", "api"}, &payload, &action)
+	if code != cli.ExitOK || action != "git_providers_browse" || payload["action"] != "repos" || payload["credentialId"] != "git-1" || payload["query"] != "api" {
+		t.Fatalf("git-providers repos code=%d action=%q payload=%#v err=%s", code, action, payload, errOut)
+	}
 }

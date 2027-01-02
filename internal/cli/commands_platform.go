@@ -25,6 +25,51 @@ Examples:
   gopod domains add app.example.com --project shop --service shop-web-1a2b3c --port 80
 `
 
+const usageGitProviders = `Usage: gopod git-providers <list|test|repos|branches> [id] [flags]
+
+  list                                    List configured Git providers (metadata only)
+  test <credentialId>                     Verify provider token connectivity
+  repos <credentialId> [--query text]     List accessible repositories
+  branches <credentialId> --repo owner/name
+                                          List branches for a repository
+`
+
+func runGitProviders(e *env, args []string) error {
+	var query, repo string
+	pos, err := subFlags("git-providers", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&query, "query", "", "repository search filter")
+		fs.StringVar(&repo, "repo", "", "repository full name (owner/repo)")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
+	switch verb {
+	case "list", "ls", "":
+		return e.action("git_providers_browse", map[string]any{"action": "list"})
+	case "test":
+		if err := requireArgs(rest, 1, "gopod git-providers test <credentialId>"); err != nil {
+			return err
+		}
+		return e.action("git_providers_browse", map[string]any{"action": "test", "credentialId": rest[0]})
+	case "repos":
+		if err := requireArgs(rest, 1, "gopod git-providers repos <credentialId> [--query text]"); err != nil {
+			return err
+		}
+		return e.action("git_providers_browse", map[string]any{"action": "repos", "credentialId": rest[0], "query": query})
+	case "branches":
+		if err := requireArgs(rest, 1, "gopod git-providers branches <credentialId> --repo owner/name"); err != nil {
+			return err
+		}
+		if repo == "" {
+			return errors.New("--repo is required for branches")
+		}
+		return e.action("git_providers_browse", map[string]any{"action": "branches", "credentialId": rest[0], "repo": repo})
+	default:
+		return fmt.Errorf("unknown git-providers subcommand %q", verb)
+	}
+}
+
 const usageDNS = `Usage: gopod dns <list|create|delete|test|zones> [args] [flags]
 
   list                                    List configured DNS providers

@@ -46,7 +46,8 @@
 
 	// Git token form
 	let gitName = $state('');
-	let gitProvider = $state<'github' | 'gitlab' | 'gitea' | 'custom'>('github');
+	let gitProvider = $state<'github' | 'gitlab' | 'gitea' | 'forgejo' | 'custom'>('github');
+	let gitBaseUrl = $state('');
 	let gitUsername = $state('x-access-token');
 	let gitToken = $state('');
 
@@ -87,10 +88,11 @@
 			.replace(/\/+$/, '');
 	}
 
-	function applyProviderDefaults(provider: 'github' | 'gitlab' | 'gitea' | 'custom') {
+	function applyProviderDefaults(provider: 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'custom') {
 		gitProvider = provider;
 		if (provider === 'github') gitUsername = 'x-access-token';
-		else if (provider === 'gitlab' || provider === 'gitea') gitUsername = 'oauth2';
+		else if (provider === 'gitlab' || provider === 'gitea' || provider === 'forgejo')
+			gitUsername = 'oauth2';
 		else gitUsername = '';
 	}
 
@@ -195,6 +197,7 @@
 		const validation = gitTokenSchema.safeParse({
 			name: gitName.trim(),
 			provider: gitProvider,
+			baseUrl: gitBaseUrl.trim() || undefined,
 			username: gitUsername.trim(),
 			token: gitToken.trim()
 		});
@@ -209,6 +212,7 @@
 			const created = await dataStore.addGitToken({
 				name: gitName.trim(),
 				provider: gitProvider,
+				baseUrl: gitBaseUrl.trim() || undefined,
 				username: gitUsername.trim(),
 				token: gitToken.trim()
 			});
@@ -216,6 +220,7 @@
 			oncreated?.('git', created.id);
 			onclose?.();
 			gitName = '';
+			gitBaseUrl = '';
 			gitToken = '';
 		} catch (err: any) {
 			errorMessage = err.message || 'Failed to save Git access token';
@@ -471,7 +476,13 @@
 				label="Provider"
 				value={gitProvider}
 				onValueChange={(val) => {
-					if (val === 'github' || val === 'gitlab' || val === 'gitea' || val === 'custom') {
+					if (
+						val === 'github' ||
+						val === 'gitlab' ||
+						val === 'gitea' ||
+						val === 'forgejo' ||
+						val === 'custom'
+					) {
 						applyProviderDefaults(val);
 					}
 				}}
@@ -479,6 +490,7 @@
 					{ label: 'GitHub', value: 'github' },
 					{ label: 'GitLab', value: 'gitlab' },
 					{ label: 'Gitea', value: 'gitea' },
+					{ label: 'Forgejo', value: 'forgejo' },
 					{ label: 'Custom Git server', value: 'custom' }
 				]}
 				size="sm"
@@ -493,6 +505,23 @@
 				/>
 			</Field>
 		</div>
+
+		{#if gitProvider === 'gitlab' || gitProvider === 'gitea' || gitProvider === 'forgejo' || gitProvider === 'custom'}
+			<Field
+				label="Instance base URL"
+				description="Optional for GitLab.com; required to browse repos on self-hosted Gitea/Forgejo."
+				required={gitProvider === 'gitea' || gitProvider === 'forgejo'}
+			>
+				<Input
+					id="git-token-base-url"
+					bind:value={gitBaseUrl}
+					placeholder={gitProvider === 'gitlab'
+						? 'https://gitlab.example.com'
+						: 'https://git.example.com'}
+					class="font-mono text-xs"
+				/>
+			</Field>
+		{/if}
 
 		<Field
 			label="Personal Access Token"

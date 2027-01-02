@@ -15,16 +15,18 @@ func NewSQLiteRepository(db *sql.DB) *SQLiteRepository {
 	return &SQLiteRepository{db: db}
 }
 
-const domainSelectCols = "id, project_id, service_id, target_container, hostname, container_port, tls, https_redirect, path_prefix, strip_path_prefix, websocket, cors, hsts, basic_auth, basic_auth_user, basic_auth_pass, dns_status, created_at"
+const domainSelectCols = "d.id, d.project_id, COALESCE(p.name, ''), d.service_id, COALESCE(s.name, ''), d.target_container, d.hostname, d.container_port, d.tls, d.https_redirect, d.path_prefix, d.strip_path_prefix, d.websocket, d.cors, d.hsts, d.basic_auth, d.basic_auth_user, d.basic_auth_pass, d.dns_status, d.created_at"
+
+const domainFromJoin = " FROM domains d LEFT JOIN services s ON s.id = d.service_id LEFT JOIN projects p ON p.id = d.project_id"
 
 func (r *SQLiteRepository) List(ctx context.Context, projectID string) ([]Domain, error) {
 	var query string
 	var args []interface{}
 	if projectID != "" {
-		query = "SELECT " + domainSelectCols + " FROM domains WHERE project_id = ? ORDER BY created_at DESC"
+		query = "SELECT " + domainSelectCols + domainFromJoin + " WHERE d.project_id = ? ORDER BY d.created_at DESC"
 		args = append(args, projectID)
 	} else {
-		query = "SELECT " + domainSelectCols + " FROM domains ORDER BY created_at DESC"
+		query = "SELECT " + domainSelectCols + domainFromJoin + " ORDER BY d.created_at DESC"
 	}
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
@@ -36,7 +38,7 @@ func (r *SQLiteRepository) List(ctx context.Context, projectID string) ([]Domain
 	var list []Domain
 	for rows.Next() {
 		var d Domain
-		if err := rows.Scan(&d.ID, &d.ProjectID, &d.ServiceID, &d.TargetContainer, &d.Hostname, &d.ContainerPort, &d.TLS, &d.HTTPSRedirect, &d.PathPrefix, &d.StripPathPrefix, &d.WebSocket, &d.CORS, &d.HSTS, &d.BasicAuth, &d.BasicAuthUser, &d.BasicAuthPass, &d.DNSStatus, &d.CreatedAt); err != nil {
+		if err := rows.Scan(&d.ID, &d.ProjectID, &d.ProjectName, &d.ServiceID, &d.ServiceName, &d.TargetContainer, &d.Hostname, &d.ContainerPort, &d.TLS, &d.HTTPSRedirect, &d.PathPrefix, &d.StripPathPrefix, &d.WebSocket, &d.CORS, &d.HSTS, &d.BasicAuth, &d.BasicAuthUser, &d.BasicAuthPass, &d.DNSStatus, &d.CreatedAt); err != nil {
 			return nil, err
 		}
 		list = append(list, d)
@@ -50,8 +52,8 @@ func (r *SQLiteRepository) List(ctx context.Context, projectID string) ([]Domain
 func (r *SQLiteRepository) Get(ctx context.Context, id string) (*Domain, error) {
 	var d Domain
 	err := r.db.QueryRowContext(ctx,
-		"SELECT "+domainSelectCols+" FROM domains WHERE id = ?", id).
-		Scan(&d.ID, &d.ProjectID, &d.ServiceID, &d.TargetContainer, &d.Hostname, &d.ContainerPort, &d.TLS, &d.HTTPSRedirect, &d.PathPrefix, &d.StripPathPrefix, &d.WebSocket, &d.CORS, &d.HSTS, &d.BasicAuth, &d.BasicAuthUser, &d.BasicAuthPass, &d.DNSStatus, &d.CreatedAt)
+		"SELECT "+domainSelectCols+domainFromJoin+" WHERE d.id = ?", id).
+		Scan(&d.ID, &d.ProjectID, &d.ProjectName, &d.ServiceID, &d.ServiceName, &d.TargetContainer, &d.Hostname, &d.ContainerPort, &d.TLS, &d.HTTPSRedirect, &d.PathPrefix, &d.StripPathPrefix, &d.WebSocket, &d.CORS, &d.HSTS, &d.BasicAuth, &d.BasicAuthUser, &d.BasicAuthPass, &d.DNSStatus, &d.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

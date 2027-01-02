@@ -34,6 +34,8 @@ var (
 	ErrAPITokenExpired = errors.New("API token has expired")
 	// ErrAPITokenNotFound is returned when updating or revoking an unknown token ID.
 	ErrAPITokenNotFound = errors.New("API token not found")
+	// ErrPermissionEscalation is returned when a caller requests permissions or project scopes beyond their own account.
+	ErrPermissionEscalation = errors.New("requested permissions exceed your account capabilities")
 )
 
 // APIToken represents a scoped personal/automation bearer token.
@@ -328,10 +330,16 @@ func (s *Service) CreateAPIToken(ctx context.Context, user *User, req CreateAPIT
 		}
 	}
 
-	// Non-admin users cannot mint tokens with permissions they do not possess.
-	if !user.IsAdmin() {
-		tokProbe := &APIToken{Permissions: perms}
-		perms = EffectiveTokenPermissions(tokProbe, user)
+	// Enforce strict permission ceiling: never silently clamp an escalation request.
+	ceiling := user.EffectivePermissions()
+	if exceeded := perms.Exceeds(ceiling); len(exceeded) > 0 {
+		return nil, fmt.Errorf("%w: %s", ErrPermissionEscalation, joinPermissions(exceeded))
+	}
+	projectScope := NormalizeProjectScope(req.ProjectScope)
+	if err := s.enforceProjectScopeCeiling(ctx, user, projectScope); err != nil {
+		return nil, err
+	}
+	if req.Permissions != nil && preset == "" {
 		preset = InferTokenPreset(perms)
 	}
 
@@ -370,7 +378,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, user *User, req CreateAPIT
 		Prefix:       prefix,
 		Preset:       preset,
 		Permissions:  perms,
-		ProjectScope: NormalizeProjectScope(req.ProjectScope),
+		ProjectScope: projectScope,
 		ExpiresAt:    expiresAt,
 		CreatedAt:    now,
 	}
@@ -485,7 +493,11 @@ func (s *Service) UpdateAPIToken(ctx context.Context, actor *User, id string, re
 		existing.Name = name
 	}
 	if req.ProjectScope != nil {
-		existing.ProjectScope = NormalizeProjectScope(*req.ProjectScope)
+		projectScope := NormalizeProjectScope(*req.ProjectScope)
+		if err := s.enforceProjectScopeCeiling(ctx, actor, projectScope); err != nil {
+			return nil, err
+		}
+		existing.ProjectScope = projectScope
 	}
 	if req.Permissions != nil {
 		existing.Permissions = req.Permissions.Normalize()
@@ -505,9 +517,11 @@ func (s *Service) UpdateAPIToken(ctx context.Context, actor *User, id string, re
 		existing.Preset = preset
 	}
 
-	if !actor.IsAdmin() {
-		existing.Permissions = EffectiveTokenPermissions(existing, actor)
-		existing.Preset = InferTokenPreset(existing.Permissions)
+	if exceeded := existing.Permissions.Exceeds(actor.EffectivePermissions()); len(exceeded) > 0 {
+		return nil, fmt.Errorf("%w: %s", ErrPermissionEscalation, joinPermissions(exceeded))
+	}
+	if err := s.enforceProjectScopeCeiling(ctx, actor, existing.ProjectScope); err != nil {
+		return nil, err
 	}
 
 	if err := s.tokenRepo.UpdateAPIToken(ctx, *existing); err != nil {
@@ -517,6 +531,41 @@ func (s *Service) UpdateAPIToken(ctx context.Context, actor *User, id string, re
 		_ = s.audit.Record(ctx, "api_token.update", actor.Email, fmt.Sprintf("%s (%s, preset=%s)", existing.Name, existing.Prefix, existing.Preset), "security", ip, "success")
 	}
 	return existing, nil
+}
+
+func joinPermissions(perms []Permission) string {
+	parts := make([]string, len(perms))
+	for i, p := range perms {
+		parts[i] = string(p)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (s *Service) enforceProjectScopeCeiling(ctx context.Context, user *User, projectScope string) error {
+	if user == nil || user.IsAdmin() {
+		return nil
+	}
+	if s.access == nil {
+		return fmt.Errorf("%w: project scope store unavailable", ErrPermissionEscalation)
+	}
+	allowedIDs, err := s.access.ListUserProjects(ctx, user.ID)
+	if err != nil {
+		return fmt.Errorf("%w: failed to verify project access", ErrPermissionEscalation)
+	}
+	requested := ParseProjectScope(projectScope)
+	if len(requested) == 0 {
+		return fmt.Errorf("%w: non-admin tokens must specify a project scope", ErrPermissionEscalation)
+	}
+	allowed := make(map[string]bool, len(allowedIDs))
+	for _, id := range allowedIDs {
+		allowed[id] = true
+	}
+	for _, id := range requested {
+		if !allowed[id] {
+			return fmt.Errorf("%w: project %q is outside your access scope", ErrPermissionEscalation, id)
+		}
+	}
+	return nil
 }
 
 // RevokeAPIToken marks a token revoked (or permanently deletes it when hard=true).

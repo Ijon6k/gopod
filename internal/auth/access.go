@@ -298,7 +298,11 @@ func (a *AccessChecker) ListAdminUsers(ctx context.Context) ([]AdminUserSummary,
 			return nil, err
 		}
 		if strings.EqualFold(u.Role, "admin") {
-			u.Permissions = AllPermissions()
+			perms := AllPermissions()
+			if rawPerms.Valid {
+				perms.CanExecContainers = ParsePermissions(rawPerms.String).CanExecContainers
+			}
+			u.Permissions = perms
 		} else {
 			u.Permissions = ParsePermissions(rawPerms.String)
 		}
@@ -367,6 +371,9 @@ func (a *AccessChecker) CreateManagedUser(ctx context.Context, req CreateUserReq
 	perms := DefaultMemberPermissions()
 	if role == "admin" {
 		perms = AllPermissions()
+		if req.Permissions != nil {
+			perms.CanExecContainers = req.Permissions.CanExecContainers
+		}
 	} else if req.Permissions != nil {
 		perms = req.Permissions.Normalize()
 	}
@@ -450,6 +457,11 @@ func (a *AccessChecker) UpdateManagedUser(ctx context.Context, actorID, targetID
 	permsChanged := false
 	if curRole == "admin" {
 		nextPerms := AllPermissions()
+		if req.Permissions != nil {
+			nextPerms.CanExecContainers = req.Permissions.CanExecContainers
+		} else {
+			nextPerms.CanExecContainers = curPerms.CanExecContainers
+		}
 		if nextPerms != curPerms {
 			curPerms = nextPerms
 			permsChanged = true

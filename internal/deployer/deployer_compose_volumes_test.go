@@ -148,12 +148,8 @@ services:
 			t.Fatalf("expected traversal outside compose workspace to be rejected")
 		}
 		badAbs := "services:\n  db:\n    image: postgres:16\n    volumes:\n      - " + filepath.Join(dataDir, "gopod.db") + ":/evil.db:ro\n"
-		var logs []string
-		if err := validateOrPrepareComposeVolumes(ws, badAbs, false, func(s string) { logs = append(logs, s) }); err != nil {
-			t.Fatalf("expected direct control-plane data dir mount to be accepted with warning, got: %v", err)
-		}
-		if len(logs) == 0 || !strings.Contains(strings.Join(logs, "\n"), "[WARN]") {
-			t.Fatalf("expected warning log for control-plane mount, got: %v", logs)
+		if err := validateOrPrepareComposeVolumes(ws, badAbs, false, nil); err == nil {
+			t.Fatalf("expected direct control-plane data dir mount to be rejected")
 		}
 	})
 }

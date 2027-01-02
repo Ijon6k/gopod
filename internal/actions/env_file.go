@@ -31,11 +31,12 @@ func looksSecretEnvKey(key string) bool {
 }
 
 // parseEnvFile extracts KEY=VALUE pairs from raw .env text while preserving
-// comments/order in the stored raw content. Malformed lines are reported.
+// comments/order in the stored raw content. Duplicate keys follow last-wins
+// semantics to match Compose and systemd EnvironmentFile behavior.
 func parseEnvFile(raw string) ([]workload.EnvVar, error) {
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
 	out := make([]workload.EnvVar, 0)
-	seen := map[string]bool{}
+	idx := map[string]int{}
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -46,11 +47,13 @@ func parseEnvFile(raw string) ([]workload.EnvVar, error) {
 			return nil, fmt.Errorf("%w: invalid .env line %d", ErrBadInput, i+1)
 		}
 		key := m[1]
-		if seen[key] {
+		ev := workload.EnvVar{Key: key, Value: unquoteEnvValue(m[2]), Secret: looksSecretEnvKey(key)}
+		if pos, ok := idx[key]; ok {
+			out[pos] = ev
 			continue
 		}
-		seen[key] = true
-		out = append(out, workload.EnvVar{Key: key, Value: unquoteEnvValue(m[2]), Secret: looksSecretEnvKey(key)})
+		idx[key] = len(out)
+		out = append(out, ev)
 	}
 	return out, nil
 }
@@ -116,14 +119,18 @@ func diffEnvVars(oldVars, newVars []workload.EnvVar) map[string][]string {
 	return map[string][]string{"added": added, "changed": changed, "removed": removed}
 }
 
-func applyItemsToRawEnv(raw string, upsert []workload.EnvVar, remove []string) string {
+func applyItemsToRawEnv(raw string, upsert []workload.EnvVar, remove []string) (string, error) {
 	removeSet := make(map[string]bool, len(remove))
 	for _, k := range remove {
 		removeSet[strings.TrimSpace(k)] = true
 	}
 	upMap := make(map[string]workload.EnvVar, len(upsert))
 	for _, ev := range upsert {
-		upMap[strings.TrimSpace(ev.Key)] = ev
+		k := strings.TrimSpace(ev.Key)
+		if strings.ContainsAny(k, "\r\n\x00=") || strings.ContainsAny(ev.Value, "\r\n\x00") {
+			return "", fmt.Errorf("%w: env key or value for %q must not contain newlines or NUL bytes", ErrBadInput, k)
+		}
+		upMap[k] = ev
 	}
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(lines))
@@ -152,5 +159,38 @@ func applyItemsToRawEnv(raw string, upsert []workload.EnvVar, remove []string) s
 		}
 		out = append(out, ev.Key+"="+ev.Value)
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "\n"), nil
+}
+
+func restoreMaskedSecretsInRawEnv(raw string, existing []workload.EnvVar) string {
+	if raw == "" || len(existing) == 0 {
+		return raw
+	}
+	secretVals := make(map[string]string, len(existing))
+	for _, ev := range existing {
+		if ev.Secret && ev.Key != "" && ev.Value != "" {
+			secretVals[ev.Key] = ev.Value
+		}
+	}
+	if len(secretVals) == 0 {
+		return raw
+	}
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		m := envLineRe.FindStringSubmatch(strings.TrimLeft(line, " \t"))
+		if m == nil {
+			continue
+		}
+		realVal, ok := secretVals[m[1]]
+		if !ok {
+			continue
+		}
+		if unquoteEnvValue(m[2]) == workload.EnvSecretMask {
+			eq := strings.Index(line, "=")
+			if eq >= 0 {
+				lines[i] = line[:eq+1] + realVal
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }

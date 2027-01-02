@@ -172,7 +172,7 @@ func buildAuditConditions(f CursorFilter) (string, []any) {
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + q + "%"
-		conds = append(conds, "(action LIKE ? OR actor LIKE ? OR actor_email LIKE ? OR actor_name LIKE ? OR target_label LIKE ? OR target LIKE ? OR summary LIKE ? OR service_id LIKE ? OR project_id LIKE ?)")
+		conds = append(conds, "(action LIKE ? OR actor LIKE ? OR actor_email LIKE ? OR actor_name LIKE ? OR target_label LIKE ? OR target_id LIKE ? OR summary LIKE ? OR service_id LIKE ? OR project_id LIKE ?)")
 		args = append(args, like, like, like, like, like, like, like, like, like)
 	}
 	if f.Scoped {

@@ -35,6 +35,7 @@ var (
 	ValidateVolumeMount             = deployer.ValidateVolumeMount
 	InterpolateComposeString        = deployer.InterpolateComposeString
 	composeContainsUnsafeDirectives = deployer.ComposeContainsUnsafeDirectives
+	composeSensitiveVolumeReason    = deployer.ComposeSensitiveVolumeReason
 	validateAdvancedDirectives      = deployer.ValidateAdvancedDirectives
 	validateComposeRelPath          = deployer.ValidateComposeRelPath
 	validateOrPrepareComposeVolumes = deployer.ValidateOrPrepareComposeVolumes

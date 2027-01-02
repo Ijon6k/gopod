@@ -108,7 +108,23 @@ type importURLRequest struct {
 	Origin string `json:"origin"`
 }
 
+func (h *Handler) rejectProjectScopedToken(w http.ResponseWriter, r *http.Request) bool {
+	if tok, ok := auth.APITokenFromContext(r.Context()); ok && tok != nil && strings.TrimSpace(tok.ProjectScope) != "" {
+		httputil.WriteError(w, http.StatusForbidden, "Project-scoped tokens cannot modify global templates")
+		return true
+	}
+	return false
+}
+
+func (h *Handler) isAdminRequest(r *http.Request) bool {
+	user, ok := auth.UserFromContext(r.Context())
+	return ok && user != nil && user.IsAdmin()
+}
+
 func (h *Handler) handleImportURL(w http.ResponseWriter, r *http.Request) {
+	if h.rejectProjectScopedToken(w, r) {
+		return
+	}
 	var req importURLRequest
 	if err := decodeLimited(r, &req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -126,22 +142,23 @@ func (h *Handler) handleImportURL(w http.ResponseWriter, r *http.Request) {
 	if origin == "" {
 		origin = "Imported"
 	}
-	saved := make([]Template, 0, len(items))
-	for _, item := range items {
-		item.ID = ""
-		item.Source = "custom"
-		item.Origin = origin
-		s, err := h.store.Save(r.Context(), item)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		saved = append(saved, *s)
+	for i := range items {
+		items[i].ID = ""
+		items[i].Source = "custom"
+		items[i].Origin = origin
+	}
+	saved, err := h.store.SaveBatch(r.Context(), items)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	httputil.WriteJSON(w, http.StatusCreated, map[string]any{"templates": saved, "count": len(saved)})
 }
 
 func (h *Handler) handleSave(w http.ResponseWriter, r *http.Request) {
+	if h.rejectProjectScopedToken(w, r) {
+		return
+	}
 	var t Template
 	if err := decodeLimited(r, &t); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -158,13 +175,30 @@ func (h *Handler) handleSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	if h.rejectProjectScopedToken(w, r) {
+		return
+	}
+	id := r.PathValue("id")
+	existing, err := h.store.Get(r.Context(), id)
+	if errors.Is(err, ErrNotFound) {
+		http.Error(w, "Template not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Failed to load template", http.StatusInternalServerError)
+		return
+	}
+	if existing.Source == "builtin" && !h.isAdminRequest(r) {
+		http.Error(w, "Only administrators can modify or delete built-in templates", http.StatusForbidden)
+		return
+	}
 	var t Template
 	if err := decodeLimited(r, &t); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	t.ID = r.PathValue("id")
-	t.Source = "custom"
+	t.ID = id
+	t.Source = existing.Source
 	saved, err := h.store.Save(r.Context(), t)
 	if errors.Is(err, ErrNotFound) {
 		http.Error(w, "Template not found", http.StatusNotFound)
@@ -178,7 +212,24 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
-	err := h.store.Delete(r.Context(), r.PathValue("id"))
+	if h.rejectProjectScopedToken(w, r) {
+		return
+	}
+	id := r.PathValue("id")
+	existing, err := h.store.Get(r.Context(), id)
+	if errors.Is(err, ErrNotFound) {
+		http.Error(w, "Template not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Failed to load template", http.StatusInternalServerError)
+		return
+	}
+	if existing.Source == "builtin" && !h.isAdminRequest(r) {
+		http.Error(w, "Only administrators can modify or delete built-in templates", http.StatusForbidden)
+		return
+	}
+	err = h.store.Delete(r.Context(), id)
 	if errors.Is(err, ErrNotFound) {
 		http.Error(w, "Template not found", http.StatusNotFound)
 		return

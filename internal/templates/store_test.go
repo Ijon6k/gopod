@@ -124,3 +124,27 @@ func TestStoreUpdateAllowsBuiltin(t *testing.T) {
 		t.Fatalf("unexpected builtin update: %+v", updated)
 	}
 }
+
+func TestStoreSaveValidatesIconURL(t *testing.T) {
+	store := newTemplateTestStore(t)
+	ctx := context.Background()
+	for _, bad := range []string{"javascript:alert(1)", "http://example.com/a.png", "//evil.com/a.png", "data:image/svg+xml;base64,AAA"} {
+		_, err := store.Save(ctx, Template{
+			Name:     "Bad Icon",
+			Compose:  "services:\n  web:\n    image: nginx\n",
+			Category: "Other",
+			IconURL:  bad,
+		})
+		if err == nil {
+			t.Fatalf("expected iconUrl %q to be rejected", bad)
+		}
+	}
+	if _, err := store.Save(ctx, Template{
+		Name:     "Good HTTPS Icon",
+		Compose:  "services:\n  web:\n    image: nginx\n",
+		Category: "Other",
+		IconURL:  "https://example.com/icon.png",
+	}); err != nil {
+		t.Fatalf("expected https iconUrl to pass, got %v", err)
+	}
+}

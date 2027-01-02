@@ -101,6 +101,7 @@ func NewServer(cfg Config) (*Server, error) {
 	authService := auth.NewService(authRepo)
 	authMiddleware := auth.NewMiddleware(authService)
 	accessChecker := auth.NewAccessChecker(sqlDB)
+	authService.SetAccessChecker(accessChecker)
 	authMiddleware.SetAccessChecker(accessChecker)
 	authHandler := auth.NewHandler(authService)
 	notifService := notifications.NewService(sqlDB)

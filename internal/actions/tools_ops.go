@@ -131,6 +131,9 @@ func buildOpsActions(deps Deps) []Action {
 				secrets := collectSecretValues(ctx, deps, svc.ID)
 				redactedCmd := RedactText(strings.Join(in.Argv, " "), secrets)
 				if err != nil {
+					if deps.Audit != nil {
+						_ = deps.Audit.Record(ctx, "container_exec", caller.ActorLabel(), execAuditTarget(target, -1, redactedCmd), "runtime", caller.IP, "failure")
+					}
 					return nil, err
 				}
 				payload, redactedRes := formatExecResult(svc.ID, target, res, redactedCmd, secrets)

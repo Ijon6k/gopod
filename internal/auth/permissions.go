@@ -67,6 +67,36 @@ func AllPermissions() UserPermissions {
 	}
 }
 
+// Ordered list of all assignable permissions for deterministic reporting.
+var allPermissionKeys = []Permission{
+	PermissionCreateProjects,
+	PermissionDeleteProjects,
+	PermissionCreateServices,
+	PermissionDeployServices,
+	PermissionDeleteServices,
+	PermissionRevealSecrets,
+	PermissionExecContainers,
+	PermissionManageDomains,
+	PermissionManageBackups,
+	PermissionAccessRuntime,
+	PermissionControlRuntime,
+	PermissionViewMonitoring,
+	PermissionViewActivity,
+}
+
+// Exceeds returns every permission enabled on p that is not granted by ceiling.
+func (p UserPermissions) Exceeds(ceiling UserPermissions) []Permission {
+	norm := p.Normalize()
+	ceil := ceiling.Normalize()
+	var exceeded []Permission
+	for _, perm := range allPermissionKeys {
+		if norm.Has(perm) && !ceil.Has(perm) {
+			exceeded = append(exceeded, perm)
+		}
+	}
+	return exceeded
+}
+
 // ParsePermissions decodes stored JSON permissions safely (fail-closed on bad JSON).
 func ParsePermissions(raw string) UserPermissions {
 	var p UserPermissions

@@ -3,6 +3,7 @@ package templates
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -103,5 +104,33 @@ func TestFetchImportedURLRejectsOversizedResponse(t *testing.T) {
 	})}
 	if _, _, err := fetchImportedURLWithClient(context.Background(), "https://templates.example.com/huge.json", client); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("expected size limit error, got %v", err)
+	}
+}
+
+func TestBlockedImportIPBlocksCGNATAndReservedRanges(t *testing.T) {
+	blocked := []string{"100.64.0.1", "100.100.100.200", "198.18.0.1", "192.0.2.1", "0.0.0.0", "127.0.0.1"}
+	for _, raw := range blocked {
+		ip := net.ParseIP(raw)
+		if !blockedImportIP(ip) {
+			t.Fatalf("expected %s to be blocked by blockedImportIP", raw)
+		}
+	}
+	if blockedImportIP(net.ParseIP("1.1.1.1")) {
+		t.Fatal("public IP 1.1.1.1 should be allowed")
+	}
+}
+
+func TestParseImportedJSONEnforcesTemplateCountLimit(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("[")
+	for i := 0; i <= maxImportTemplates; i++ {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(`{"name":"App","compose":"services: {}"}`)
+	}
+	b.WriteString("]")
+	if _, err := ParseImportedJSON([]byte(b.String()), "example.com"); err == nil {
+		t.Fatal("expected import over max template limit to fail")
 	}
 }

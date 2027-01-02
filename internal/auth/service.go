@@ -28,6 +28,7 @@ type ActivityRecorder interface {
 type Service struct {
 	repo         Repository
 	tokenRepo    APITokenRepository
+	access       *AccessChecker
 	audit        AuditRecorder
 	activity     ActivityRecorder
 	grantManager *StreamGrantManager
@@ -49,6 +50,11 @@ func NewService(repo Repository) *Service {
 // SetAPITokenRepository configures the scoped API token store.
 func (s *Service) SetAPITokenRepository(tr APITokenRepository) {
 	s.tokenRepo = tr
+}
+
+// SetAccessChecker attaches the project-membership store for token scope enforcement.
+func (s *Service) SetAccessChecker(ac *AccessChecker) {
+	s.access = ac
 }
 
 // SetToolCounter configures the callback used to compute enabled/total MCP tool

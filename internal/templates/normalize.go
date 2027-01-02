@@ -25,6 +25,11 @@ func Normalize(compose string, env map[string]string, socketPath string) (Previe
 		return res, fmt.Errorf("compose template is empty")
 	}
 
+	for k, v := range env {
+		if _, err := sanitizeTemplateEnvValue(v); err != nil {
+			return res, fmt.Errorf("invalid env %q: %w", k, err)
+		}
+	}
 	seenMissing := map[string]bool{}
 	rendered := renderTemplateVars(compose, env, seenMissing)
 	for key := range seenMissing {
@@ -131,8 +136,15 @@ func normalizeService(name string, svc map[string]any, socketPath string, res *P
 
 var (
 	templateVarRe = regexp.MustCompile(`\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`)
-	composeVarRe  = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|:\?|-|\?)([^}]*))?\}`)
+	composeVarRe  = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|:\?|:\+|-|\?)([^}]*))?\}`)
 )
+
+func sanitizeTemplateEnvValue(val string) (string, error) {
+	if strings.ContainsAny(val, "\r\n\x00") {
+		return "", fmt.Errorf("template environment values must not contain newlines or NUL bytes")
+	}
+	return val, nil
+}
 
 func renderTemplateVars(compose string, env map[string]string, missing map[string]bool) string {
 	out := templateVarRe.ReplaceAllStringFunc(compose, func(match string) string {

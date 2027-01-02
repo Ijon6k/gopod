@@ -15,7 +15,32 @@ import (
 	"time"
 )
 
-const maxImportBytes = 1024 * 1024
+const (
+	maxImportBytes     = 1024 * 1024
+	maxImportTemplates = 100
+)
+
+var blockedImportCIDRs = mustParseCIDRs([]string{
+	"0.0.0.0/8",
+	"100.64.0.0/10", // RFC 6598 CGNAT (includes Tailscale)
+	"192.0.0.0/24",
+	"192.0.2.0/24",
+	"198.18.0.0/15",
+	"198.51.100.0/24",
+	"203.0.113.0/24",
+})
+
+func mustParseCIDRs(cidrs []string) []*net.IPNet {
+	out := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		_, ipNet, err := net.ParseCIDR(c)
+		if err != nil {
+			panic("invalid CIDR " + c + ": " + err.Error())
+		}
+		out = append(out, ipNet)
+	}
+	return out
+}
 
 // ParseImportedJSON accepts a single template object, an array, or
 // {"templates": [...]}. Unknown fields are ignored and common aliases are
@@ -41,6 +66,9 @@ func ParseImportedJSON(data []byte, defaultOrigin string) ([]Template, error) {
 		}
 	default:
 		return nil, errors.New("template JSON must be an object or array")
+	}
+	if len(list) > maxImportTemplates {
+		return nil, fmt.Errorf("too many templates in import (%d, max %d)", len(list), maxImportTemplates)
 	}
 	out := make([]Template, 0, len(list))
 	for _, entry := range list {
@@ -84,18 +112,17 @@ func parseImportedTemplate(obj map[string]any, defaultOrigin string) (*Template,
 	if t.Origin == "" {
 		t.Origin = "Imported"
 	}
-	if strings.HasPrefix(t.IconURL, "http://") {
-		return nil, errors.New("icon URL must use https")
-	}
-	if t.IconURL != "" && !strings.HasPrefix(t.IconURL, "https://") && !strings.HasPrefix(t.IconURL, "/") {
-		// Allow plain https URLs in logo/iconUrl; otherwise treat value as fallback icon name.
-		if strings.Contains(t.IconURL, ".") {
-			return nil, errors.New("icon URL must be https or a local path")
+	if t.IconURL != "" {
+		if err := ValidateIconURL(t.IconURL); err != nil {
+			// Allow bare fallback icon names (no scheme, no dots, no slashes) from external catalogs.
+			if strings.Contains(t.IconURL, ".") || strings.Contains(t.IconURL, ":") || strings.Contains(t.IconURL, "/") {
+				return nil, err
+			}
+			if t.Icon == "" {
+				t.Icon = t.IconURL
+			}
+			t.IconURL = ""
 		}
-		if t.Icon == "" {
-			t.Icon = t.IconURL
-		}
-		t.IconURL = ""
 	}
 	if t.Icon == "" {
 		t.Icon = "cube"
@@ -307,6 +334,14 @@ func blockedImportIP(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil {
 		ip = v4
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
+		return true
+	}
+	for _, cidr := range blockedImportCIDRs {
+		if cidr.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

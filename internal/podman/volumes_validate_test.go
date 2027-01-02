@@ -70,8 +70,8 @@ func TestValidateVolumeSource(t *testing.T) {
 	if err := ValidateVolumeSource("/var/www/html"); err != nil {
 		t.Errorf("ordinary path /var/www/html unexpectedly rejected: %v", err)
 	}
-	// Control-plane paths are allowed with a non-blocking warning.
-	for _, warned := range []string{
+	// Control-plane paths are always rejected.
+	for _, blocked := range []string{
 		"/app/data",
 		"/app/data/gopod.db",
 		"/home/user/.local/share/gopod",
@@ -79,11 +79,11 @@ func TestValidateVolumeSource(t *testing.T) {
 		"/home/user/.config/containers/systemd",
 		"/home/user/.config/gopod/caddy",
 	} {
-		if err := ValidateVolumeSource(warned); err != nil {
-			t.Errorf("control-plane path %q unexpectedly rejected: %v", warned, err)
+		if err := ValidateVolumeSource(blocked); err == nil {
+			t.Errorf("control-plane path %q should be rejected", blocked)
 		}
-		if VolumeSourceWarning(warned) == "" {
-			t.Errorf("control-plane path %q should produce a warning", warned)
+		if VolumeSourceWarning(blocked) == "" {
+			t.Errorf("control-plane path %q should produce a warning", blocked)
 		}
 	}
 }

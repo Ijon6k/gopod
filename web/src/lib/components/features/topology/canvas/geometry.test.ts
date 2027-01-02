@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import type { TopologyNode } from '../types';
-import { buildAbsPositions, computeSmoothStepPath, distToPolyline, type Point } from './geometry';
+import {
+	buildAbsPositions,
+	computePinchViewport,
+	computeSmoothStepPath,
+	distToPolyline,
+	type Point
+} from './geometry';
 
 describe('buildAbsPositions', () => {
 	const nodes: TopologyNode[] = [
@@ -121,5 +127,30 @@ describe('distToPolyline', () => {
 		];
 		expect(distToPolyline(50, 6, pts)).toBe(6);
 		expect(distToPolyline(104, 50, pts)).toBe(4);
+	});
+});
+
+describe('computePinchViewport', () => {
+	it('zooms around the pinch midpoint and clamps bounds', () => {
+		const start = { panX: 100, panY: 50, zoom: 1 };
+		const zoomed = computePinchViewport(start, { x: 200, y: 150 }, 100, { x: 200, y: 150 }, 150);
+		expect(zoomed.zoom).toBeCloseTo(1.5, 5);
+		// World point (100, 100) stays pinned at screen (200, 150)
+		expect(zoomed.panX + 100 * zoomed.zoom).toBeCloseTo(200, 5);
+		expect(zoomed.panY + 100 * zoomed.zoom).toBeCloseTo(150, 5);
+
+		const clamped = computePinchViewport(start, { x: 200, y: 150 }, 10, { x: 200, y: 150 }, 100);
+		expect(clamped.zoom).toBe(2.2);
+	});
+
+	it('tracks two-finger panning alongside zoom', () => {
+		const start = { panX: 0, panY: 0, zoom: 1 };
+		const next = computePinchViewport(start, { x: 100, y: 100 }, 80, { x: 140, y: 120 }, 80);
+		expect(next).toEqual({ zoom: 1, panX: 40, panY: 20 });
+	});
+
+	it('ignores degenerate zero-distance pinches', () => {
+		const start = { panX: 20, panY: 30, zoom: 0.8 };
+		expect(computePinchViewport(start, { x: 0, y: 0 }, 0, { x: 10, y: 10 }, 50)).toEqual(start);
 	});
 });

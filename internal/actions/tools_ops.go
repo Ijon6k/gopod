@@ -414,6 +414,79 @@ func buildOpsActions(deps Deps) []Action {
 				}
 			},
 		},
+		{
+			Name:        "auth_invitations_manage",
+			Category:    "auth",
+			Description: "List, create, or revoke single-use user invitation links (admin-only; creating an admin invite requires a session administrator).",
+			InputSchema: objSchema(map[string]any{
+				"action":         enumProp("Invitation action", "list", "create", "revoke"),
+				"email":          strProp("Invitee email address (for create)"),
+				"role":           enumProp("Role assigned on acceptance", "member", "admin"),
+				"id":             strProp("Invitation ID (for revoke)"),
+				"expiresInHours": intProp("Link validity in hours (1-168, default 72)"),
+			}, "action"),
+			Permission:    auth.PermissionManageBackups,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: false,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if caller.User == nil || !caller.User.IsAdmin() || caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: administrator privileges required to manage invitations", ErrForbidden)
+				}
+				if deps.Access == nil {
+					return nil, errors.New("access checker unavailable")
+				}
+				var in struct {
+					Action         string `json:"action"`
+					Email          string `json:"email"`
+					Role           string `json:"role"`
+					ID             string `json:"id"`
+					ExpiresInHours int    `json:"expiresInHours"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "list":
+					items, err := deps.Access.ListInvitations(ctx)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"invitations": items}, nil
+				case "create":
+					role := strings.ToLower(strings.TrimSpace(in.Role))
+					if role == "admin" && !isAdminSession(caller) {
+						return nil, fmt.Errorf("%w: only session administrators can create admin invitations", ErrForbidden)
+					}
+					if role == "" {
+						role = "member"
+					}
+					resp, err := deps.Access.CreateInvitation(ctx, auth.CreateInvitationRequest{
+						Email:          in.Email,
+						Role:           role,
+						ExpiresInHours: in.ExpiresInHours,
+					}, caller.User.Email)
+					if err != nil {
+						return nil, fmt.Errorf("%w: %w", ErrBadInput, err)
+					}
+					return resp, nil
+				case "revoke":
+					id := strings.TrimSpace(in.ID)
+					if id == "" {
+						return nil, fmt.Errorf("%w: id is required for revoke", ErrBadInput)
+					}
+					deleted, err := deps.Access.RevokeInvitation(ctx, id)
+					if err != nil {
+						return nil, err
+					}
+					if !deleted {
+						return nil, fmt.Errorf("%w: invitation not found", ErrBadInput)
+					}
+					return map[string]any{"deleted": true, "id": id}, nil
+				default:
+					return nil, fmt.Errorf("%w: action must be list, create, or revoke", ErrBadInput)
+				}
+			},
+		},
 	}
 }
 

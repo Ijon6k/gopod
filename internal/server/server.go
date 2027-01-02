@@ -394,6 +394,7 @@ func NewServer(cfg Config) (*Server, error) {
 	// ── Register Domain Routes ──
 	authHandler.RegisterRoutes(mux)
 	auth.RegisterAdminRoutes(mux, authMiddleware, accessChecker)
+	auth.RegisterInvitationRoutes(mux, authMiddleware, accessChecker, authService, auth.NewLoginRateLimiter(5, time.Minute))
 	projectHandler.RegisterRoutes(mux)
 	serviceHandler.RegisterRoutes(mux)
 	schedulesStore := schedules.NewStore(sqlDB)

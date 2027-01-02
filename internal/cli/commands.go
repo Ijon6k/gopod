@@ -279,6 +279,7 @@ func init() {
 		{name: "credentials", summary: "List, create, rotate, or delete credentials", usage: usageCredentials, run: runCredentials},
 		{name: "notifications", summary: "Manage notification channels", usage: usageNotifications, run: runNotifications},
 		{name: "mfa", summary: "Check or reset user TOTP two-factor authentication", usage: usageMFA, run: runMFA},
+		{name: "invite", summary: "List, create, or revoke user invitation links", usage: usageInvite, run: runInvite},
 		{name: "audit", summary: "Query audit and activity logs", usage: usageAudit, run: runAudit},
 		{name: "actions", summary: "List actions available to the current token", usage: usageActions, run: runActions},
 	}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { ShieldCheck, CaretDown, CaretRight } from 'phosphor-svelte';
 	import {
 		Badge,
@@ -61,22 +62,27 @@
 		{ label: 'Custom', value: 'custom' }
 	]);
 
+	let wasOpen = false;
 	$effect(() => {
-		if (open) {
-			void authStore.checkStatus().catch(() => {});
-			formName = '';
-			const defaultPreset = (
-				allowedPresets.includes('observer') ? 'observer' : allowedPresets[0] || 'custom'
-			) as TokenPreset;
-			formPreset = defaultPreset;
-			formProjectScope = '__all__';
-			formExpiryDays = '90';
-			formPerms =
-				defaultPreset === 'custom'
-					? clampPermissionsToCeiling(TOKEN_PRESET_PERMISSIONS.observer, ceiling)
-					: { ...TOKEN_PRESET_PERMISSIONS[defaultPreset] };
-			showCustomPerms = defaultPreset === 'custom';
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			untrack(() => {
+				void authStore.checkStatus().catch(() => {});
+				formName = '';
+				const defaultPreset = (
+					allowedPresets.includes('observer') ? 'observer' : allowedPresets[0] || 'custom'
+				) as TokenPreset;
+				formPreset = defaultPreset;
+				formProjectScope = '__all__';
+				formExpiryDays = '90';
+				formPerms =
+					defaultPreset === 'custom'
+						? clampPermissionsToCeiling(TOKEN_PRESET_PERMISSIONS.observer, ceiling)
+						: { ...TOKEN_PRESET_PERMISSIONS[defaultPreset] };
+				showCustomPerms = defaultPreset === 'custom';
+			});
 		}
+		wasOpen = isOpen;
 	});
 
 	function applyPreset(preset: TokenPreset) {

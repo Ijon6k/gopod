@@ -8,6 +8,7 @@
 	import {
 		Banner,
 		Button,
+		CopyButton,
 		Field,
 		Select,
 		Switch,
@@ -28,7 +29,13 @@
 		ConfirmDialog,
 		Modal
 	} from '$lib/components/ui';
-	import type { KeyStatusResponse, SystemBackupVerification } from '$lib/api/system/types';
+	import type {
+		DecryptBackupKeyResult,
+		KeyStatusResponse,
+		RecoveryKeyGenerated,
+		RecoveryKeyStatus,
+		SystemBackupVerification
+	} from '$lib/api/system/types';
 	import { useKumoToastManager } from 'kumo-svelte';
 	import { errorToastOptions } from '$lib/utils/toast';
 	import BackupDestinationsCard from '$lib/components/features/storage/BackupDestinationsCard.svelte';
@@ -59,11 +66,23 @@
 
 	let backups = $state<VolumeSnapshot[]>([]);
 	let keyStatus = $state<KeyStatusResponse | null>(null);
+	let recoveryKey = $state<RecoveryKeyStatus | null>(null);
 	let isLoadingKey = $state(true);
 	let isLoading = $state(true);
 	let loadFailed = $state(false);
 	let isBackingUp = $state(false);
 	let isSavingSchedule = $state(false);
+
+	// Optional X25519 recovery key state
+	let isGeneratingRecoveryKey = $state(false);
+	let isDisablingRecoveryKey = $state(false);
+	let showDisableRecoveryConfirm = $state(false);
+	let generatedRecoveryKey = $state<RecoveryKeyGenerated | null>(null);
+
+	// Dry-run decryption verification state
+	let testDecryptSecret = $state('');
+	let testDecryptResult = $state<DecryptBackupKeyResult | null>(null);
+	let isTestingDecrypt = $state(false);
 
 	// Manual backup form
 	let selectedDestination = $state('');
@@ -107,16 +126,20 @@
 
 	async function loadBackupData() {
 		try {
-			const [historyList, schedRes, keyRes] = await Promise.all([
+			const [historyList, schedRes, keyRes, recoveryRes] = await Promise.all([
 				api.system.listBackups(),
 				api.system.getBackupSchedule().catch(() => null),
 				api.system.getKeyStatus().catch(() => null),
+				api.system.getRecoveryKeyStatus().catch(() => null),
 				dataStore.fetchBackupDestinations().catch(() => null)
 			]);
 			backups = historyList;
 			loadFailed = false;
 			if (keyRes) {
 				keyStatus = keyRes;
+			}
+			if (recoveryRes) {
+				recoveryKey = recoveryRes;
 			}
 			if (schedRes) {
 				// Form fields are the single source of truth for the UI; schedule
@@ -272,6 +295,104 @@
 			isDeleting = false;
 		}
 	}
+
+	async function handleGenerateRecoveryKey() {
+		if (isGeneratingRecoveryKey) return;
+		isGeneratingRecoveryKey = true;
+		try {
+			const res = await api.system.generateRecoveryKey();
+			generatedRecoveryKey = res;
+			recoveryKey = {
+				enabled: true,
+				mode: 'recovery_key',
+				publicKey: res.publicKey,
+				fingerprint: res.fingerprint
+			};
+			toast.add({
+				title: 'Recovery key generated',
+				description: 'Save the private recovery key now — it will not be shown again.',
+				variant: 'success'
+			});
+		} catch (err: unknown) {
+			const msg = err instanceof Error ? err.message : 'Failed to generate recovery key';
+			toast.add(errorToastOptions('Generation failed', msg));
+		} finally {
+			isGeneratingRecoveryKey = false;
+		}
+	}
+
+	async function confirmDisableRecoveryKey() {
+		if (isDisablingRecoveryKey) return;
+		isDisablingRecoveryKey = true;
+		try {
+			await api.system.disableRecoveryKey();
+			recoveryKey = await api.system.getRecoveryKeyStatus().catch(() => ({
+				enabled: false,
+				mode: 'none'
+			}));
+			toast.add({
+				title: 'Recovery key disabled',
+				description: 'Future backups will no longer encrypt master.key with a recovery key.',
+				variant: 'default'
+			});
+		} catch (err: unknown) {
+			const msg = err instanceof Error ? err.message : 'Failed to disable recovery key';
+			toast.add(errorToastOptions('Disable failed', msg));
+		} finally {
+			showDisableRecoveryConfirm = false;
+			isDisablingRecoveryKey = false;
+		}
+	}
+
+	function downloadRecoveryKeyFile(key: RecoveryKeyGenerated) {
+		const content = [
+			'GoPod Backup Recovery Key (X25519)',
+			`Fingerprint: ${key.fingerprint}`,
+			`Generated: ${new Date().toISOString()}`,
+			'',
+			'Store this private key safely offline. GoPod only keeps the public key.',
+			'',
+			key.privateKey,
+			''
+		].join('\n');
+		const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `gopod-recovery-key-${key.fingerprint}.txt`;
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		URL.revokeObjectURL(url);
+	}
+
+	async function handleTestDecrypt() {
+		if (!verifyTarget || !testDecryptSecret.trim() || isTestingDecrypt) return;
+		isTestingDecrypt = true;
+		testDecryptResult = null;
+		try {
+			testDecryptResult = await api.system.testDecryptBackup(
+				verifyTarget.id,
+				testDecryptSecret.trim()
+			);
+		} catch (err: unknown) {
+			const msg = err instanceof Error ? err.message : 'Decryption probe failed';
+			testDecryptResult = {
+				valid: false,
+				matchesManifest: false,
+				error: msg
+			};
+		} finally {
+			isTestingDecrypt = false;
+		}
+	}
+
+	function closeVerifyModal() {
+		verifyTarget = null;
+		verifyResult = null;
+		testDecryptSecret = '';
+		testDecryptResult = null;
+	}
 </script>
 
 <div class="flex flex-col gap-5">
@@ -333,13 +454,19 @@
 			<div class="flex items-center gap-1.5">
 				<ShieldCheck
 					size={14}
-					class={keyStatus?.keyExists
+					class={recoveryKey?.mode === 'recovery_key' ||
+					recoveryKey?.mode === 'passphrase_env' ||
+					keyStatus?.keyExists
 						? 'text-[var(--status-green)]'
 						: 'text-[var(--text-tertiary)]'}
 				/>
 				<span class="truncate text-sm font-semibold text-[var(--text-primary)]">
 					{#if isLoadingKey}
 						Checking...
+					{:else if recoveryKey?.mode === 'recovery_key'}
+						Recovery key active
+					{:else if recoveryKey?.mode === 'passphrase_env'}
+						Env passphrase
 					{:else if keyStatus?.keyFromEnv}
 						Env key
 					{:else if keyStatus?.keyExists}
@@ -349,12 +476,22 @@
 					{/if}
 				</span>
 			</div>
-			<a
-				href="/settings?tab=security"
-				class="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
-			>
-				Manage in Security <ArrowRight size={11} />
-			</a>
+			{#if recoveryKey?.mode === 'recovery_key' && recoveryKey.fingerprint}
+				<span class="truncate font-mono text-[11px] text-[var(--text-tertiary)]">
+					fp: {recoveryKey.fingerprint}
+				</span>
+			{:else if recoveryKey?.mode === 'passphrase_env'}
+				<span class="truncate font-mono text-[11px] text-[var(--text-tertiary)]">
+					GOPOD_BACKUP_PASSPHRASE
+				</span>
+			{:else}
+				<a
+					href="/settings?tab=security"
+					class="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+				>
+					Manage in Security <ArrowRight size={11} />
+				</a>
+			{/if}
 		</LayerCard>
 	</div>
 
@@ -521,6 +658,80 @@
 			</Button>
 		</LayerCard>
 	</div>
+
+	<!-- Optional Asymmetric Recovery Key Encryption Card -->
+	<LayerCard class="flex flex-col gap-4 p-5">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<div class="flex items-center gap-2">
+				<Key size={16} class="text-[var(--accent)]" />
+				<h3 class="m-0 text-[13px] font-semibold text-[var(--text-primary)]">
+					Backup key encryption
+				</h3>
+				{#if recoveryKey?.mode === 'recovery_key'}
+					<Badge variant="success">X25519 Recovery Key</Badge>
+				{:else if recoveryKey?.mode === 'passphrase_env'}
+					<Badge variant="neutral">Env Passphrase</Badge>
+				{:else}
+					<Badge variant="neutral">Standard (unencrypted)</Badge>
+				{/if}
+			</div>
+
+			<div class="flex items-center gap-2">
+				{#if recoveryKey?.mode === 'recovery_key'}
+					<Button
+						variant="secondary"
+						size="sm"
+						disabled={isGeneratingRecoveryKey}
+						onclick={handleGenerateRecoveryKey}
+					>
+						{#if isGeneratingRecoveryKey}
+							<CircleNotch size={13} class="animate-spin" /> Rotating...
+						{:else}
+							Rotate key
+						{/if}
+					</Button>
+					<Button
+						variant="secondary"
+						size="sm"
+						disabled={isDisablingRecoveryKey}
+						onclick={() => (showDisableRecoveryConfirm = true)}
+					>
+						Disable
+					</Button>
+				{:else}
+					<Button
+						variant="secondary"
+						size="sm"
+						disabled={isGeneratingRecoveryKey}
+						onclick={handleGenerateRecoveryKey}
+					>
+						{#if isGeneratingRecoveryKey}
+							<CircleNotch size={13} class="animate-spin" /> Generating...
+						{:else}
+							<Key size={13} /> Generate recovery key
+						{/if}
+					</Button>
+				{/if}
+			</div>
+		</div>
+
+		<p class="m-0 text-xs leading-relaxed text-[var(--text-secondary)]">
+			Optionally encrypt <code class="font-mono text-[var(--text-primary)]">master.key</code> inside backup
+			archives using an X25519 public key. Scheduled backups stay unattended while off-host archives remain
+			protected.
+		</p>
+
+		{#if recoveryKey?.mode === 'recovery_key' && recoveryKey.fingerprint}
+			<div
+				class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs"
+			>
+				<span class="text-[var(--text-tertiary)]">Active public key fingerprint</span>
+				<span class="font-mono text-[var(--text-primary)]">
+					sha256:{recoveryKey.fingerprint}
+				</span>
+			</div>
+		{/if}
+	</LayerCard>
 
 	<!-- Tier 3: Full-Width Data Tables -->
 	<LayerCard class="flex flex-col gap-0 overflow-hidden p-0">
@@ -697,10 +908,7 @@
 <!-- Archive Integrity Verification Report -->
 <Modal
 	open={verifyTarget !== null || verifyResult !== null}
-	onclose={() => {
-		verifyTarget = null;
-		verifyResult = null;
-	}}
+	onclose={closeVerifyModal}
 	title="Archive integrity report"
 	subtitle={verifyTarget?.filename ?? ''}
 	icon={FileMagnifyingGlass}
@@ -781,7 +989,15 @@
 				<div class="flex flex-col gap-0.5">
 					<span class="text-[var(--text-tertiary)]">Encryption key</span>
 					{#if verifyResult.keyBundleFound}
-						<Badge variant="success">Bundled in archive</Badge>
+						<Badge variant="success">
+							{#if verifyResult.keyEncryptionMode === 'recovery_key'}
+								Bundled (Recovery Key)
+							{:else if verifyResult.keyEncryptionMode === 'passphrase'}
+								Bundled (Passphrase)
+							{:else}
+								Bundled in archive
+							{/if}
+						</Badge>
 					{:else if verifyResult.manifestKeyFromEnv}
 						<Badge variant="neutral">Env key (GOPOD_ENCRYPTION_KEY)</Badge>
 					{:else}
@@ -825,6 +1041,61 @@
 				</div>
 			{/if}
 
+			{#if verifyResult.keyEncryptionMode === 'recovery_key' || verifyResult.keyEncryptionMode === 'passphrase'}
+				<div
+					class="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
+				>
+					<span class="text-xs font-semibold text-[var(--text-primary)]">Test decryption</span>
+					<div class="flex flex-col gap-2 sm:flex-row">
+						<InputGroup class="flex-1">
+							<InputGroupInput
+								type="password"
+								bind:value={testDecryptSecret}
+								placeholder={verifyResult.keyEncryptionMode === 'recovery_key'
+									? 'Paste GOPOD-RK-SECRET-V1:... key'
+									: 'Enter GOPOD_BACKUP_PASSPHRASE'}
+								aria-label="Recovery key or passphrase"
+								class="font-mono text-xs"
+								disabled={isTestingDecrypt}
+							/>
+						</InputGroup>
+						<Button
+							variant="secondary"
+							size="sm"
+							disabled={!testDecryptSecret.trim() || isTestingDecrypt}
+							onclick={handleTestDecrypt}
+						>
+							{#if isTestingDecrypt}
+								<CircleNotch size={13} class="animate-spin" /> Checking...
+							{:else}
+								Test key
+							{/if}
+						</Button>
+					</div>
+					{#if testDecryptResult}
+						{#if testDecryptResult.valid}
+							<div
+								class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--status-green)]"
+							>
+								<CheckCircle size={13} class="shrink-0" />
+								<span>
+									Decryption verified
+									{#if testDecryptResult.matchesManifest}
+										· fingerprint matched
+									{:else if testDecryptResult.fingerprint}
+										· fp: {testDecryptResult.fingerprint}
+									{/if}
+								</span>
+							</div>
+						{:else}
+							<div class="text-[11px] font-medium text-[var(--status-red)]">
+								{testDecryptResult.error || 'Decryption failed.'}
+							</div>
+						{/if}
+					{/if}
+				</div>
+			{/if}
+
 			<p class="m-0 text-[11px] text-[var(--text-tertiary)]">
 				Verification is a read-only inspection. Restoring this archive happens offline on the host:
 				stop GoPod, extract the tar.gz over the data directory, then start the service again.
@@ -836,15 +1107,61 @@
 		</div>
 	{/if}
 	{#snippet footer()}
-		<Button
-			variant="secondary"
-			size="sm"
-			onclick={() => {
-				verifyTarget = null;
-				verifyResult = null;
-			}}
-		>
-			Close
+		<Button variant="secondary" size="sm" onclick={closeVerifyModal}>Close</Button>
+	{/snippet}
+</Modal>
+
+<!-- Disable Recovery Key Confirm Dialog -->
+<ConfirmDialog
+	open={showDisableRecoveryConfirm}
+	title="Disable backup recovery key"
+	description="Future backups will no longer encrypt master.key with the X25519 public key. Existing encrypted archives still require your saved private recovery key to decrypt."
+	confirmText="Disable recovery key"
+	variant="danger"
+	isConfirming={isDisablingRecoveryKey}
+	onconfirm={confirmDisableRecoveryKey}
+	oncancel={() => (showDisableRecoveryConfirm = false)}
+/>
+
+<!-- One-Time Recovery Key Reveal Modal -->
+<Modal
+	open={generatedRecoveryKey !== null}
+	onclose={() => (generatedRecoveryKey = null)}
+	title="Save your backup recovery key"
+	subtitle={generatedRecoveryKey ? `Fingerprint: ${generatedRecoveryKey.fingerprint}` : ''}
+	icon={Key}
+	size="md"
+>
+	{#if generatedRecoveryKey}
+		<div class="flex flex-col gap-4">
+			<Banner variant="alert" size="sm">
+				<div class="text-xs leading-relaxed">
+					Save this recovery key now. GoPod only stores the public key — this private key will never
+					be shown again.
+				</div>
+			</Banner>
+
+			<div
+				class="flex items-start justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 font-mono text-xs break-all text-[var(--text-primary)]"
+			>
+				<span>{generatedRecoveryKey.privateKey}</span>
+				<CopyButton text={generatedRecoveryKey.privateKey} />
+			</div>
+
+			<div class="flex justify-end">
+				<Button
+					variant="secondary"
+					size="sm"
+					onclick={() => generatedRecoveryKey && downloadRecoveryKeyFile(generatedRecoveryKey)}
+				>
+					<DownloadSimple size={13} /> Download .txt
+				</Button>
+			</div>
+		</div>
+	{/if}
+	{#snippet footer()}
+		<Button variant="primary" size="sm" onclick={() => (generatedRecoveryKey = null)}>
+			I have saved my recovery key
 		</Button>
 	{/snippet}
 </Modal>

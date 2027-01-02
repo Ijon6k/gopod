@@ -561,3 +561,110 @@ func TestVerifySystemBackupRejectsForeignSnapshot(t *testing.T) {
 		t.Fatalf("expected ErrSnapshotNotFound for unknown id, got %v", err)
 	}
 }
+
+func TestBackupRecoveryKeyLifecycleAndDryRunDecrypt(t *testing.T) {
+	svc, dataDir := newVerifyFixture(t)
+	ctx := context.Background()
+
+	// Ensure system_settings table exists on the source DB
+	if _, err := svc.sqlDB.Exec(`CREATE TABLE IF NOT EXISTS system_settings (
+		key TEXT PRIMARY KEY,
+		value TEXT DEFAULT '',
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`); err != nil {
+		t.Fatalf("create system_settings: %v", err)
+	}
+
+	// Ensure a real 32-byte master.key exists in dataDir
+	keyDir := filepath.Join(dataDir, "keys")
+	if err := os.MkdirAll(keyDir, 0700); err != nil {
+		t.Fatalf("mkdir keys: %v", err)
+	}
+	rawKey := []byte("0123456789abcdef0123456789abcdef")
+	if err := os.WriteFile(filepath.Join(keyDir, "master.key"), rawKey, 0600); err != nil {
+		t.Fatalf("write master.key: %v", err)
+	}
+
+	// Initially disabled
+	if st := svc.GetRecoveryKeyStatus(ctx); st.Enabled || st.Mode != "none" {
+		t.Fatalf("expected recovery key disabled initially, got %+v", st)
+	}
+
+	// Generate recovery keypair (only public key persisted)
+	gen, err := svc.GenerateRecoveryKey(ctx)
+	if err != nil {
+		t.Fatalf("GenerateRecoveryKey: %v", err)
+	}
+	if gen.PublicKey == "" || gen.PrivateKey == "" || len(gen.Fingerprint) != 16 {
+		t.Fatalf("unexpected generated key: %+v", gen)
+	}
+	st := svc.GetRecoveryKeyStatus(ctx)
+	if !st.Enabled || st.Mode != "recovery_key" || st.Fingerprint != gen.Fingerprint {
+		t.Fatalf("expected recovery_key mode active, got %+v", st)
+	}
+
+	// Create backup -> should bundle keys/master.key.rk
+	snap, err := svc.CreateSystemBackup(ctx, "")
+	if err != nil {
+		t.Fatalf("CreateSystemBackup: %v", err)
+	}
+
+	report, err := svc.VerifySystemBackup(ctx, snap.ID)
+	if err != nil {
+		t.Fatalf("VerifySystemBackup: %v", err)
+	}
+	if !report.Valid || !report.KeyBundleFound || report.KeyEncryptionMode != "recovery_key" {
+		t.Fatalf("unexpected verify report: %+v", report)
+	}
+
+	// Dry-run decrypt with valid private key
+	okRes, err := svc.TestDecryptBackupKey(ctx, snap.ID, gen.PrivateKey)
+	if err != nil {
+		t.Fatalf("TestDecryptBackupKey valid: %v", err)
+	}
+	if !okRes.Valid || okRes.Mode != "recovery_key" || okRes.DecryptedBytes != len(rawKey) {
+		t.Fatalf("expected valid recovery key decrypt, got %+v", okRes)
+	}
+
+	// Dry-run decrypt with wrong key -> Valid: false, no error
+	badRes, err := svc.TestDecryptBackupKey(ctx, snap.ID, "GOPOD-RK-SECRET-V1:invalid")
+	if err != nil {
+		t.Fatalf("TestDecryptBackupKey bad: %v", err)
+	}
+	if badRes.Valid || badRes.Error == "" {
+		t.Fatalf("expected invalid decrypt result, got %+v", badRes)
+	}
+
+	// Disable reverts status to none
+	if err := svc.DisableRecoveryKey(ctx); err != nil {
+		t.Fatalf("DisableRecoveryKey: %v", err)
+	}
+	if st := svc.GetRecoveryKeyStatus(ctx); st.Enabled || st.Mode != "none" {
+		t.Fatalf("expected mode none after disable, got %+v", st)
+	}
+
+	// Passphrase env fallback + dry-run decrypt
+	t.Setenv("GOPOD_BACKUP_PASSPHRASE", "homelab-backup-secret")
+	if st := svc.GetRecoveryKeyStatus(ctx); st.Mode != "passphrase_env" {
+		t.Fatalf("expected passphrase_env mode, got %+v", st)
+	}
+	snapEnv, err := svc.CreateSystemBackup(ctx, "")
+	if err != nil {
+		t.Fatalf("CreateSystemBackup (passphrase): %v", err)
+	}
+	reportEnv, err := svc.VerifySystemBackup(ctx, snapEnv.ID)
+	if err != nil {
+		t.Fatalf("VerifySystemBackup (passphrase): %v", err)
+	}
+	if !reportEnv.Valid || reportEnv.KeyEncryptionMode != "passphrase" {
+		t.Fatalf("unexpected passphrase verify report: %+v", reportEnv)
+	}
+	passOK, err := svc.TestDecryptBackupKey(ctx, snapEnv.ID, "homelab-backup-secret")
+	if err != nil || !passOK.Valid || passOK.Mode != "passphrase" {
+		t.Fatalf("expected valid passphrase decrypt, got res=%+v err=%v", passOK, err)
+	}
+	passBad, err := svc.TestDecryptBackupKey(ctx, snapEnv.ID, "wrong-secret")
+	if err != nil || passBad.Valid {
+		t.Fatalf("expected invalid passphrase decrypt, got res=%+v err=%v", passBad, err)
+	}
+}

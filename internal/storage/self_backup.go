@@ -4,8 +4,6 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -68,6 +66,116 @@ func (s *Service) GetKeyStatus() KeyStatusResponse {
 		Fingerprint: fp,
 		Algorithm:   "AES-256-GCM",
 	}
+}
+
+const settingBackupRecoveryPubKey = "backup_recovery_pubkey"
+
+// RecoveryKeyStatus describes the active backup key encryption configuration.
+type RecoveryKeyStatus struct {
+	Enabled     bool   `json:"enabled"`
+	Mode        string `json:"mode"` // "recovery_key" | "passphrase_env" | "none"
+	PublicKey   string `json:"publicKey,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	UpdatedAt   string `json:"updatedAt,omitempty"`
+}
+
+// RecoveryKeyGenerated is returned once when a new X25519 recovery keypair is generated.
+type RecoveryKeyGenerated struct {
+	PublicKey   string `json:"publicKey"`
+	PrivateKey  string `json:"privateKey"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// DecryptBackupKeyResult reports the outcome of a dry-run decryption check on
+// an encrypted master key bundled inside a system backup archive.
+type DecryptBackupKeyResult struct {
+	Valid           bool   `json:"valid"`
+	Mode            string `json:"mode,omitempty"` // "recovery_key" | "passphrase"
+	DecryptedBytes  int    `json:"decryptedBytes,omitempty"`
+	Fingerprint     string `json:"fingerprint,omitempty"`
+	MatchesManifest bool   `json:"matchesManifest"`
+	Error           string `json:"error,omitempty"`
+}
+
+func (s *Service) getRecoveryPublicKey(ctx context.Context) (pubKey string, updatedAt string) {
+	if s.sqlDB == nil {
+		return "", ""
+	}
+	err := s.sqlDB.QueryRowContext(ctx, "SELECT value, COALESCE(updated_at, '') FROM system_settings WHERE key = ?", settingBackupRecoveryPubKey).Scan(&pubKey, &updatedAt)
+	if err != nil {
+		return "", ""
+	}
+	return strings.TrimSpace(pubKey), strings.TrimSpace(updatedAt)
+}
+
+// GetRecoveryKeyStatus returns whether optional asymmetric recovery key
+// encryption or environment passphrase encryption is active for backups.
+func (s *Service) GetRecoveryKeyStatus(ctx context.Context) RecoveryKeyStatus {
+	if pubKey, updatedAt := s.getRecoveryPublicKey(ctx); pubKey != "" {
+		fp, _ := crypto.RecoveryPublicKeyFingerprint(pubKey)
+		return RecoveryKeyStatus{
+			Enabled:     true,
+			Mode:        "recovery_key",
+			PublicKey:   pubKey,
+			Fingerprint: fp,
+			UpdatedAt:   updatedAt,
+		}
+	}
+	if strings.TrimSpace(os.Getenv("GOPOD_BACKUP_PASSPHRASE")) != "" {
+		return RecoveryKeyStatus{
+			Enabled: false,
+			Mode:    "passphrase_env",
+		}
+	}
+	return RecoveryKeyStatus{
+		Enabled: false,
+		Mode:    "none",
+	}
+}
+
+// GenerateRecoveryKey creates a new X25519 keypair, stores ONLY the public key
+// in system_settings, and returns the private recovery key once.
+func (s *Service) GenerateRecoveryKey(ctx context.Context) (*RecoveryKeyGenerated, error) {
+	if s.sqlDB == nil {
+		return nil, errors.New("system database not initialized")
+	}
+	pub, priv, fp, err := crypto.GenerateRecoveryKeypair()
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.sqlDB.ExecContext(ctx, `
+		INSERT INTO system_settings (key, value, updated_at)
+		VALUES (?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+	`, settingBackupRecoveryPubKey, pub)
+	if err != nil {
+		return nil, fmt.Errorf("persist backup recovery public key: %w", err)
+	}
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, "system.backup_recovery_key_generate", "admin", fp, "storage", "", "success")
+	}
+	activity.EmitEngineEvent(ctx, "info", "system", "", "", "admin", "system.backup_recovery_key_generate", fmt.Sprintf("Backup recovery key generated (fp=%s)", fp), map[string]interface{}{"fingerprint": fp})
+	return &RecoveryKeyGenerated{
+		PublicKey:   pub,
+		PrivateKey:  priv,
+		Fingerprint: fp,
+	}, nil
+}
+
+// DisableRecoveryKey removes the stored X25519 recovery public key so future
+// backups revert to GOPOD_BACKUP_PASSPHRASE (if set) or standard unencrypted mode.
+func (s *Service) DisableRecoveryKey(ctx context.Context) error {
+	if s.sqlDB == nil {
+		return errors.New("system database not initialized")
+	}
+	if _, err := s.sqlDB.ExecContext(ctx, "DELETE FROM system_settings WHERE key = ?", settingBackupRecoveryPubKey); err != nil {
+		return fmt.Errorf("disable backup recovery key: %w", err)
+	}
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, "system.backup_recovery_key_disable", "admin", settingBackupRecoveryPubKey, "storage", "", "success")
+	}
+	activity.EmitEngineEvent(ctx, "info", "system", "", "", "admin", "system.backup_recovery_key_disable", "Backup recovery key disabled", nil)
+	return nil
 }
 
 // CreateSystemBackup packages SQLite gopod.db, keys/master.key, and configurations
@@ -146,22 +254,37 @@ func (s *Service) CreateSystemBackup(ctx context.Context, destinationID string) 
 		}
 	}
 
-	// 2. Encryption Master Key (Critical for restoring secrets). Encrypt with
-	// GOPOD_BACKUP_PASSPHRASE when configured so off-host archives do not expose
-	// raw key material in plaintext.
+	// 2. Encryption Master Key (Critical for restoring secrets).
+	// Priority: X25519 recovery public key > GOPOD_BACKUP_PASSPHRASE > plaintext file.
 	keyEncrypted := false
+	keyEncryptionMode := "none"
 	keyFile := crypto.KeyFilePath(dataDir)
 	if info, statErr := os.Stat(keyFile); statErr == nil && !info.IsDir() {
 		destKeyDir := filepath.Join(tmpDir, "keys")
 		if err := os.MkdirAll(destKeyDir, 0700); err != nil {
 			return nil, fmt.Errorf("prepare key directory in backup: %w", err)
 		}
-		if pass := strings.TrimSpace(os.Getenv("GOPOD_BACKUP_PASSPHRASE")); pass != "" {
+		if pubKey, _ := s.getRecoveryPublicKey(ctx); pubKey != "" {
 			rawKey, readErr := os.ReadFile(keyFile)
 			if readErr != nil {
 				return nil, fmt.Errorf("read master key for backup: %w", readErr)
 			}
-			encKey, encErr := encryptWithPassphrase(rawKey, pass)
+			encKey, encErr := crypto.EncryptWithRecoveryKey(rawKey, pubKey)
+			if encErr != nil {
+				return nil, fmt.Errorf("encrypt master key with recovery key: %w", encErr)
+			}
+			targetKey := filepath.Join(destKeyDir, "master.key.rk")
+			if err := os.WriteFile(targetKey, encKey, 0600); err != nil {
+				return nil, fmt.Errorf("bundle recovery-encrypted master key: %w", err)
+			}
+			keyEncrypted = true
+			keyEncryptionMode = "recovery_key"
+		} else if pass := strings.TrimSpace(os.Getenv("GOPOD_BACKUP_PASSPHRASE")); pass != "" {
+			rawKey, readErr := os.ReadFile(keyFile)
+			if readErr != nil {
+				return nil, fmt.Errorf("read master key for backup: %w", readErr)
+			}
+			encKey, encErr := crypto.EncryptWithPassphrase(rawKey, pass)
 			if encErr != nil {
 				return nil, fmt.Errorf("encrypt master key in backup: %w", encErr)
 			}
@@ -170,6 +293,7 @@ func (s *Service) CreateSystemBackup(ctx context.Context, destinationID string) 
 				return nil, fmt.Errorf("bundle encrypted master key: %w", err)
 			}
 			keyEncrypted = true
+			keyEncryptionMode = "passphrase"
 		} else {
 			if err := copyFile(keyFile, filepath.Join(destKeyDir, "master.key")); err != nil {
 				return nil, fmt.Errorf("bundle master key into backup: %w", err)
@@ -204,8 +328,8 @@ func (s *Service) CreateSystemBackup(ctx context.Context, destinationID string) 
 
 	// 4. Backup metadata manifest
 	fp, _ := crypto.KeyFingerprint()
-	manifest := fmt.Sprintf("{\n  \"version\": 1,\n  \"createdAt\": %q,\n  \"keyFromEnv\": %v,\n  \"keyEncrypted\": %v,\n  \"keyFingerprint\": %q\n}",
-		time.Now().UTC().Format(time.RFC3339), crypto.KeyFromEnv(), keyEncrypted, fp)
+	manifest := fmt.Sprintf("{\n  \"version\": 1,\n  \"createdAt\": %q,\n  \"keyFromEnv\": %v,\n  \"keyEncrypted\": %v,\n  \"keyEncryptionMode\": %q,\n  \"keyFingerprint\": %q\n}",
+		time.Now().UTC().Format(time.RFC3339), crypto.KeyFromEnv(), keyEncrypted, keyEncryptionMode, fp)
 	if err := os.WriteFile(filepath.Join(tmpDir, "gopod-manifest.json"), []byte(manifest), 0644); err != nil {
 		return nil, fmt.Errorf("write backup manifest: %w", err)
 	}
@@ -315,23 +439,6 @@ func (s *Service) CreateSystemBackup(ctx context.Context, destinationID string) 
 	return &snap, nil
 }
 
-func encryptWithPassphrase(plaintext []byte, passphrase string) ([]byte, error) {
-	sum := sha256.Sum256([]byte(passphrase))
-	block, err := aes.NewCipher(sum[:])
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return nil, err
-	}
-	return gcm.Seal(nonce, nonce, plaintext, nil), nil
-}
-
 // ListSystemBackups returns historical instance disaster recovery backups.
 func (s *Service) ListSystemBackups(ctx context.Context) ([]VolumeSnapshot, error) {
 	if s.repo == nil {
@@ -367,6 +474,7 @@ type SystemBackupVerification struct {
 	ManifestCreatedAt  string   `json:"manifestCreatedAt"`
 	ManifestKeyFromEnv bool     `json:"manifestKeyFromEnv"`
 	KeyBundleFound     bool     `json:"keyBundleFound"`
+	KeyEncryptionMode  string   `json:"keyEncryptionMode,omitempty"`
 	DatabaseFound      bool     `json:"databaseFound"`
 	DatabaseIntegrity  string   `json:"databaseIntegrity"`
 	ChecksumMatch      string   `json:"checksumMatch"` // "match", "mismatch", or "unavailable"
@@ -377,10 +485,11 @@ type SystemBackupVerification struct {
 
 // backupManifest mirrors the gopod-manifest.json stored inside every archive.
 type backupManifest struct {
-	Version        int    `json:"version"`
-	CreatedAt      string `json:"createdAt"`
-	KeyFromEnv     bool   `json:"keyFromEnv"`
-	KeyFingerprint string `json:"keyFingerprint"`
+	Version           int    `json:"version"`
+	CreatedAt         string `json:"createdAt"`
+	KeyFromEnv        bool   `json:"keyFromEnv"`
+	KeyEncryptionMode string `json:"keyEncryptionMode"`
+	KeyFingerprint    string `json:"keyFingerprint"`
 }
 
 // maxVerifyEntries caps how many archive entry names are echoed back in the
@@ -493,6 +602,9 @@ func (s *Service) VerifySystemBackup(ctx context.Context, id string) (*SystemBac
 				report.ManifestVersion = m.Version
 				report.ManifestCreatedAt = m.CreatedAt
 				report.ManifestKeyFromEnv = m.KeyFromEnv
+				if m.KeyEncryptionMode != "" {
+					report.KeyEncryptionMode = m.KeyEncryptionMode
+				}
 			case "gopod.db":
 				out, openErr := os.Create(filepath.Join(tmpDir, "gopod.db"))
 				if openErr != nil {
@@ -518,8 +630,18 @@ func (s *Service) VerifySystemBackup(ctx context.Context, id string) (*SystemBac
 					}
 					out.Close()
 				}
-			case "keys/master.key", "keys/master.key.enc":
+			case "keys/master.key", "keys/master.key.enc", "keys/master.key.rk":
 				report.KeyBundleFound = true
+				if report.KeyEncryptionMode == "" {
+					switch name {
+					case "keys/master.key.rk":
+						report.KeyEncryptionMode = "recovery_key"
+					case "keys/master.key.enc":
+						report.KeyEncryptionMode = "passphrase"
+					default:
+						report.KeyEncryptionMode = "none"
+					}
+				}
 			}
 		}
 
@@ -577,6 +699,119 @@ func (s *Service) VerifySystemBackup(ctx context.Context, id string) (*SystemBac
 			map[string]interface{}{"id": snap.ID, "errors": report.Errors})
 	}
 	return report, nil
+}
+
+// TestDecryptBackupKey performs a read-only dry-run decryption of an encrypted
+// master key bundled inside a system backup archive. Raw key material is never
+// returned; only validity, byte length, fingerprint prefix, and manifest match.
+func (s *Service) TestDecryptBackupKey(ctx context.Context, id string, secret string) (*DecryptBackupKeyResult, error) {
+	if s.repo == nil {
+		return nil, errors.New("repository not initialized")
+	}
+	snap, err := s.repo.GetSnapshot(ctx, id)
+	if err != nil || snap == nil {
+		return nil, fmt.Errorf("%w: %s", ErrSnapshotNotFound, id)
+	}
+	if snap.VolumeName != "system:gopod" && snap.ProjectID != "system" {
+		return nil, fmt.Errorf("%w: %s is not an instance disaster recovery archive", ErrSnapshotNotFound, id)
+	}
+	archivePath, _, err := s.GetSnapshotFilePath(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("open archive: %w", err)
+	}
+
+	src, err := os.Open(archivePath)
+	if err != nil {
+		return nil, fmt.Errorf("read archive: %w", err)
+	}
+	defer src.Close()
+
+	gz, err := gzip.NewReader(src)
+	if err != nil {
+		return nil, fmt.Errorf("open gzip stream: %w", err)
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	var manifest backupManifest
+	var rkBytes []byte
+	var encBytes []byte
+
+	for {
+		hdr, iterErr := tr.Next()
+		if iterErr == io.EOF {
+			break
+		}
+		if iterErr != nil {
+			return nil, fmt.Errorf("read archive entry: %w", iterErr)
+		}
+		name := strings.TrimPrefix(filepath.ToSlash(hdr.Name), "./")
+		switch name {
+		case "gopod-manifest.json":
+			raw, readErr := io.ReadAll(io.LimitReader(tr, 1<<20))
+			if readErr == nil {
+				_ = json.Unmarshal(raw, &manifest)
+			}
+		case "keys/master.key.rk":
+			raw, readErr := io.ReadAll(io.LimitReader(tr, 1<<20))
+			if readErr != nil {
+				return nil, fmt.Errorf("read recovery-encrypted key: %w", readErr)
+			}
+			rkBytes = raw
+		case "keys/master.key.enc":
+			raw, readErr := io.ReadAll(io.LimitReader(tr, 1<<20))
+			if readErr != nil {
+				return nil, fmt.Errorf("read passphrase-encrypted key: %w", readErr)
+			}
+			encBytes = raw
+		}
+	}
+
+	trimmedSecret := strings.TrimSpace(secret)
+	var (
+		mode      string
+		decrypted []byte
+		decErr    error
+	)
+	switch {
+	case len(rkBytes) > 0:
+		mode = "recovery_key"
+		decrypted, decErr = crypto.DecryptWithRecoveryKey(rkBytes, trimmedSecret)
+	case len(encBytes) > 0:
+		mode = "passphrase"
+		decrypted, decErr = crypto.DecryptWithPassphrase(encBytes, trimmedSecret)
+	default:
+		return &DecryptBackupKeyResult{
+			Valid: false,
+			Error: "Archive does not contain an encrypted master key",
+		}, nil
+	}
+
+	if decErr != nil {
+		return &DecryptBackupKeyResult{
+			Valid: false,
+			Mode:  mode,
+			Error: "Decryption failed — verify your recovery key or passphrase",
+		}, nil
+	}
+
+	keyForFP := decrypted
+	if len(keyForFP) > 32 {
+		keyForFP = keyForFP[:32]
+	}
+	sum := sha256.Sum256(keyForFP)
+	fp := hex.EncodeToString(sum[:])[:16]
+
+	manifestFP := strings.TrimPrefix(strings.TrimSpace(manifest.KeyFingerprint), "sha256:")
+	matches := manifestFP != "" && strings.HasPrefix(strings.ToLower(manifestFP), strings.ToLower(fp))
+
+	return &DecryptBackupKeyResult{
+		Valid:           true,
+		Mode:            mode,
+		DecryptedBytes:  len(decrypted),
+		Fingerprint:     fp,
+		MatchesManifest: matches,
+	}, nil
 }
 
 // checkSQLiteIntegrity opens a staged copy of a packaged database and reports

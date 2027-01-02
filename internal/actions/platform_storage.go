@@ -428,5 +428,51 @@ func buildPlatformStorageActions(deps Deps) []Action {
 				}
 			},
 		},
+		{
+			Name:        "system_backup_recovery_key",
+			Category:    "storage",
+			Description: "Manage optional X25519 asymmetric recovery key encryption for GoPod system backups (admin only): status, generate, disable, or test_decrypt.",
+			InputSchema: objSchema(map[string]any{
+				"action":     enumProp("Operation", "status", "generate", "disable", "test_decrypt"),
+				"snapshotId": strProp("System backup snapshot ID (for test_decrypt)"),
+				"secret":     strProp("Private recovery key or GOPOD_BACKUP_PASSPHRASE (for test_decrypt)"),
+			}, "action"),
+			Permission: auth.PermissionManageBackups,
+			RiskLevel:  RiskWrite,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if caller.User == nil || !caller.User.IsAdmin() || caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: administrator privileges required", ErrForbidden)
+				}
+				if deps.Storage == nil {
+					return nil, errors.New("storage service unavailable")
+				}
+				var in struct {
+					Action     string `json:"action"`
+					SnapshotID string `json:"snapshotId"`
+					Secret     string `json:"secret"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "status":
+					return deps.Storage.GetRecoveryKeyStatus(ctx), nil
+				case "generate":
+					return deps.Storage.GenerateRecoveryKey(ctx)
+				case "disable":
+					if err := deps.Storage.DisableRecoveryKey(ctx); err != nil {
+						return nil, err
+					}
+					return map[string]any{"disabled": true}, nil
+				case "test_decrypt":
+					if strings.TrimSpace(in.SnapshotID) == "" || strings.TrimSpace(in.Secret) == "" {
+						return nil, fmt.Errorf("%w: snapshotId and secret are required for test_decrypt", ErrBadInput)
+					}
+					return deps.Storage.TestDecryptBackupKey(ctx, strings.TrimSpace(in.SnapshotID), in.Secret)
+				default:
+					return nil, fmt.Errorf("%w: action must be status, generate, disable, or test_decrypt", ErrBadInput)
+				}
+			},
+		},
 	}
 }

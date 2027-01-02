@@ -1,5 +1,5 @@
 import apiClient from '../client';
-import type { Project } from './types';
+import type { Project, ProjectEnv } from './types';
 
 export const projectsApi = {
 	async list(): Promise<Project[]> {
@@ -19,6 +19,16 @@ export const projectsApi = {
 
 	async delete(id: string): Promise<{ message: string }> {
 		const res = await apiClient.delete<{ message: string }>(`/projects/${id}`);
+		return res.data;
+	},
+
+	async getEnv(id: string): Promise<ProjectEnv> {
+		const res = await apiClient.get<ProjectEnv>(`/projects/${encodeURIComponent(id)}/env`);
+		return res.data;
+	},
+
+	async updateEnv(id: string, payload: ProjectEnv): Promise<ProjectEnv> {
+		const res = await apiClient.put<ProjectEnv>(`/projects/${encodeURIComponent(id)}/env`, payload);
 		return res.data;
 	}
 };

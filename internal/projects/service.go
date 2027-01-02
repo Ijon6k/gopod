@@ -280,3 +280,119 @@ func (s *Service) DeleteProject(ctx context.Context, id string) error {
 	}
 	return s.repo.Delete(ctx, id)
 }
+
+// GetProjectEnv returns the decrypted shared environment variables and raw .env
+// text for a project. Callers returning data to HTTP/MCP clients must redact
+// secret values via services.RedactEnvVars.
+func (s *Service) GetProjectEnv(ctx context.Context, id string) ([]services.EnvVar, string, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, "", errors.New("project id is required")
+	}
+	if s.repo == nil {
+		return []services.EnvVar{}, "", nil
+	}
+	existing, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if existing == nil {
+		return nil, "", errors.New("project not found")
+	}
+	return s.repo.GetEnv(ctx, id)
+}
+
+// UpdateProjectEnv validates, preserves masked secrets, encrypts, and stores
+// project-level shared environment variables.
+func (s *Service) UpdateProjectEnv(ctx context.Context, id string, vars []services.EnvVar, envRaw string) ([]services.EnvVar, string, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, "", errors.New("project id is required")
+	}
+	if id == "system" {
+		return nil, "", errors.New("cannot update system project environment")
+	}
+	if s.repo == nil {
+		return nil, "", errors.New("repository not initialized")
+	}
+	existing, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if existing == nil {
+		return nil, "", errors.New("project not found")
+	}
+
+	prevVars, _, _ := s.repo.GetEnv(ctx, id)
+	stored := make(map[string]services.EnvVar, len(prevVars))
+	for _, v := range prevVars {
+		stored[v.Key] = v
+	}
+
+	cleaned := make([]services.EnvVar, 0, len(vars))
+	seen := make(map[string]int, len(vars))
+	for _, v := range vars {
+		key := strings.TrimSpace(v.Key)
+		if key == "" {
+			continue
+		}
+		v.Key = key
+		if v.Value == services.EnvSecretMask || (v.Secret && v.Value == "") {
+			if prev, ok := stored[key]; ok {
+				v.Value = prev.Value
+				if prev.Secret {
+					v.Secret = true
+				}
+			}
+		} else if prev, ok := stored[key]; ok && prev.Secret {
+			v.Secret = true
+		}
+		if idx, ok := seen[key]; ok {
+			cleaned[idx] = v
+		} else {
+			seen[key] = len(cleaned)
+			cleaned = append(cleaned, v)
+		}
+	}
+
+	if err := s.repo.UpdateEnv(ctx, id, cleaned, envRaw); err != nil {
+		return nil, "", err
+	}
+	return cleaned, envRaw, nil
+}
+
+// RedactProjectEnvMasks masks secret values in both structured env vars and raw .env text.
+func RedactProjectEnvMasks(vars []services.EnvVar, raw string) ProjectEnv {
+	redactedVars := services.RedactEnvVars(vars)
+	if redactedVars == nil {
+		redactedVars = []services.EnvVar{}
+	}
+	if raw == "" {
+		return ProjectEnv{EnvVars: redactedVars, EnvRaw: ""}
+	}
+	secretKeys := make(map[string]bool)
+	for _, v := range vars {
+		if v.Secret {
+			secretKeys[v.Key] = true
+		}
+	}
+	if len(secretKeys) == 0 {
+		return ProjectEnv{EnvVars: redactedVars, EnvRaw: raw}
+	}
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		eq := strings.Index(line, "=")
+		if eq <= 0 {
+			continue
+		}
+		k := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line[:eq]), "export "))
+		if secretKeys[k] {
+			lines[i] = line[:eq+1] + services.EnvSecretMask
+		}
+	}
+	return ProjectEnv{EnvVars: redactedVars, EnvRaw: strings.Join(lines, "\n")}
+}

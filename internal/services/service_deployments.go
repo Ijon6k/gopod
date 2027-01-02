@@ -328,7 +328,13 @@ func (s *WorkloadService) executeDeployment(ctx context.Context, svc *Service, d
 		return
 	}
 
-	result, deployErr := s.deployer.DeployService(ctx, *svc, depRecord.ID, depRecord.Trigger)
+	deploySvc := *svc
+	if s.projectEnvProvider != nil && svc.ProjectID != "" {
+		if projEnv, err := s.projectEnvProvider(ctx, svc.ProjectID); err == nil && len(projEnv) > 0 {
+			deploySvc.EnvVars = MergeEnvVars(projEnv, svc.EnvVars)
+		}
+	}
+	result, deployErr := s.deployer.DeployService(ctx, deploySvc, depRecord.ID, depRecord.Trigger)
 	finished := time.Now()
 	duration := finished.Sub(start).Round(time.Millisecond).String()
 

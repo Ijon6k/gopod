@@ -31,16 +31,21 @@ type EventNotifier interface {
 // IngressCleaner cleans up routing and reverse proxy rules for deleted services.
 type IngressCleaner func(ctx context.Context, serviceID string)
 
+// ProjectEnvProvider loads project-level shared environment variables inherited
+// by every service belonging to projectID.
+type ProjectEnvProvider func(ctx context.Context, projectID string) ([]EnvVar, error)
+
 // WorkloadService encapsulates workload management and deployment orchestration.
 type WorkloadService struct {
-	repo              Repository
-	deployer          *Deployer
-	logManager        *LogManager
-	audit             AuditRecorder
-	notifier          EventNotifier
-	ingressCleaner    IngressCleaner
-	activeCancels     sync.Map // deploymentID string -> context.CancelFunc
-	activeServiceDeps sync.Map // serviceID string -> deploymentID string
+	repo               Repository
+	deployer           *Deployer
+	logManager         *LogManager
+	audit              AuditRecorder
+	notifier           EventNotifier
+	ingressCleaner     IngressCleaner
+	projectEnvProvider ProjectEnvProvider
+	activeCancels      sync.Map // deploymentID string -> context.CancelFunc
+	activeServiceDeps  sync.Map // serviceID string -> deploymentID string
 	// deployLocks is an atomic per-service deploy mutex: at most one StartDeploy
 	// or Deploy may run for a given service at a time. Key: serviceID,
 	// value: deploymentID of the current owner.
@@ -77,6 +82,48 @@ func (s *WorkloadService) SetNotifier(n EventNotifier) {
 // SetIngressCleaner configures ingress domain teardown.
 func (s *WorkloadService) SetIngressCleaner(cleaner IngressCleaner) {
 	s.ingressCleaner = cleaner
+}
+
+// SetProjectEnvProvider configures lookup of project-level shared environment variables.
+func (s *WorkloadService) SetProjectEnvProvider(provider ProjectEnvProvider) {
+	s.projectEnvProvider = provider
+}
+
+// MergeEnvVars merges base (project shared env) with override (service env).
+// Matching keys from override take precedence over base; order is preserved.
+func MergeEnvVars(base, override []EnvVar) []EnvVar {
+	if len(base) == 0 && len(override) == 0 {
+		return nil
+	}
+	out := make([]EnvVar, 0, len(base)+len(override))
+	idx := make(map[string]int, len(base)+len(override))
+	for _, ev := range base {
+		k := strings.TrimSpace(ev.Key)
+		if k == "" {
+			continue
+		}
+		ev.Key = k
+		if pos, ok := idx[k]; ok {
+			out[pos] = ev
+		} else {
+			idx[k] = len(out)
+			out = append(out, ev)
+		}
+	}
+	for _, ev := range override {
+		k := strings.TrimSpace(ev.Key)
+		if k == "" {
+			continue
+		}
+		ev.Key = k
+		if pos, ok := idx[k]; ok {
+			out[pos] = ev
+		} else {
+			idx[k] = len(out)
+			out = append(out, ev)
+		}
+	}
+	return out
 }
 
 // ListServices retrieves services, optionally filtered by projectID.

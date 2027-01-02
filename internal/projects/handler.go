@@ -24,6 +24,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects", h.middleware.RequireAuth(h.handleCreate))
 	mux.HandleFunc("GET /api/projects/{id}", h.middleware.RequireAuth(h.handleGet))
 	mux.HandleFunc("DELETE /api/projects/{id}", h.middleware.RequireAuth(h.handleDelete))
+	mux.HandleFunc("GET /api/projects/{id}/env", h.middleware.RequireAuth(h.handleGetEnv))
+	mux.HandleFunc("PUT /api/projects/{id}/env", h.middleware.RequireAuth(h.handleUpdateEnv))
 }
 
 func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
@@ -110,4 +112,49 @@ func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "Project deleted"})
+}
+
+func (h *Handler) handleGetEnv(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if h.middleware != nil {
+		if !h.middleware.HasPermission(r, auth.PermissionViewMonitoring) {
+			httputil.WriteError(w, http.StatusForbidden, "Permission 'canViewMonitoring' required")
+			return
+		}
+		if !h.middleware.CanAccessProject(r, id) {
+			httputil.WriteError(w, http.StatusForbidden, "Access to project denied")
+			return
+		}
+	}
+	vars, raw, err := h.service.GetProjectEnv(r.Context(), id)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, RedactProjectEnvMasks(vars, raw))
+}
+
+func (h *Handler) handleUpdateEnv(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if h.middleware != nil {
+		if !h.middleware.HasPermission(r, auth.PermissionDeployServices) {
+			httputil.WriteError(w, http.StatusForbidden, "Permission 'canDeployServices' required")
+			return
+		}
+		if !h.middleware.CanAccessProject(r, id) {
+			httputil.WriteError(w, http.StatusForbidden, "Access to project denied")
+			return
+		}
+	}
+	var payload ProjectEnv
+	if err := httputil.DecodeJSONBody(w, r, &payload, 0); err != nil {
+		httputil.WriteDecodeError(w, err)
+		return
+	}
+	vars, raw, err := h.service.UpdateProjectEnv(r.Context(), id, payload.EnvVars, payload.EnvRaw)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, RedactProjectEnvMasks(vars, raw))
 }

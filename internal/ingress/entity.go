@@ -32,6 +32,7 @@ type Domain struct {
 	HasBasicAuth       bool            `json:"hasBasicAuth"`
 	MaintenanceEnabled bool            `json:"maintenanceEnabled,omitempty"`
 	MaintenanceHTML    string          `json:"maintenanceHtml,omitempty"`
+	Uptime             *DomainUptime   `json:"uptime,omitempty"`
 	DNSStatus          string          `json:"dnsStatus"`
 	DNSProviderID      string          `json:"dnsProviderId,omitempty"`
 	DNSRecordID        string          `json:"dnsRecordId,omitempty"`

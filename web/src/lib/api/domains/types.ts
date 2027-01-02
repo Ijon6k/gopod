@@ -14,6 +14,29 @@ export interface DNSCheckResult {
 	message: string;
 }
 
+export interface DomainUptime {
+	domainId: string;
+	status: 'up' | 'down' | 'unknown' | 'maintenance' | string;
+	httpCode?: number;
+	latencyMs?: number;
+	consecutiveFailures?: number;
+	lastError?: string;
+	lastCheckedAt?: string;
+	lastTransitionAt?: string;
+}
+
+export interface DomainUptimeIncident {
+	id: string;
+	domainId: string;
+	hostname: string;
+	status: string;
+	httpCode?: number;
+	latencyMs?: number;
+	error?: string;
+	startedAt: string;
+	resolvedAt?: string;
+}
+
 export interface Domain {
 	id: string;
 	hostname: string;
@@ -56,6 +79,7 @@ export interface Domain {
 	hasBasicAuth?: boolean;
 	maintenanceEnabled?: boolean;
 	maintenanceHtml?: string;
+	uptime?: DomainUptime;
 	basicAuthUsers?: { username: string; hash: string }[];
 	customHeaders?: Record<string, string>;
 	rateLimitRps?: number;

@@ -238,12 +238,14 @@ func NewServer(cfg Config) (*Server, error) {
 	ingressRepo := ingress.NewSQLiteRepository(sqlDB)
 	ingressService := ingress.NewService(ingressRepo, caddyReconciler)
 	ingressService.SetSettingsDB(sqlDB)
+	ingressService.SetNotifier(notifService)
 	ingressService.SetServerIPProvider(func() (string, bool) {
 		info := podman.DetectHostIPInfo()
 		return info.IP, info.IsPublic
 	})
 	_, _ = ingressService.LoadPanelSettings(context.Background())
 	_, _ = ingressService.LoadCustomCaddyfile(context.Background())
+	ingressService.StartUptimeProber(ctx)
 	ingressHandler := ingress.NewHandler(ingressService, authMiddleware)
 
 	// Reconcile Caddy on startup with retry backoff so a concurrent Caddy boot

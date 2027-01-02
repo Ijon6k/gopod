@@ -404,5 +404,72 @@ func buildPlatformDomainsActions(deps Deps) []Action {
 				return map[string]any{"metrics": metrics, "requests": scoped}, nil
 			},
 		},
+		{
+			Name:        "uptime_status",
+			Category:    "domains",
+			Description: "List domain uptime probe status, or fetch transition incidents for one domainId.",
+			InputSchema: objSchema(map[string]any{
+				"projectId": strProp("Optional project ID filter"),
+				"domainId":  strProp("Optional domain ID to return incident history"),
+				"limit":     intProp("Max incident rows to return (default 25)"),
+			}),
+			Permission:    auth.PermissionViewMonitoring,
+			RiskLevel:     RiskRead,
+			ProjectScoped: true,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				var in struct {
+					ProjectID string `json:"projectId"`
+					DomainID  string `json:"domainId"`
+					Limit     int    `json:"limit"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				if did := strings.TrimSpace(in.DomainID); did != "" {
+					dom, err := deps.Ingress.GetDomain(ctx, did)
+					if err != nil {
+						return nil, err
+					}
+					if dom == nil {
+						return nil, errors.New("domain not found")
+					}
+					if err := ensureProjectAccess(ctx, caller, deps.Access, dom.ProjectID); err != nil {
+						return nil, err
+					}
+					incidents, err := deps.Ingress.ListDomainUptimeIncidents(ctx, did, in.Limit)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"domain": dom, "incidents": incidents}, nil
+				}
+				pid := strings.TrimSpace(in.ProjectID)
+				if pid != "" {
+					if err := ensureProjectAccess(ctx, caller, deps.Access, pid); err != nil {
+						return nil, err
+					}
+				}
+				domains, err := deps.Ingress.ListDomains(ctx, pid)
+				if err != nil {
+					return nil, err
+				}
+				restricted, allowed := caller.AllowedProjectSet(ctx, deps.Access)
+				out := make([]ingress.DomainUptime, 0, len(domains))
+				for _, d := range domains {
+					if restricted && !allowed[d.ProjectID] {
+						continue
+					}
+					if d.Uptime != nil {
+						out = append(out, *d.Uptime)
+					} else {
+						st := "unknown"
+						if d.MaintenanceEnabled {
+							st = "maintenance"
+						}
+						out = append(out, ingress.DomainUptime{DomainID: d.ID, Status: st})
+					}
+				}
+				return map[string]any{"uptime": out}, nil
+			},
+		},
 	}
 }

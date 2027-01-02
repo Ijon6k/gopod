@@ -162,17 +162,94 @@ func runCredentials(e *env, args []string) error {
 	}
 }
 
-const usageNotifications = `Usage: gopod notifications <list|test> [channelId]
+const usageNotifications = `Usage: gopod notifications <list|create|delete|test> [args] [flags]
 
-  list             List configured notification channels
-  test <channelId> Send a test notification
+  list                 List configured notification channels
+  create --name n --provider discord|telegram|smtp|webhook [flags]
+                       Create a notification channel
+  delete <channelId>   Delete a notification channel
+  test <channelId>     Send a test notification
+
+Flags for create:
+  --name, --provider, --webhook-url, --signing-secret,
+  --bot-token, --chat-id,
+  --smtp-host, --smtp-port, --smtp-user, --smtp-pass,
+  --smtp-from, --smtp-to, --smtp-tls (starttls|tls|none),
+  --events (comma-separated), --project, --service
 `
 
 func runNotifications(e *env, args []string) error {
-	verb, rest := sub(args)
+	var name, provider, webhookURL, signingSecret, botToken, chatID string
+	var smtpHost, smtpUser, smtpPass, smtpFrom, smtpTo, smtpTLS string
+	var smtpPort int
+	var eventsCSV, projectID, serviceID string
+	pos, err := subFlags("notifications", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&name, "name", "", "channel display name")
+		fs.StringVar(&provider, "provider", "", "provider: discord, telegram, smtp, webhook")
+		fs.StringVar(&webhookURL, "webhook-url", "", "webhook URL (discord/webhook)")
+		fs.StringVar(&signingSecret, "signing-secret", "", "optional HMAC signing secret (webhook)")
+		fs.StringVar(&botToken, "bot-token", "", "bot token (telegram)")
+		fs.StringVar(&chatID, "chat-id", "", "chat ID (telegram)")
+		fs.StringVar(&smtpHost, "smtp-host", "", "SMTP server host")
+		fs.IntVar(&smtpPort, "smtp-port", 587, "SMTP server port")
+		fs.StringVar(&smtpUser, "smtp-user", "", "SMTP username")
+		fs.StringVar(&smtpPass, "smtp-pass", "", "SMTP password")
+		fs.StringVar(&smtpFrom, "smtp-from", "", "SMTP sender email")
+		fs.StringVar(&smtpTo, "smtp-to", "", "comma-separated SMTP recipients")
+		fs.StringVar(&smtpTLS, "smtp-tls", "starttls", "SMTP TLS mode: starttls, tls, none")
+		fs.StringVar(&eventsCSV, "events", "", "comma-separated event keys")
+		fs.StringVar(&projectID, "project", "", "optional project scope ID")
+		fs.StringVar(&serviceID, "service", "", "optional service scope ID")
+	})
+	if err != nil {
+		return err
+	}
+	verb, rest := sub(pos)
 	switch verb {
 	case "list", "ls", "":
 		return e.action("notifications_manage", map[string]any{"action": "list"})
+	case "create", "add":
+		if name == "" || provider == "" {
+			return errors.New("--name and --provider are required")
+		}
+		payload := map[string]any{
+			"action":        "create",
+			"name":          name,
+			"provider":      provider,
+			"webhookUrl":    webhookURL,
+			"signingSecret": signingSecret,
+			"botToken":      botToken,
+			"chatId":        chatID,
+			"smtpHost":      smtpHost,
+			"smtpPort":      smtpPort,
+			"smtpUser":      smtpUser,
+			"smtpPass":      smtpPass,
+			"smtpFrom":      smtpFrom,
+			"smtpTo":        smtpTo,
+			"smtpTls":       smtpTLS,
+		}
+		if projectID != "" {
+			payload["projectId"] = projectID
+		}
+		if serviceID != "" {
+			payload["serviceId"] = serviceID
+		}
+		if strings.TrimSpace(eventsCSV) != "" {
+			parts := strings.Split(eventsCSV, ",")
+			events := make([]string, 0, len(parts))
+			for _, p := range parts {
+				if trimmed := strings.TrimSpace(p); trimmed != "" {
+					events = append(events, trimmed)
+				}
+			}
+			payload["events"] = events
+		}
+		return e.action("notifications_manage", payload)
+	case "delete", "rm":
+		if err := requireArgs(rest, 1, "gopod notifications delete <channelId>"); err != nil {
+			return err
+		}
+		return e.action("notifications_manage", map[string]any{"action": "delete", "channelId": rest[0]})
 	case "test":
 		if err := requireArgs(rest, 1, "gopod notifications test <channelId>"); err != nil {
 			return err

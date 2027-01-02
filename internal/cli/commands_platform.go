@@ -18,6 +18,8 @@ const usageDomains = `Usage: gopod domains <subcommand> [args] [flags]
   update <domainId> --project id --service id --hostname h [--port N] [--path /] [--container c] [--no-tls] [--websocket]
   delete <domainId>
   revalidate [domainId] [--reload]    Re-check DNS and optionally reload Caddy
+  maintenance <domainId> --enable|--disable [--html-file page.html]
+  uptime [domainId] [--project id]    Show uptime status or incident history
 
 Omitted flags on update keep the domain's existing settings.
 
@@ -270,6 +272,12 @@ func runDomains(e *env, args []string) error {
 			a["html"] = string(raw)
 		}
 		return e.action("domains_maintenance", a)
+	case "uptime":
+		a := map[string]any{"projectId": project}
+		if len(rest) > 0 {
+			a["domainId"] = rest[0]
+		}
+		return e.action("uptime_status", a)
 	default:
 		return fmt.Errorf("unknown domains subcommand %q", verb)
 	}

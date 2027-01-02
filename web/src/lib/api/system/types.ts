@@ -257,13 +257,20 @@ export interface VersionInfoResponse {
 export interface NotificationChannel {
 	id: string;
 	name: string;
-	provider: 'discord' | 'telegram';
+	provider: 'discord' | 'telegram' | 'smtp' | 'webhook';
 	events: string[];
 	projectId?: string;
 	serviceId?: string;
 	enabled: boolean;
 	webhookHint?: string;
+	hasSigningSecret?: boolean;
 	chatId?: string;
+	smtpHost?: string;
+	smtpPort?: number;
+	smtpUser?: string;
+	smtpFrom?: string;
+	smtpTo?: string;
+	smtpTls?: 'starttls' | 'tls' | 'none' | string;
 	hasSecret: boolean;
 	lastError?: string;
 	lastSentAt?: string;

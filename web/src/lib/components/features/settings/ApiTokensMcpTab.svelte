@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Key, Plus, Trash } from 'phosphor-svelte';
+	import { Key, PencilSimple, Plus, Trash } from 'phosphor-svelte';
 	import {
 		Badge,
 		Banner,
@@ -22,6 +22,7 @@
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { projectsApi } from '$lib/api/projects/api';
 	import CreateApiTokenModal from './CreateApiTokenModal.svelte';
+	import EditApiTokenModal from './EditApiTokenModal.svelte';
 	import McpConnectionCard from './McpConnectionCard.svelte';
 
 	const toast = useKumoToastManager();
@@ -32,6 +33,7 @@
 	let errorMsg = $state('');
 
 	let createOpen = $state(false);
+	let editingToken = $state<APIToken | null>(null);
 	let targetToken = $state<APIToken | null>(null);
 	let targetHardDelete = $state(false);
 	let revoking = $state(false);
@@ -334,6 +336,18 @@
 												<Trash size={14} />
 											</Button>
 										{:else}
+											{#if !tok.isExpired}
+												<Button
+													variant="ghost"
+													size="sm"
+													class="min-h-[28px] min-w-[28px] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+													title="Edit token"
+													aria-label={`Edit ${tok.name}`}
+													onclick={() => (editingToken = tok)}
+												>
+													<PencilSimple size={14} />
+												</Button>
+											{/if}
 											<Button
 												variant="secondary"
 												size="sm"
@@ -366,6 +380,15 @@
 	onclose={() => (createOpen = false)}
 	oncreated={(created) => {
 		tokens = [created, ...tokens];
+	}}
+/>
+
+<EditApiTokenModal
+	token={editingToken}
+	{projects}
+	onclose={() => (editingToken = null)}
+	onupdated={(updated) => {
+		tokens = tokens.map((item) => (item.id === updated.id ? updated : item));
 	}}
 />
 

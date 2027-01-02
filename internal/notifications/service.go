@@ -15,12 +15,23 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/ijon6k/gopod/pkg/crypto"
 )
+
+var (
+	telegramTokenPattern = regexp.MustCompile(`^\d+:[A-Za-z0-9_-]{20,}$`)
+	telegramChatPattern  = regexp.MustCompile(`^-?\d+$`)
+)
+
+// AuditRecorder records notification configuration mutations without coupling to internal/audit.
+type AuditRecorder interface {
+	Record(ctx context.Context, action, actor, target, category, ip, status string) error
+}
 
 var allowedEvents = map[string]bool{
 	EventDeploySucceeded: true,
@@ -37,6 +48,19 @@ type Service struct {
 	telegramAPIBase   string
 	allowTestHTTP     bool
 	allowTestLoopback bool
+	audit             AuditRecorder
+}
+
+// SetAuditRecorder attaches an optional audit recorder for channel mutations and tests.
+func (s *Service) SetAuditRecorder(a AuditRecorder) {
+	s.audit = a
+}
+
+func (s *Service) recordAudit(ctx context.Context, action, target, status string) {
+	if s.audit == nil {
+		return
+	}
+	_ = s.audit.Record(ctx, action, "", target, "notifications", "", status)
 }
 
 // NewService constructs a notifications Service backed by SQLite.
@@ -115,7 +139,28 @@ func validateWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, 
 			}
 		}
 	}
+	if !allowTestHTTP {
+		if host != "discord.com" && host != "discordapp.com" {
+			return "", errors.New("discord webhook URL must use https://discord.com/api/webhooks/...")
+		}
+		if !strings.HasPrefix(u.Path, "/api/webhooks/") {
+			return "", errors.New("discord webhook URL path must start with /api/webhooks/")
+		}
+	}
 	return clean, nil
+}
+
+func validateTelegramConfig(token, chatID string, allowTestHTTP bool) error {
+	if strings.ContainsAny(token, " \t\r\n/") {
+		return errors.New("invalid telegram bot token format")
+	}
+	if !allowTestHTTP && !telegramTokenPattern.MatchString(token) {
+		return errors.New("invalid telegram bot token format (expected <digits>:<token>)")
+	}
+	if !telegramChatPattern.MatchString(chatID) {
+		return errors.New("invalid telegram chat ID (expected numeric ID, e.g. 123456789 or -1001234567890)")
+	}
+	return nil
 }
 
 func normalizeEvents(events []string) []string {
@@ -212,8 +257,8 @@ func (s *Service) CreateChannel(ctx context.Context, req UpsertChannelRequest) (
 		if token == "" || chatID == "" {
 			return nil, errors.New("telegram botToken and chatId are required")
 		}
-		if strings.ContainsAny(token, " \t\r\n/") {
-			return nil, errors.New("invalid telegram bot token format")
+		if err := validateTelegramConfig(token, chatID, s.allowTestHTTP); err != nil {
+			return nil, err
 		}
 		cfg.BotToken = token
 		cfg.ChatID = chatID
@@ -258,6 +303,7 @@ func (s *Service) CreateChannel(ctx context.Context, req UpsertChannelRequest) (
 	if cfg.WebhookURL != "" {
 		ch.WebhookHint = maskWebhookURL(cfg.WebhookURL)
 	}
+	s.recordAudit(ctx, "notification.create", fmt.Sprintf("%s (%s)", ch.Name, ch.Provider), "success")
 	return ch, nil
 }
 
@@ -284,8 +330,10 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, req UpsertChanne
 		_ = json.Unmarshal([]byte(dec), &cfg)
 	}
 
-	if req.Name != "" {
+	changed := make([]string, 0, 5)
+	if req.Name != "" && strings.TrimSpace(req.Name) != existingName {
 		existingName = strings.TrimSpace(req.Name)
+		changed = append(changed, "name")
 	}
 	if existingProvider == "discord" && strings.TrimSpace(req.WebhookURL) != "" {
 		urlVal, vErr := validateWebhookURL(req.WebhookURL, s.allowTestHTTP, s.allowTestLoopback)
@@ -293,23 +341,41 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, req UpsertChanne
 			return nil, vErr
 		}
 		cfg.WebhookURL = urlVal
+		changed = append(changed, "webhookUrl")
 	}
 	if existingProvider == "telegram" {
 		if strings.TrimSpace(req.BotToken) != "" {
-			if strings.ContainsAny(strings.TrimSpace(req.BotToken), " \t\r\n/") {
-				return nil, errors.New("invalid telegram bot token format")
+			token := strings.TrimSpace(req.BotToken)
+			targetChat := cfg.ChatID
+			if strings.TrimSpace(req.ChatID) != "" {
+				targetChat = strings.TrimSpace(req.ChatID)
 			}
-			cfg.BotToken = strings.TrimSpace(req.BotToken)
+			if vErr := validateTelegramConfig(token, targetChat, s.allowTestHTTP); vErr != nil {
+				return nil, vErr
+			}
+			cfg.BotToken = token
+			changed = append(changed, "botToken")
 		}
-		if strings.TrimSpace(req.ChatID) != "" {
-			cfg.ChatID = strings.TrimSpace(req.ChatID)
+		if strings.TrimSpace(req.ChatID) != "" && strings.TrimSpace(req.ChatID) != cfg.ChatID {
+			chatID := strings.TrimSpace(req.ChatID)
+			if !telegramChatPattern.MatchString(chatID) {
+				return nil, errors.New("invalid telegram chat ID (expected numeric ID, e.g. 123456789 or -1001234567890)")
+			}
+			cfg.ChatID = chatID
+			changed = append(changed, "chatId")
 		}
 	}
 	if req.Events != nil {
 		b, _ := json.Marshal(normalizeEvents(req.Events))
+		if string(b) != existingEventsJSON {
+			changed = append(changed, "events")
+		}
 		existingEventsJSON = string(b)
 	}
 	if req.Enabled != nil {
+		if *req.Enabled != existingEnabled {
+			changed = append(changed, "enabled")
+		}
 		existingEnabled = *req.Enabled
 	}
 
@@ -333,6 +399,11 @@ func (s *Service) UpdateChannel(ctx context.Context, id string, req UpsertChanne
 	}
 	for _, c := range channels {
 		if c.ID == id {
+			target := fmt.Sprintf("%s (%s)", c.Name, c.Provider)
+			if len(changed) > 0 {
+				target = fmt.Sprintf("%s (%s; changed=%s)", c.Name, c.Provider, strings.Join(changed, ","))
+			}
+			s.recordAudit(ctx, "notification.update", target, "success")
 			return &c, nil
 		}
 	}
@@ -343,6 +414,8 @@ func (s *Service) DeleteChannel(ctx context.Context, id string) error {
 	if s.db == nil {
 		return errors.New("notifications database unavailable")
 	}
+	var name, provider string
+	_ = s.db.QueryRowContext(ctx, `SELECT name, provider FROM notification_channels WHERE id = ?`, id).Scan(&name, &provider)
 	res, err := s.db.ExecContext(ctx, `DELETE FROM notification_channels WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -351,6 +424,11 @@ func (s *Service) DeleteChannel(ctx context.Context, id string) error {
 	if n == 0 {
 		return errors.New("notification channel not found")
 	}
+	target := id
+	if name != "" {
+		target = fmt.Sprintf("%s (%s)", name, provider)
+	}
+	s.recordAudit(ctx, "notification.delete", target, "success")
 	return nil
 }
 
@@ -377,7 +455,13 @@ func (s *Service) TestChannel(ctx context.Context, id string) error {
 	if err := json.Unmarshal([]byte(dec), &cfg); err != nil {
 		return err
 	}
-	return s.sendProvider(ctx, provider, cfg, "test", "GOPOD Notification Test", fmt.Sprintf("Channel %q is connected and ready.", name), map[string]string{"Status": "OK"})
+	err = s.sendProvider(ctx, provider, cfg, "test", "GOPOD Notification Test", fmt.Sprintf("Channel %q is connected and ready.", name), map[string]string{"Status": "OK"})
+	status := "success"
+	if err != nil {
+		status = "failure"
+	}
+	s.recordAudit(ctx, "notification.test", fmt.Sprintf("%s (%s)", name, provider), status)
+	return err
 }
 
 // NotifyAsync fans out matching events asynchronously with a bounded timeout.

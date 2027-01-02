@@ -319,6 +319,7 @@ func NewServer(cfg Config) (*Server, error) {
 	activityHandler := activity.NewHandler(activityStore, authMiddleware)
 
 	authService.SetAuditRecorder(auditService)
+	notifService.SetAuditRecorder(auditService)
 	authService.SetActivityRecorder(activityRecorderFunc(activity.RecordActivity))
 	workloadService.SetAuditRecorder(auditService)
 	workloadService.SetNotifier(notifService)

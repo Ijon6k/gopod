@@ -192,7 +192,7 @@
 			class="w-full justify-center"
 			onclick={() => onFocusProject(proj.id)}
 		>
-			<span>Focus Project Topology</span>
+			<span>Focus Project Canvas</span>
 			<ArrowRight size={13} />
 		</Button>
 	{/if}

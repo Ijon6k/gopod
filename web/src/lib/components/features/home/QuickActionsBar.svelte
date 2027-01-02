@@ -52,7 +52,7 @@
 			onclick={() => goto('/topology')}
 		>
 			<Graph size={14} />
-			Topology map
+			Canvas
 		</Button>
 		<Button
 			variant="secondary"

@@ -228,9 +228,9 @@
 						href="/topology"
 						active={isActive('/topology')}
 						icon={ShareNetwork}
-						tooltip="Topology"
+						tooltip="Canvas"
 					>
-						Topology
+						Canvas
 					</KumoSidebar.MenuButton>
 				</KumoSidebar.MenuItem>
 			</KumoSidebar.Menu>

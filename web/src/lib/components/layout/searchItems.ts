@@ -165,7 +165,7 @@ export const navigationItems: PaletteItem[] = [
 	},
 	{
 		id: 'nav-topology',
-		title: 'Topology Map',
+		title: 'Canvas',
 		description: 'Visual infrastructure network graph and container relationships',
 		category: 'Navigation',
 		icon: Graph,

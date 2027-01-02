@@ -47,7 +47,7 @@
 		'/deployments': ['Deployments'],
 		'/templates': ['Templates'],
 		'/monitoring': ['Monitoring'],
-		'/topology': ['Topology'],
+		'/topology': ['Canvas'],
 		'/credentials': ['Credentials'],
 		'/access': ['Access Control'],
 		'/audit-log': ['Audit log'],

@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -107,12 +108,46 @@ func NewService(db *sql.DB) *Service {
 	return svc
 }
 
+var blockedWebhookCIDRs = mustParseWebhookCIDRs([]string{
+	"0.0.0.0/8",
+	"100.64.0.0/10", // RFC 6598 CGNAT (includes Tailscale)
+	"192.0.0.0/24",
+	"192.0.2.0/24",
+	"198.18.0.0/15",
+	"198.51.100.0/24",
+	"203.0.113.0/24",
+})
+
+func mustParseWebhookCIDRs(cidrs []string) []*net.IPNet {
+	out := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		_, ipNet, err := net.ParseCIDR(c)
+		if err != nil {
+			panic("invalid CIDR " + c + ": " + err.Error())
+		}
+		out = append(out, ipNet)
+	}
+	return out
+}
+
 func isBlockedWebhookIP(ip net.IP) bool {
 	if ip == nil {
 		return true
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() ||
+		ip.IsInterfaceLocalMulticast() {
+		return true
+	}
+	for _, cidr := range blockedWebhookCIDRs {
+		if cidr.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func validateWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, error) {
@@ -120,6 +155,9 @@ func validateWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, 
 	u, err := url.Parse(clean)
 	if err != nil {
 		return "", fmt.Errorf("invalid webhook URL: %w", err)
+	}
+	if u.User != nil {
+		return "", errors.New("webhook URL must not contain credentials")
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if scheme != "https" && (!allowTestHTTP || scheme != "http") {
@@ -141,9 +179,18 @@ func validateWebhookURL(raw string, allowTestHTTP, allowLoopback bool) (string, 
 	}
 	if !allowTestHTTP {
 		if host != "discord.com" && host != "discordapp.com" {
-			return "", errors.New("discord webhook URL must use https://discord.com/api/webhooks/...")
+			return "", errors.New("discord webhook URL must use https://discord.com/api/webhooks/<id>/<token>")
 		}
-		if !strings.HasPrefix(u.Path, "/api/webhooks/") {
+		if strings.Contains(u.Path, "\\") {
+			return "", errors.New("discord webhook URL path contains invalid characters")
+		}
+		for _, seg := range strings.Split(u.Path, "/") {
+			if seg == ".." {
+				return "", errors.New("discord webhook URL path must not contain traversal segments")
+			}
+		}
+		cleanedPath := path.Clean(u.Path)
+		if !strings.HasPrefix(u.Path, "/api/webhooks/") || !strings.HasPrefix(cleanedPath, "/api/webhooks/") || cleanedPath == "/api/webhooks" {
 			return "", errors.New("discord webhook URL path must start with /api/webhooks/")
 		}
 	}

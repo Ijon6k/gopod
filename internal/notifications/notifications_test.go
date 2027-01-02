@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -212,6 +213,53 @@ func TestNotificationsValidationSecretPreservationAndAudit(t *testing.T) {
 	for _, want := range []string{"notification.create|", "notification.update|", "notification.test|", "notification.delete|"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing audit event %q in:\n%s", want, joined)
+		}
+	}
+}
+
+func TestValidateWebhookURLHardening(t *testing.T) {
+	for _, rawIP := range []string{
+		"::ffff:127.0.0.1",
+		"::ffff:10.0.0.1",
+		"100.64.0.1",
+		"100.100.100.200",
+		"0.0.0.1",
+		"192.0.0.1",
+		"192.0.2.1",
+		"198.18.0.1",
+		"198.51.100.1",
+		"203.0.113.1",
+	} {
+		ip := net.ParseIP(rawIP)
+		if !isBlockedWebhookIP(ip) {
+			t.Fatalf("expected IP %q to be blocked", rawIP)
+		}
+	}
+	if isBlockedWebhookIP(net.ParseIP("162.159.135.232")) {
+		t.Fatal("expected public IP 162.159.135.232 to be allowed")
+	}
+
+	for _, blocked := range []string{
+		"https://[::ffff:127.0.0.1]/api/webhooks/1/2",
+		"https://100.64.0.1/api/webhooks/1/2",
+		"https://100.100.100.200/api/webhooks/1/2",
+		"https://198.18.0.1/api/webhooks/1/2",
+		"https://user:pass@discord.com/api/webhooks/123/abc",
+		"https://discord.com/api/webhooks/../v10/users/@me",
+		"https://discord.com/api/webhooks/%2e%2e/v10/users/@me",
+		"https://discord.com/api/webhooks/",
+	} {
+		if _, err := validateWebhookURL(blocked, false, false); err == nil {
+			t.Fatalf("expected webhook URL %q to be rejected", blocked)
+		}
+	}
+
+	for _, allowed := range []string{
+		"https://discord.com/api/webhooks/123456789/valid_token-123",
+		"https://discordapp.com/api/webhooks/123456789/valid_token-123",
+	} {
+		if _, err := validateWebhookURL(allowed, false, false); err != nil {
+			t.Fatalf("expected webhook URL %q to be accepted, got %v", allowed, err)
 		}
 	}
 }

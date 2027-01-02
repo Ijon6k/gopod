@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -29,7 +30,10 @@ type ImportResult struct {
 	Truncated int
 }
 
-var nonSlugChars = regexp.MustCompile(`[^a-z0-9]+`)
+var (
+	nonSlugChars = regexp.MustCompile(`[^a-z0-9]+`)
+	validEnvKey  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
 
 var blockedImportCIDRs = mustParseCIDRs([]string{
 	"0.0.0.0/8",
@@ -227,8 +231,10 @@ func synthesizePortainerCompose(obj map[string]any) (string, bool) {
 	if svcName == "" {
 		svcName = "app"
 	}
-	restart := firstString(obj, "restart_policy")
-	if restart == "" {
+	restart := strings.ToLower(firstString(obj, "restart_policy"))
+	switch restart {
+	case "no", "always", "on-failure", "unless-stopped":
+	default:
 		restart = "unless-stopped"
 	}
 	var b strings.Builder
@@ -276,12 +282,13 @@ func synthesizePortainerCompose(obj map[string]any) (string, bool) {
 				continue
 			}
 			key := firstString(ev, "key", "name", "variable")
-			if key == "" || strings.ContainsAny(key, "\r\n\x00= ") {
+			if !validEnvKey.MatchString(key) {
 				continue
 			}
 			def := firstString(ev, "default", "defaultValue", "value")
-			if def != "" && !strings.ContainsAny(def, "\r\n\x00") {
-				envLines = append(envLines, fmt.Sprintf("%s: %s", key, yamlQuote(fmt.Sprintf("${%s:-%s}", key, def))))
+			if def != "" && !strings.ContainsAny(def, "\r\n\x00}") {
+				safeDef := strings.ReplaceAll(def, "$", "$$")
+				envLines = append(envLines, fmt.Sprintf("%s: %s", key, yamlQuote(fmt.Sprintf("${%s:-%s}", key, safeDef))))
 			} else {
 				envLines = append(envLines, fmt.Sprintf("%s: %s", key, yamlQuote(fmt.Sprintf("${%s:-}", key))))
 			}
@@ -335,9 +342,7 @@ func synthesizePortainerCompose(obj map[string]any) (string, bool) {
 }
 
 func yamlQuote(s string) string {
-	escaped := strings.ReplaceAll(s, `\`, `\\`)
-	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
-	return `"` + escaped + `"`
+	return strconv.Quote(s)
 }
 
 func firstString(obj map[string]any, keys ...string) string {

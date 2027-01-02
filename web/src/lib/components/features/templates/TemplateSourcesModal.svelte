@@ -8,11 +8,12 @@
 		open: boolean;
 		templates: TemplateItem[];
 		isAdmin: boolean;
+		canDelete: boolean;
 		onClose: () => void;
 		onChanged: () => Promise<void>;
 	}
 
-	let { open, templates, isAdmin, onClose, onChanged }: Props = $props();
+	let { open, templates, isAdmin, canDelete, onClose, onChanged }: Props = $props();
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -148,7 +149,7 @@
 										{item.count}
 									</Badge>
 								</div>
-								{#if !item.hasBuiltin || isAdmin}
+								{#if item.hasBuiltin ? isAdmin : canDelete}
 									<Button
 										variant="ghost"
 										size="sm"

@@ -15,10 +15,10 @@ func TestSQLiteRepositoryPopulatesServiceAndProjectNames(t *testing.T) {
 	}
 	defer database.Close()
 
-	if _, err := database.DB.Exec(`INSERT INTO projects (id, name) VALUES ('proj-1', 'Selfhosted')`); err != nil {
+	if _, err := database.Exec(`INSERT INTO projects (id, name) VALUES ('proj-1', 'Selfhosted')`); err != nil {
 		t.Fatalf("insert project: %v", err)
 	}
-	if _, err := database.DB.Exec(`INSERT INTO services (id, project_id, name, type) VALUES ('svc-1', 'proj-1', 'kener', 'compose')`); err != nil {
+	if _, err := database.Exec(`INSERT INTO services (id, project_id, name, type) VALUES ('svc-1', 'proj-1', 'kener', 'compose')`); err != nil {
 		t.Fatalf("insert service: %v", err)
 	}
 

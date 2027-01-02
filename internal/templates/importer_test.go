@@ -179,3 +179,49 @@ func TestParseImportedJSONSupportsPortainerV2V3(t *testing.T) {
 		}
 	}
 }
+
+func TestPortainerSynthesizerBlocksYAMLAndInterpolationInjection(t *testing.T) {
+	data := []byte(`{
+		"version": "2",
+		"templates": [
+			{
+				"type": 1,
+				"title": "Inject Test",
+				"image": "docker.io/library/nginx:alpine",
+				"restart_policy": "always\n    privileged: true",
+				"command": "sh -c \"echo\tbad\"",
+				"env": [
+					{"name": "FOO: bar", "default": "x"},
+					{"name": "1INVALID", "default": "x"},
+					{"name": "BAD#KEY", "default": "x"},
+					{"name": "INJECT", "default": "x}${AWS_SECRET_ACCESS_KEY}"},
+					{"name": "COST", "default": "price$100"}
+				]
+			}
+		]
+	}`)
+	res, err := ParseImportedJSONWithStats(data, "portainer.example.com")
+	if err != nil {
+		t.Fatalf("portainer parse failed: %v", err)
+	}
+	if len(res.Templates) != 1 {
+		t.Fatalf("expected 1 template, got %d", len(res.Templates))
+	}
+	got := res.Templates[0].Compose
+
+	for _, forbidden := range []string{"privileged: true", "FOO: bar", "1INVALID", "BAD#KEY", "AWS_SECRET_ACCESS_KEY", "\t"} {
+		if strings.Contains(got, forbidden) {
+			t.Fatalf("synthesized compose leaked forbidden content %q:\n%s", forbidden, got)
+		}
+	}
+	for _, want := range []string{
+		`restart: "unless-stopped"`,
+		`command: "sh -c \"echo\tbad\""`,
+		`INJECT: "${INJECT:-}"`,
+		`COST: "${COST:-price$$100}"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("synthesized compose missing %q:\n%s", want, got)
+		}
+	}
+}

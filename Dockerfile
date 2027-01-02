@@ -22,6 +22,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY pkg ./pkg
+COPY templates ./templates
 COPY web/embed.go ./web/embed.go
 # Ensure freshly built web dist is placed inside web/dist/
 COPY --from=web-builder /app/web/dist ./web/dist

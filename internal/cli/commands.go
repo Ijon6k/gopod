@@ -280,6 +280,7 @@ func init() {
 		{name: "notifications", summary: "Manage notification channels", usage: usageNotifications, run: runNotifications},
 		{name: "mfa", summary: "Check or reset user TOTP two-factor authentication", usage: usageMFA, run: runMFA},
 		{name: "invite", summary: "List, create, or revoke user invitation links", usage: usageInvite, run: runInvite},
+		{name: "reset-password", summary: "Reset a user password locally on the host (no API token required)", usage: usageResetPassword, run: runResetPassword},
 		{name: "audit", summary: "Query audit and activity logs", usage: usageAudit, run: runAudit},
 		{name: "actions", summary: "List actions available to the current token", usage: usageActions, run: runActions},
 	}

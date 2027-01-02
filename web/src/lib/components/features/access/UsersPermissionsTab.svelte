@@ -770,8 +770,10 @@
 >
 	<div class="flex flex-col gap-3">
 		<Banner variant="alert" size="sm">
-			Send this link securely to <strong>{revealedInviteEmail}</strong>. They will choose their own
-			display name and password.
+			<span>
+				Send this link securely to <strong>{revealedInviteEmail}</strong>. They will choose their
+				own display name and password.
+			</span>
 		</Banner>
 		<div
 			class="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-shell)] p-2.5"

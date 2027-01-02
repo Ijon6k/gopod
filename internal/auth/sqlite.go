@@ -186,6 +186,16 @@ func (r *SQLiteRepository) PruneExpiredSessions(ctx context.Context) (int64, err
 	return n, nil
 }
 
+// DeleteUserSessions invalidates every active session belonging to a user.
+func (r *SQLiteRepository) DeleteUserSessions(ctx context.Context, userID string) (int64, error) {
+	res, err := r.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", userID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // DeleteOtherSessions invalidates every session of a user except the provided
 // client token. Both the hashed form and any legacy plaintext twin of the kept
 // token survive, while every other session — hashed or not — is removed, so a

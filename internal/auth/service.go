@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -12,7 +13,20 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/ijon6k/gopod/pkg/crypto"
 )
+
+// Notifier dispatches security alerts without coupling auth to internal/notifications.
+type Notifier interface {
+	NotifyAsync(event, title, message string, fields map[string]string)
+}
+
+type mfaStore interface {
+	GetUserMFA(ctx context.Context, userID string) (secretEnc string, enabled bool, recoveryHashes string, err error)
+	SetUserMFA(ctx context.Context, userID, secretEnc string, enabled bool, recoveryHashes string) error
+	HasKnownSessionIP(ctx context.Context, userID, ipAddr string) (bool, error)
+}
 
 // AuditRecorder records security and operational audit logs.
 type AuditRecorder interface {
@@ -26,20 +40,23 @@ type ActivityRecorder interface {
 
 // Service encapsulates authentication and user session business logic.
 type Service struct {
-	repo         Repository
-	tokenRepo    APITokenRepository
-	access       *AccessChecker
-	audit        AuditRecorder
-	activity     ActivityRecorder
-	grantManager *StreamGrantManager
-	toolCounter  func(UserPermissions) (enabled, total int)
+	repo          Repository
+	tokenRepo     APITokenRepository
+	access        *AccessChecker
+	audit         AuditRecorder
+	activity      ActivityRecorder
+	notifier      Notifier
+	grantManager  *StreamGrantManager
+	mfaChallenges *MFAChallengeStore
+	toolCounter   func(UserPermissions) (enabled, total int)
 }
 
 // NewService creates a new auth domain service.
 func NewService(repo Repository) *Service {
 	svc := &Service{
-		repo:         repo,
-		grantManager: NewStreamGrantManager(60 * time.Second),
+		repo:          repo,
+		grantManager:  NewStreamGrantManager(60 * time.Second),
+		mfaChallenges: NewMFAChallengeStore(),
 	}
 	if tr, ok := repo.(APITokenRepository); ok {
 		svc.tokenRepo = tr
@@ -71,6 +88,11 @@ func (s *Service) SetAuditRecorder(ar AuditRecorder) {
 // SetActivityRecorder configures activity recording without circular imports.
 func (s *Service) SetActivityRecorder(act ActivityRecorder) {
 	s.activity = act
+}
+
+// SetNotifier attaches optional security alert dispatch (e.g. new-IP login).
+func (s *Service) SetNotifier(n Notifier) {
+	s.notifier = n
 }
 
 // GenerateRandomToken generates cryptographically secure hex tokens.
@@ -243,21 +265,116 @@ func (s *Service) Login(ctx context.Context, email, password string) (*User, str
 
 // LoginWithMeta verifies credentials and persists session IP + User-Agent telemetry.
 func (s *Service) LoginWithMeta(ctx context.Context, email, password, ipAddr, userAgent string) (*User, string, error) {
-	user, err := s.repo.GetUserByEmail(ctx, email)
+	user, token, mfaToken, err := s.LoginStepWithMeta(ctx, email, password, ipAddr, userAgent)
 	if err != nil {
 		return nil, "", err
 	}
+	if mfaToken != "" {
+		return nil, "", errors.New("two-factor authentication code required")
+	}
+	return user, token, nil
+}
+
+// LoginStepWithMeta verifies password and returns either a full session token or a short-lived mfaToken challenge.
+func (s *Service) LoginStepWithMeta(ctx context.Context, email, password, ipAddr, userAgent string) (*User, string, string, error) {
+	user, err := s.repo.GetUserByEmail(ctx, email)
+	if err != nil {
+		return nil, "", "", err
+	}
 	if user == nil {
-		return nil, "", errors.New("invalid email or password")
+		return nil, "", "", errors.New("invalid email or password")
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-		return nil, "", errors.New("invalid email or password")
+		return nil, "", "", errors.New("invalid email or password")
+	}
+
+	if user.TOTPEnabled {
+		if s.mfaChallenges == nil {
+			s.mfaChallenges = NewMFAChallengeStore()
+		}
+		chalTok, err := s.mfaChallenges.Create(user.ID, strings.TrimSpace(ipAddr), userAgent)
+		if err != nil {
+			return nil, "", "", err
+		}
+		return user, "", chalTok, nil
+	}
+
+	token, err := s.completeLoginSession(ctx, user, ipAddr, userAgent)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return user, token, "", nil
+}
+
+// VerifyMFALogin exchanges a pending MFA challenge token + 6-digit TOTP or recovery code for a session.
+func (s *Service) VerifyMFALogin(ctx context.Context, mfaToken, code string) (*User, string, bool, error) {
+	if s.mfaChallenges == nil {
+		return nil, "", false, errors.New("two-factor session expired")
+	}
+	ch, ok := s.mfaChallenges.Peek(strings.TrimSpace(mfaToken))
+	if !ok {
+		return nil, "", false, errors.New("two-factor session expired or invalid")
+	}
+	user, err := s.repo.GetUserByID(ctx, ch.UserID)
+	if err != nil || user == nil {
+		s.mfaChallenges.Consume(mfaToken)
+		return nil, "", false, errors.New("user not found")
+	}
+	store, ok := s.repo.(mfaStore)
+	if !ok {
+		return nil, "", false, errors.New("MFA store unavailable")
+	}
+	secretEnc, enabled, recoveryHashes, err := store.GetUserMFA(ctx, user.ID)
+	if err != nil || !enabled || secretEnc == "" {
+		return nil, "", false, errors.New("two-factor authentication is not enabled")
+	}
+	secret, err := crypto.Decrypt(secretEnc)
+	if err != nil {
+		return nil, "", false, errors.New("failed to decrypt MFA secret")
+	}
+
+	usedRecovery := false
+	verified := VerifyTOTPCode(secret, code, time.Now())
+	if !verified {
+		matched, remaining := VerifyAndConsumeRecoveryCode(recoveryHashes, code)
+		if matched {
+			verified = true
+			usedRecovery = true
+			_ = store.SetUserMFA(ctx, user.ID, secretEnc, true, remaining)
+		}
+	}
+	if !verified {
+		if s.audit != nil {
+			_ = s.audit.Record(ctx, "auth.mfa_failed", user.Email, user.ID, "security", ch.IPAddr, "failure")
+		}
+		return nil, "", false, errors.New("invalid verification or recovery code")
+	}
+
+	s.mfaChallenges.Consume(mfaToken)
+	token, err := s.completeLoginSession(ctx, user, ch.IPAddr, ch.UserAgent)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if usedRecovery && s.audit != nil {
+		_ = s.audit.Record(ctx, "auth.mfa_recovery_used", user.Email, user.ID, "security", ch.IPAddr, "success")
+	}
+	return user, token, usedRecovery, nil
+}
+
+func (s *Service) completeLoginSession(ctx context.Context, user *User, ipAddr, userAgent string) (string, error) {
+	cleanIP := strings.TrimSpace(ipAddr)
+	isNewIP := false
+	if store, ok := s.repo.(mfaStore); ok && cleanIP != "" {
+		known, kErr := store.HasKnownSessionIP(ctx, user.ID, cleanIP)
+		if kErr == nil && !known {
+			isNewIP = true
+		}
 	}
 
 	token, err := GenerateRandomToken(32)
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	sidHex, _ := GenerateRandomToken(12)
 	now := time.Now()
@@ -265,7 +382,7 @@ func (s *Service) LoginWithMeta(ctx context.Context, email, password, ipAddr, us
 		ID:         "ses_" + sidHex,
 		Token:      token,
 		UserID:     user.ID,
-		IPAddress:  strings.TrimSpace(ipAddr),
+		IPAddress:  cleanIP,
 		UserAgent:  SanitizeUserAgent(userAgent),
 		LastSeenAt: now,
 		ExpiresAt:  now.Add(30 * 24 * time.Hour),
@@ -273,17 +390,156 @@ func (s *Service) LoginWithMeta(ctx context.Context, email, password, ipAddr, us
 	}
 
 	if err := s.repo.CreateSession(ctx, session); err != nil {
-		return nil, "", err
+		return "", err
 	}
 
 	if s.audit != nil {
-		_ = s.audit.Record(ctx, "user.login", user.Email, "auth.session", "security", ipAddr, "success")
+		_ = s.audit.Record(ctx, "user.login", user.Email, "auth.session", "security", cleanIP, "success")
 	}
 	if s.activity != nil {
-		s.activity.Record(ctx, user.Email, "auth.login", "auth.session", user.ID, "", "", "success", "User logged in", ipAddr)
+		s.activity.Record(ctx, user.Email, "auth.login", "auth.session", user.ID, "", "", "success", "User logged in", cleanIP)
 	}
+	if isNewIP && s.notifier != nil {
+		s.notifier.NotifyAsync(
+			"security.alert",
+			"New sign-in IP detected",
+			fmt.Sprintf("Account %s signed in from a previously unseen IP address.", user.Email),
+			map[string]string{
+				"Account": user.Email,
+				"IP":      cleanIP,
+				"Device":  DescribeUserAgent(userAgent),
+			},
+		)
+	}
+	return token, nil
+}
 
-	return user, token, nil
+// SetupMFA generates and encrypts a pending TOTP secret for userID without enabling MFA yet.
+func (s *Service) SetupMFA(ctx context.Context, userID string) (*MFASetupResponse, error) {
+	store, ok := s.repo.(mfaStore)
+	if !ok {
+		return nil, errors.New("MFA store unavailable")
+	}
+	user, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil || user == nil {
+		return nil, errors.New("user not found")
+	}
+	secret, err := GenerateTOTPSecret()
+	if err != nil {
+		return nil, err
+	}
+	enc, err := crypto.Encrypt(secret)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt TOTP secret: %w", err)
+	}
+	if err := store.SetUserMFA(ctx, user.ID, enc, false, ""); err != nil {
+		return nil, err
+	}
+	return &MFASetupResponse{
+		Secret:  secret,
+		URI:     BuildTOTPURI(totpIssuer, user.Email, secret),
+		Account: user.Email,
+		Issuer:  totpIssuer,
+	}, nil
+}
+
+// VerifyAndEnableMFA confirms a valid 6-digit TOTP code against the pending secret and returns 8 one-time recovery codes.
+func (s *Service) VerifyAndEnableMFA(ctx context.Context, userID, code, ipAddr string) ([]string, error) {
+	store, ok := s.repo.(mfaStore)
+	if !ok {
+		return nil, errors.New("MFA store unavailable")
+	}
+	user, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil || user == nil {
+		return nil, errors.New("user not found")
+	}
+	secretEnc, _, _, err := store.GetUserMFA(ctx, user.ID)
+	if err != nil || secretEnc == "" {
+		return nil, errors.New("no pending two-factor setup found; start setup first")
+	}
+	secret, err := crypto.Decrypt(secretEnc)
+	if err != nil {
+		return nil, errors.New("failed to decrypt pending TOTP secret")
+	}
+	if !VerifyTOTPCode(secret, code, time.Now()) {
+		return nil, errors.New("invalid 6-digit verification code")
+	}
+	codes, hashesJSON, err := GenerateRecoveryCodes()
+	if err != nil {
+		return nil, err
+	}
+	if err := store.SetUserMFA(ctx, user.ID, secretEnc, true, hashesJSON); err != nil {
+		return nil, err
+	}
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, "auth.mfa_enabled", user.Email, user.ID, "security", ipAddr, "success")
+	}
+	return codes, nil
+}
+
+// DisableMFA disables 2FA for userID after verifying current password and a valid TOTP/recovery code.
+func (s *Service) DisableMFA(ctx context.Context, userID, password, code, ipAddr string) error {
+	store, ok := s.repo.(mfaStore)
+	if !ok {
+		return errors.New("MFA store unavailable")
+	}
+	user, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil || user == nil {
+		return errors.New("user not found")
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		return errors.New("current password is incorrect")
+	}
+	secretEnc, enabled, recoveryHashes, err := store.GetUserMFA(ctx, user.ID)
+	if err != nil || !enabled {
+		return errors.New("two-factor authentication is not enabled")
+	}
+	secret, err := crypto.Decrypt(secretEnc)
+	if err != nil {
+		return errors.New("failed to decrypt TOTP secret")
+	}
+	okCode := VerifyTOTPCode(secret, code, time.Now())
+	if !okCode {
+		okCode, _ = VerifyAndConsumeRecoveryCode(recoveryHashes, code)
+	}
+	if !okCode {
+		return errors.New("invalid verification or recovery code")
+	}
+	if err := store.SetUserMFA(ctx, user.ID, "", false, ""); err != nil {
+		return err
+	}
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, "auth.mfa_disabled", user.Email, user.ID, "security", ipAddr, "success")
+	}
+	return nil
+}
+
+// AdminDisableMFA clears TOTP 2FA for targetUserID without requiring their secret (admin recovery).
+func (s *Service) AdminDisableMFA(ctx context.Context, actorEmail, targetUserID, ipAddr string) error {
+	store, ok := s.repo.(mfaStore)
+	if !ok {
+		return errors.New("MFA store unavailable")
+	}
+	user, err := s.repo.GetUserByID(ctx, targetUserID)
+	if err != nil || user == nil {
+		return errors.New("user not found")
+	}
+	if err := store.SetUserMFA(ctx, user.ID, "", false, ""); err != nil {
+		return err
+	}
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, "auth.mfa_admin_reset", actorEmail, user.Email, "security", ipAddr, "success")
+	}
+	return nil
+}
+
+// GetMFAStatus returns whether MFA is enabled for userID (never exposes secrets or recovery hashes).
+func (s *Service) GetMFAStatus(ctx context.Context, userID string) (bool, error) {
+	user, err := s.repo.GetUserByID(ctx, userID)
+	if err != nil || user == nil {
+		return false, errors.New("user not found")
+	}
+	return user.TOTPEnabled, nil
 }
 
 // Logout deletes an active session.

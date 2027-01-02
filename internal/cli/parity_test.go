@@ -234,6 +234,15 @@ func TestCLINewCommandsMapToActions(t *testing.T) {
 			},
 		},
 		{
+			name: "mfa reset", args: []string{"mfa", "reset", "usr_1"},
+			action: "auth_mfa_manage",
+			check: func(t *testing.T, p map[string]any) {
+				if p["action"] != "admin_disable" || p["userId"] != "usr_1" {
+					t.Fatalf("unexpected payload: %#v", p)
+				}
+			},
+		},
+		{
 			name: "pod attach", args: []string{"pod", "attach", "svc-1", "--pod", "mypod", "--ports", "8080:80,8443:443"},
 			action: "pod_membership",
 			check: func(t *testing.T, p map[string]any) {

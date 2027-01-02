@@ -10,12 +10,31 @@
 
 	let email = $state('');
 	let password = $state('');
+	let mfaToken = $state<string | null>(null);
+	let mfaCode = $state('');
 	let validationError = $state<string | null>(null);
 	let isSubmitting = $state(false);
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		validationError = null;
+
+		if (mfaToken) {
+			if (!mfaCode.trim()) {
+				validationError = 'Enter your 6-digit authenticator code or a recovery code.';
+				return;
+			}
+			isSubmitting = true;
+			try {
+				await authStore.verifyLoginMfa(mfaToken, mfaCode.trim());
+				await goto('/', { replace: true });
+			} catch (err: any) {
+				validationError = err.message || 'Invalid verification code.';
+			} finally {
+				isSubmitting = false;
+			}
+			return;
+		}
 
 		const result = loginSchema.safeParse({ email, password });
 		if (!result.success) {
@@ -25,7 +44,12 @@
 
 		isSubmitting = true;
 		try {
-			await authStore.login(result.data);
+			const res = await authStore.login(result.data);
+			if (res.mfaRequired && res.mfaToken) {
+				mfaToken = res.mfaToken;
+				mfaCode = '';
+				return;
+			}
 			await goto('/', { replace: true });
 		} catch (err: any) {
 			validationError = err.message || 'Invalid email or password.';
@@ -64,39 +88,87 @@
 		{/if}
 
 		<form onsubmit={handleSubmit} class="flex flex-col gap-4">
-			<Input
-				id="login-email"
-				type="email"
-				label="Email"
-				bind:value={email}
-				placeholder="you@example.com"
-				required
-				autocomplete="username"
-				class="w-full text-sm"
-			/>
+			{#if mfaToken}
+				<div class="flex flex-col gap-1">
+					<h1 class="m-0 text-sm font-semibold text-[var(--text-primary)]">
+						Two-factor verification
+					</h1>
+					<p class="m-0 text-xs text-[var(--text-secondary)]">
+						Enter the 6-digit code from your authenticator app or a single-use recovery code.
+					</p>
+				</div>
 
-			<PasswordInput
-				id="login-password"
-				label="Password"
-				bind:value={password}
-				required
-				autocomplete="current-password"
-				class="w-full text-sm"
-			/>
+				<Input
+					id="login-mfa-code"
+					type="text"
+					label="Verification or recovery code"
+					bind:value={mfaCode}
+					placeholder="123456 or XXXX-XXXX"
+					required
+					autocomplete="one-time-code"
+					class="w-full font-mono text-sm tracking-wider"
+				/>
 
-			<Button
-				variant="primary"
-				type="submit"
-				disabled={isSubmitting}
-				class="mt-1 w-full justify-center text-sm"
-			>
-				{#if isSubmitting}
-					<CircleNotch size={16} class="animate-spin" />
-					<span>Signing in…</span>
-				{:else}
-					<span>Sign in</span>
-				{/if}
-			</Button>
+				<Button
+					variant="primary"
+					type="submit"
+					disabled={isSubmitting}
+					class="mt-1 w-full justify-center text-sm"
+				>
+					{#if isSubmitting}
+						<CircleNotch size={16} class="animate-spin" />
+						<span>Verifying…</span>
+					{:else}
+						<span>Verify and sign in</span>
+					{/if}
+				</Button>
+
+				<button
+					type="button"
+					onclick={() => {
+						mfaToken = null;
+						mfaCode = '';
+						validationError = null;
+					}}
+					class="cursor-pointer border-0 bg-transparent p-1 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+				>
+					← Back to email sign-in
+				</button>
+			{:else}
+				<Input
+					id="login-email"
+					type="email"
+					label="Email"
+					bind:value={email}
+					placeholder="you@example.com"
+					required
+					autocomplete="username"
+					class="w-full text-sm"
+				/>
+
+				<PasswordInput
+					id="login-password"
+					label="Password"
+					bind:value={password}
+					required
+					autocomplete="current-password"
+					class="w-full text-sm"
+				/>
+
+				<Button
+					variant="primary"
+					type="submit"
+					disabled={isSubmitting}
+					class="mt-1 w-full justify-center text-sm"
+				>
+					{#if isSubmitting}
+						<CircleNotch size={16} class="animate-spin" />
+						<span>Signing in…</span>
+					{:else}
+						<span>Sign in</span>
+					{/if}
+				</Button>
+			{/if}
 		</form>
 	</LayerCard>
 

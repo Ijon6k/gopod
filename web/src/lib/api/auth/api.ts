@@ -5,7 +5,8 @@ import type {
 	AuthResponse,
 	SetupPayload,
 	LoginPayload,
-	SessionSummary
+	SessionSummary,
+	MFASetupResponse
 } from './types';
 
 export const authApi = {
@@ -21,6 +22,29 @@ export const authApi = {
 
 	async login(payload: LoginPayload): Promise<AuthResponse> {
 		const res = await apiClient.post<AuthResponse>('/auth/login', payload);
+		return res.data;
+	},
+
+	async verifyLoginMfa(mfaToken: string, code: string): Promise<AuthResponse> {
+		const res = await apiClient.post<AuthResponse>('/auth/login/mfa', { mfaToken, code });
+		return res.data;
+	},
+
+	async setupMfa(): Promise<MFASetupResponse> {
+		const res = await apiClient.post<MFASetupResponse>('/auth/mfa/setup');
+		return res.data;
+	},
+
+	async verifyMfa(code: string): Promise<{ enabled: boolean; recoveryCodes: string[] }> {
+		const res = await apiClient.post<{ enabled: boolean; recoveryCodes: string[] }>(
+			'/auth/mfa/verify',
+			{ code }
+		);
+		return res.data;
+	},
+
+	async disableMfa(password: string, code: string): Promise<{ enabled: boolean }> {
+		const res = await apiClient.post<{ enabled: boolean }>('/auth/mfa/disable', { password, code });
 		return res.data;
 	},
 

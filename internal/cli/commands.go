@@ -277,7 +277,8 @@ func init() {
 		{name: "overview", summary: "Show compact cluster overview and active incidents", usage: usageOverview, run: runOverview},
 		{name: "batch", summary: "Inspect or run lifecycle actions across multiple services", usage: usageBatch, run: runBatch},
 		{name: "credentials", summary: "List, create, rotate, or delete credentials", usage: usageCredentials, run: runCredentials},
-		{name: "notifications", summary: "List or test notification channels", usage: usageNotifications, run: runNotifications},
+		{name: "notifications", summary: "Manage notification channels", usage: usageNotifications, run: runNotifications},
+		{name: "mfa", summary: "Check or reset user TOTP two-factor authentication", usage: usageMFA, run: runMFA},
 		{name: "audit", summary: "Query audit and activity logs", usage: usageAudit, run: runAudit},
 		{name: "actions", summary: "List actions available to the current token", usage: usageActions, run: runActions},
 	}

@@ -52,25 +52,27 @@ func hydrateUserPermissions(u *User, rawPerms sql.NullString) {
 func scanUser(row *sql.Row) (*User, error) {
 	var u User
 	var rawPerms sql.NullString
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &rawPerms, &u.CreatedAt)
+	var totpEnabled int
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &rawPerms, &totpEnabled, &u.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	u.TOTPEnabled = totpEnabled != 0
 	hydrateUserPermissions(&u, rawPerms)
 	return &u, nil
 }
 
 func (r *SQLiteRepository) GetUserByEmail(ctx context.Context, email string) (*User, error) {
 	return scanUser(r.db.QueryRowContext(ctx,
-		"SELECT id, email, password_hash, name, role, COALESCE(permissions_json, '{}'), created_at FROM users WHERE email = ?", email))
+		"SELECT id, email, password_hash, name, role, COALESCE(permissions_json, '{}'), COALESCE(totp_enabled, 0), created_at FROM users WHERE email = ?", email))
 }
 
 func (r *SQLiteRepository) GetUserByID(ctx context.Context, id string) (*User, error) {
 	return scanUser(r.db.QueryRowContext(ctx,
-		"SELECT id, email, password_hash, name, role, COALESCE(permissions_json, '{}'), created_at FROM users WHERE id = ?", id))
+		"SELECT id, email, password_hash, name, role, COALESCE(permissions_json, '{}'), COALESCE(totp_enabled, 0), created_at FROM users WHERE id = ?", id))
 }
 
 func (r *SQLiteRepository) UpdatePassword(ctx context.Context, userID, passwordHash string) error {
@@ -117,23 +119,25 @@ func (r *SQLiteRepository) getSessionByStoredToken(ctx context.Context, stored s
 	var s Session
 	var u User
 	var rawPerms, sid, ipAddr, ua sql.NullString
+	var totpEnabled int
 	var lastSeen sql.NullTime
 	query := `
 		SELECT COALESCE(s.id, ''), s.token, s.user_id, COALESCE(s.ip_address, ''), COALESCE(s.user_agent, ''), s.last_seen_at, s.expires_at, s.created_at,
-		       u.id, u.email, u.name, u.role, COALESCE(u.permissions_json, '{}'), u.created_at
+		       u.id, u.email, u.name, u.role, COALESCE(u.permissions_json, '{}'), COALESCE(u.totp_enabled, 0), u.created_at
 		FROM sessions s
 		JOIN users u ON s.user_id = u.id
 		WHERE s.token = ? AND s.expires_at > ?
 	`
 	err := r.db.QueryRowContext(ctx, query, stored, time.Now()).
 		Scan(&sid, &s.Token, &s.UserID, &ipAddr, &ua, &lastSeen, &s.ExpiresAt, &s.CreatedAt,
-			&u.ID, &u.Email, &u.Name, &u.Role, &rawPerms, &u.CreatedAt)
+			&u.ID, &u.Email, &u.Name, &u.Role, &rawPerms, &totpEnabled, &u.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
+	u.TOTPEnabled = totpEnabled != 0
 	s.ID = sid.String
 	s.IPAddress = ipAddr.String
 	s.UserAgent = ua.String
@@ -312,6 +316,43 @@ func (r *SQLiteRepository) DeleteSessionByID(ctx context.Context, sessionID, own
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// GetUserMFA returns encrypted TOTP secret, enabled state, and JSON recovery code hashes.
+func (r *SQLiteRepository) GetUserMFA(ctx context.Context, userID string) (secretEnc string, enabled bool, recoveryHashes string, err error) {
+	var en int
+	err = r.db.QueryRowContext(ctx,
+		"SELECT COALESCE(totp_secret_encrypted, ''), COALESCE(totp_enabled, 0), COALESCE(recovery_codes_hash, '') FROM users WHERE id = ?",
+		userID,
+	).Scan(&secretEnc, &en, &recoveryHashes)
+	return secretEnc, en != 0, recoveryHashes, err
+}
+
+// SetUserMFA persists TOTP enrollment or disables MFA.
+func (r *SQLiteRepository) SetUserMFA(ctx context.Context, userID, secretEnc string, enabled bool, recoveryHashes string) error {
+	en := 0
+	if enabled {
+		en = 1
+	}
+	_, err := r.db.ExecContext(ctx,
+		"UPDATE users SET totp_secret_encrypted = ?, totp_enabled = ?, recovery_codes_hash = ? WHERE id = ?",
+		secretEnc, en, recoveryHashes, userID,
+	)
+	return err
+}
+
+// HasKnownSessionIP checks whether a user already has any prior session from ipAddr.
+func (r *SQLiteRepository) HasKnownSessionIP(ctx context.Context, userID, ipAddr string) (bool, error) {
+	clean := strings.TrimSpace(ipAddr)
+	if clean == "" {
+		return true, nil
+	}
+	var count int
+	err := r.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM sessions WHERE user_id = ? AND ip_address = ?",
+		userID, clean,
+	).Scan(&count)
+	return count > 0, err
 }
 
 // MigrateSessionIDs ensures every pre-existing session row has a unique surrogate id.

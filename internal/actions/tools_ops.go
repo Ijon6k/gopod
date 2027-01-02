@@ -359,6 +359,61 @@ func buildOpsActions(deps Deps) []Action {
 				}
 			},
 		},
+		{
+			Name:        "auth_mfa_manage",
+			Category:    "auth",
+			Description: "Inspect TOTP MFA status for a user or perform an administrator MFA reset (never leaks secrets or recovery codes).",
+			InputSchema: objSchema(map[string]any{
+				"action": enumProp("MFA action", "status", "admin_disable"),
+				"userId": strProp("Optional target user ID (defaults to caller for status; required for admin_disable)"),
+			}, "action"),
+			Permission:    auth.PermissionManageBackups,
+			RiskLevel:     RiskWrite,
+			ProjectScoped: false,
+			Run: func(ctx context.Context, caller Caller, raw json.RawMessage) (any, error) {
+				if caller.User == nil || caller.IsProjectScopedToken() {
+					return nil, fmt.Errorf("%w: project-scoped tokens cannot manage MFA", ErrForbidden)
+				}
+				var in struct {
+					Action string `json:"action"`
+					UserID string `json:"userId"`
+				}
+				if err := decodeArgs(raw, &in); err != nil {
+					return nil, err
+				}
+				if deps.Auth == nil {
+					return nil, errors.New("auth service unavailable")
+				}
+				switch strings.ToLower(strings.TrimSpace(in.Action)) {
+				case "status":
+					targetID := strings.TrimSpace(in.UserID)
+					if targetID == "" {
+						targetID = caller.User.ID
+					} else if targetID != caller.User.ID && !caller.User.IsAdmin() {
+						return nil, fmt.Errorf("%w: administrator privileges required to inspect another user's MFA status", ErrForbidden)
+					}
+					enabled, err := deps.Auth.GetMFAStatus(ctx, targetID)
+					if err != nil {
+						return nil, err
+					}
+					return map[string]any{"userId": targetID, "totpEnabled": enabled}, nil
+				case "admin_disable":
+					if !caller.User.IsAdmin() {
+						return nil, fmt.Errorf("%w: administrator privileges required to reset MFA", ErrForbidden)
+					}
+					targetID := strings.TrimSpace(in.UserID)
+					if targetID == "" {
+						return nil, fmt.Errorf("%w: userId is required for admin_disable", ErrBadInput)
+					}
+					if err := deps.Auth.AdminDisableMFA(ctx, caller.User.Email, targetID, caller.IP); err != nil {
+						return nil, err
+					}
+					return map[string]any{"userId": targetID, "totpEnabled": false}, nil
+				default:
+					return nil, fmt.Errorf("%w: action must be status or admin_disable", ErrBadInput)
+				}
+			},
+		},
 	}
 }
 

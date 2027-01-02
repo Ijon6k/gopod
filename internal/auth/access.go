@@ -284,7 +284,7 @@ func (a *AccessChecker) ListAdminUsers(ctx context.Context) ([]AdminUserSummary,
 	if a == nil || a.db == nil {
 		return []AdminUserSummary{}, nil
 	}
-	rows, err := a.db.QueryContext(ctx, `SELECT id, email, name, role, COALESCE(permissions_json, '{}'), created_at FROM users ORDER BY created_at ASC`)
+	rows, err := a.db.QueryContext(ctx, `SELECT id, email, name, role, COALESCE(permissions_json, '{}'), COALESCE(totp_enabled, 0), created_at FROM users ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -294,9 +294,11 @@ func (a *AccessChecker) ListAdminUsers(ctx context.Context) ([]AdminUserSummary,
 	for rows.Next() {
 		var u AdminUserSummary
 		var rawPerms sql.NullString
-		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &rawPerms, &u.CreatedAt); err != nil {
+		var totpEnabled int
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &rawPerms, &totpEnabled, &u.CreatedAt); err != nil {
 			return nil, err
 		}
+		u.TOTPEnabled = totpEnabled != 0
 		if strings.EqualFold(u.Role, "admin") {
 			perms := AllPermissions()
 			if rawPerms.Valid {
@@ -647,6 +649,23 @@ func RegisterAdminRoutes(mux *http.ServeMux, mw *Middleware, ac *AccessChecker) 
 			_ = mw.authService.audit.Record(r.Context(), "user.delete", actorEmail, id, "security", ClientIP(r), "success")
 		}
 		httputil.WriteJSON(w, http.StatusOK, map[string]string{"message": "User removed"})
+	}))
+
+	mux.HandleFunc("POST /api/users/{id}/mfa/reset", mw.RequireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		actorEmail := "admin"
+		if actor, ok := UserFromContext(r.Context()); ok && actor != nil {
+			actorEmail = actor.Email
+		}
+		if mw == nil || mw.authService == nil {
+			httputil.WriteError(w, http.StatusServiceUnavailable, "Auth service unavailable")
+			return
+		}
+		if err := mw.authService.AdminDisableMFA(r.Context(), actorEmail, id, ClientIP(r)); err != nil {
+			httputil.WriteError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"userId": id, "totpEnabled": false})
 	}))
 
 	mux.HandleFunc("GET /api/users/sessions", mw.RequireAdmin(func(w http.ResponseWriter, r *http.Request) {

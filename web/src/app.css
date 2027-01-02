@@ -1,6 +1,5 @@
 @source '../node_modules/kumo-svelte/dist/**/*.{js,svelte,ts}';
 @import 'kumo-svelte/styles.css';
-@import '@xyflow/svelte/dist/style.css';
 @import 'tailwindcss';
 
 /* ──────────────────────────────────────────────
